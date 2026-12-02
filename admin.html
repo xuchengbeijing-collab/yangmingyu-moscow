@@ -717,6 +717,10 @@
     function renderOrderCard(o) {
       const timeStr = new Date(o.created_at).toLocaleString();
       const displayNo = o.order_no || o.id;
+      const phoneMatch = o.note ? o.note.match(/\[📞\s*([^\]]+)\]/) : null;
+      const customerPhone = phoneMatch ? phoneMatch[1].trim() : "";
+      const customerTelHref = customerPhone ? customerPhone.replace(/[^\d+]/g, "") : "";
+      const cleanNote = o.note ? o.note.replace(/\[📞\s*[^\]]+\]\s*/g, "").trim() : "";
       const isPreorder = !!(o.note && o.note.includes("提前自提·已选线上预付"));
       const isCourier = o.table_num === "速递";
       let preorderBadge = "";
@@ -747,6 +751,7 @@
           <div class="order-meta">
             <span>时间：${timeStr}</span>
             ${o.nickname ? `<span class="tag">昵称：${o.nickname}</span>` : ""}
+            ${customerPhone ? `<a href="tel:${customerTelHref}" class="tag" style="background:#dcfce7;color:#15803d;text-decoration:none;">📞 ${customerPhone}</a>` : ""}
             ${o.spice ? `<span class="tag">口味：${o.spice}</span>` : ""}
             ${o.claim_pin ? `<span class="tag" style="background:#eff6ff;color:#1d4ed8;">🔑 口令：${o.claim_pin}</span>` : ""}
             ${o.is_paid ? `<span class="tag badge-paid">✅ 已收款</span>` : ""}
@@ -756,7 +761,7 @@
           <div class="order-items">
             ${(o.items || []).map(i => `<div><b>${i.name_zh || i.name}</b>${i.name_zh ? ` / ${i.name}` : ''}${i.spice ? ` <span class="tag" style="background:#fef2f2;color:#b91c1c;">${i.spice}</span>` : ''} × ${i.qty} (${i.price * i.qty} ₽)</div>`).join("")}
           </div>
-          ${o.note ? `<div class="order-note">备注: ${o.note}</div>` : ""}
+          ${cleanNote ? `<div class="order-note">备注: ${cleanNote}</div>` : ""}
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
             ${o.status !== "cancelled" && !o.is_paid ? `
               <button class="btn btn-amber" onclick="confirmOrderPaid(${o.id})">💰 已收款 / 解锁抽奖</button>

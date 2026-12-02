@@ -331,6 +331,12 @@
           <div class="hint-text" id="nickHint"></div>
         </div>
 
+        <div class="field" id="phoneFieldBox">
+          <label id="labelPhone"></label>
+          <input type="tel" id="phoneInput" maxlength="25" inputmode="tel" />
+          <div class="hint-text" id="phoneHint"></div>
+        </div>
+
         <div class="field">
           <label id="labelNote"></label>
           <textarea id="noteInput" rows="2"></textarea>
@@ -451,6 +457,13 @@
         labelNick: "Ваш никнейм (昵称):",
         randomNick: "🎲 Другой",
         nickHint: "Сгенерирован милый никнейм, можно изменить на свой",
+        labelPhoneReq: "Ваш телефон <span style='color:#dc2626;'>(обязательно)</span>:",
+        labelPhoneOpt: "Ваш телефон (необязательно):",
+        phPhone: "+7 (999) 123-45-67",
+        phoneHintReq: "Нужен для связи по предзаказу / доставке (запоминается на этом устройстве).",
+        phoneHintOpt: "На случай уточнения заказа или сдачи (запоминается на этом устройстве).",
+        phoneReqAlert: "Пожалуйста, укажите корректный номер телефона для связи по заказу/доставке!",
+        phoneInvalidAlert: "Проверьте номер телефона (минимум 7 цифр) или оставьте поле пустым.",
         labelNote: "Комментарий к заказу (необязательно):",
         phNote: "Без лука, приборы на двоих...",
         back: "Назад",
@@ -537,7 +550,9 @@
         courierTip: "🚚 Вы сами вызываете курьера Яндекс Доставки до кафе. Обязательно оплатите заказ онлайн по QR ниже — кухня начнёт готовить сразу после подтверждения оплаты!",
         courierCopyBtn: "📋 Скопировать адрес кафе",
         courierCopied: "✓ Адрес скопирован!",
-        courierGoBtn: "🚚 Скопировать адрес и открыть Яндекс Доставку",
+        courierGoBtn: "📱 Скопировать адрес и открыть Yandex Go (Доставка)",
+        courierFallbackWeb: "🌐 Не открылось приложение? Открыть сайт dostavka.yandex.ru",
+        courierWechatTip: "Внутри WeChat запуск внешних приложений блокируется — откройте страницу в браузере (Safari/Chrome) или вставьте адрес в Yandex Go вручную.",
         courierPickupBoxTitle: "📦 Данные для вызова курьера Яндекс Доставки:",
         courierSuccessWarn: "⚠️ Важно для доставки: сначала оплатите заказ по QR-коду, затем вызовите курьера по кнопке ниже (адрес кафе будет скопирован для вставки).",
         spicePickerTitle: "🌶️ Выберите остроту блюда",
@@ -587,6 +602,13 @@
         labelNick: "您的昵称：",
         randomNick: "🎲 换一个",
         nickHint: "系统已随机生成可爱昵称，您也可以输入自己喜欢的昵称",
+        labelPhoneReq: "联系电话 <span style='color:#dc2626;'>（必填）</span>：",
+        labelPhoneOpt: "联系电话（选填）：",
+        phPhone: "+7 999 123-45-67",
+        phoneHintReq: "用于快递交接、缺货或线上付款核对联系（本机自动记住，下次免重填）。",
+        phoneHintOpt: "选填：如需临时沟通菜品或售后方便联系您（本机自动记住）。",
+        phoneReqAlert: "您选择了速递或提前线上备餐，请填写有效的联系电话以便对接！",
+        phoneInvalidAlert: "请填写有效的电话号码（至少7位数字），或清空留空。",
         labelNote: "订单备注（选填）：",
         phNote: "不要香菜、多加汤、两双筷子...",
         back: "返回",
@@ -673,7 +695,9 @@
         courierTip: "🚚 请先完成线上扫码付款（商家确认收款后出餐），下单成功后可直接一键复制取餐地址并跳转 Yandex Go 叫快递员到店取餐！",
         courierCopyBtn: "📋 复制取餐地址",
         courierCopied: "✓ 已复制地址！",
-        courierGoBtn: "🚚 复制地址并打开 Yandex 速递",
+        courierGoBtn: "📱 复制地址并打开 Yandex Go App（速递）",
+        courierFallbackWeb: "🌐 没拉起 App？点此打开网页版 dostavka.yandex.ru",
+        courierWechatTip: "提示：微信内置浏览器会拦截拉起外部 App，建议点右上角「在浏览器中打开」，或复制地址后手动切到 Yandex Go → Доставка。",
         courierPickupBoxTitle: "📦 叫 Yandex 快递员取餐信息：",
         courierSuccessWarn: "⚠️ 速递重要提示：请先扫下方二维码完成菜品付款，再点击按钮复制取餐地址并打开 Yandex 速递页面！",
         spicePickerTitle: "🌶️ 请选择该菜品辣度",
@@ -786,6 +810,7 @@
       document.getElementById("labelNick").textContent = t.labelNick;
       document.getElementById("btnRandomNick").textContent = t.randomNick;
       document.getElementById("nickHint").textContent = t.nickHint;
+      updatePhoneFieldMeta();
       document.getElementById("labelNote").textContent = t.labelNote;
       document.getElementById("noteInput").placeholder = t.phNote;
       document.getElementById("btnBack").textContent = t.back;
@@ -1873,10 +1898,13 @@
     function copyShopPickupAddress(btnEl, orderNo) {
       const t = I18N[lang];
       const textToCopy = SHOP_PICKUP_ADDR;
+      if (btnEl && !btnEl.dataset.origText) {
+        btnEl.dataset.origText = btnEl.textContent;
+      }
       const done = () => {
         if (btnEl) {
           btnEl.textContent = t.courierCopied;
-          setTimeout(() => btnEl.textContent = t.courierCopyBtn, 2500);
+          setTimeout(() => btnEl.textContent = btnEl.dataset.origText || t.courierCopyBtn, 2500);
         }
       };
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1884,12 +1912,24 @@
       }
     }
 
-    function openYandexDelivery(btnEl, orderNo) {
-      copyShopPickupAddress(btnEl, orderNo);
-      window.open("https://dostavka.yandex.ru/", "_blank", "noopener");
+    function getYandexGoDeliveryUrl() {
+      return `yandextaxi://route?start-lat=${SHOP_PICKUP_LAT}&start-lon=${SHOP_PICKUP_LON}&tariffClass=courier`;
+    }
+
+    function updatePhoneFieldMeta() {
+      const t = I18N[lang];
+      const labelEl = document.getElementById("labelPhone");
+      const inputEl = document.getElementById("phoneInput");
+      const hintEl = document.getElementById("phoneHint");
+      if (!labelEl || !inputEl || !hintEl) return;
+      const isPhoneRequired = (diningMode === "courier") || (diningMode === "takeaway" && preorderMode === "online");
+      labelEl.innerHTML = isPhoneRequired ? t.labelPhoneReq : t.labelPhoneOpt;
+      inputEl.placeholder = t.phPhone;
+      hintEl.textContent = isPhoneRequired ? t.phoneHintReq : t.phoneHintOpt;
     }
 
     function onTableSelectChange() {
+      updatePhoneFieldMeta();
       const box = document.getElementById("takeawayHelperBox");
       const wrap = document.getElementById("tableSelectWrap");
       if (!box || !wrap) return;
@@ -1935,6 +1975,10 @@
       onTableSelectChange();
       if (!document.getElementById("nickInput").value.trim()) {
         fillRandomNick();
+      }
+      const phoneEl = document.getElementById("phoneInput");
+      if (phoneEl && !phoneEl.value.trim()) {
+        phoneEl.value = localStorage.getItem("customer_phone") || "";
       }
       document.getElementById("checkoutFormBox").style.display = "block";
       document.getElementById("orderSuccessBox").style.display = "none";
@@ -1987,14 +2031,32 @@
         ? document.getElementById("tableSelect").value
         : (diningMode === "courier" ? "速递" : "打包");
       const nickname = document.getElementById("nickInput").value.trim().slice(0, 20) || CUTE_NICKS.zh[0];
+      const rawPhone = (document.getElementById("phoneInput")?.value || "").trim().slice(0, 25);
+      const phoneDigits = rawPhone.replace(/\D/g, "");
       const rawNote = document.getElementById("noteInput").value.trim().slice(0, 140);
       const isCourier = diningMode === "courier";
       const isStrictPreorder = diningMode === "takeaway" && preorderMode === "online";
       const isStrictOnlinePay = isCourier || isStrictPreorder;
+
+      if (isStrictOnlinePay && phoneDigits.length < 7) {
+        alert(t.phoneReqAlert);
+        document.getElementById("phoneInput")?.focus();
+        return;
+      }
+      if (rawPhone && phoneDigits.length < 7) {
+        alert(t.phoneInvalidAlert);
+        document.getElementById("phoneInput")?.focus();
+        return;
+      }
+      if (rawPhone) {
+        localStorage.setItem("customer_phone", rawPhone);
+      }
+
+      const phoneTag = rawPhone ? `[📞 ${rawPhone}]` : "";
       const preorderTag = isCourier
         ? `[Yandex速递自叫·需线上付款]`
         : (isStrictPreorder ? `[提前自提·已选线上预付${selectedArrival ? "｜" + selectedArrival : ""}]` : "");
-      const note = [preorderTag, rawNote].filter(Boolean).join(" ").slice(0, 200);
+      const note = [phoneTag, preorderTag, rawNote].filter(Boolean).join(" ").slice(0, 240);
 
       const orderItems = [];
       let totalPrice = 0;
@@ -2065,7 +2127,7 @@
         succBox.innerHTML = `
           <div class="success-box">
             <h2>${t.okTitle(orderNo)}</h2>
-            <p style="margin-bottom:4px;color:#475569;font-size:13px;">${nickname} · ${tableNum}${spiceSummary ? ` · ${spiceSummary}` : ""}</p>
+            <p style="margin-bottom:4px;color:#475569;font-size:13px;">${escHtml(nickname)}${rawPhone ? ` · 📞 ${escHtml(rawPhone)}` : ""} · ${escHtml(tableNum)}${spiceSummary ? ` · ${escHtml(spiceSummary)}` : ""}</p>
             <p style="margin-bottom:4px;">${t.okSum(totalPrice, toRmb(totalPrice))}</p>
 
             <div class="pin-mini-bar">${t.pinCompactLine(claimPin)}</div>
@@ -2083,7 +2145,7 @@
               <div id="payMethodBody" class="pay-panel"></div>
             </div>
 
-            <!-- 第 2 步（仅速递订单显示）：呼叫 Yandex 快递 -->
+            <!-- 第 2 步（仅速递订单显示）：呼叫 Yandex Go App -->
             ${isCourier ? `
               <div class="step-card highlight-courier">
                 <div class="step-head">
@@ -2094,7 +2156,11 @@
                   <span>📍 <b>${SHOP_PICKUP_ADDR}</b></span>
                   <button type="button" class="btn-mini" style="padding:3px 8px;font-size:11.5px;" onclick="copyShopPickupAddress(this, '${orderNo}')">${t.courierCopyBtn}</button>
                 </div>
-                <button type="button" class="btn-primary" style="background:#EAB308;color:#1E293B;width:100%;padding:10px;font-size:14px;" onclick="openYandexDelivery(this, '${orderNo}')">${t.courierGoBtn}</button>
+                <a href="${getYandexGoDeliveryUrl()}" class="btn-primary" style="display:block;text-align:center;text-decoration:none;background:#EAB308;color:#1E293B;width:100%;padding:11px;font-size:14px;border-radius:10px;" onclick="copyShopPickupAddress(this, '${orderNo}')">${t.courierGoBtn}</a>
+                <div style="text-align:center;margin-top:8px;">
+                  <a href="https://dostavka.yandex.ru/" target="_blank" rel="noopener" style="font-size:12px;color:#2563EB;font-weight:600;">${t.courierFallbackWeb}</a>
+                </div>
+                <div style="font-size:11px;color:#475569;margin-top:6px;line-height:1.45;">${t.courierWechatTip}</div>
               </div>
             ` : ""}
 
