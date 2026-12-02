@@ -1913,7 +1913,7 @@
     }
 
     function getYandexGoDeliveryUrl() {
-      return `yandexgo://route?start-lat=${SHOP_PICKUP_LAT}&start-lon=${SHOP_PICKUP_LON}&tariffClass=courier`;
+      return `https://3.redirect.appmetrica.yandex.com/route?start-lat=${SHOP_PICKUP_LAT}&start-lon=${SHOP_PICKUP_LON}&tariffClass=courier&appmetrica_tracking_id=1178268795219780156&lang=${lang === 'ru' ? 'ru' : 'en'}`;
     }
 
     function updatePhoneFieldMeta() {
@@ -2169,7 +2169,7 @@
                   <span>📍 <b>${SHOP_PICKUP_ADDR}</b></span>
                   <button type="button" class="btn-mini" style="padding:3px 8px;font-size:11.5px;" onclick="copyShopPickupAddress(this, '${orderNo}')">${t.courierCopyBtn}</button>
                 </div>
-                <a href="${getYandexGoDeliveryUrl()}" class="btn-primary" style="display:block;text-align:center;text-decoration:none;background:#EAB308;color:#1E293B;width:100%;padding:11px;font-size:14px;border-radius:10px;" onclick="copyShopPickupAddress(this, '${orderNo}')">${t.courierGoBtn}</a>
+                <a href="${getYandexGoDeliveryUrl()}" target="_blank" rel="noopener" class="btn-primary" style="display:block;text-align:center;text-decoration:none;background:#EAB308;color:#1E293B;width:100%;padding:11px;font-size:14px;border-radius:10px;" onclick="copyShopPickupAddress(this, '${orderNo}')">${t.courierGoBtn}</a>
                 <div style="text-align:center;margin-top:8px;">
                   <a href="https://dostavka.yandex.ru/" target="_blank" rel="noopener" style="font-size:12px;color:#2563EB;font-weight:600;">${t.courierFallbackWeb}</a>
                 </div>
