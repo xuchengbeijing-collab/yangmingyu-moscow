@@ -1,0 +1,1849 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>杨铭宇黄焖鸡 · 商家后台</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #f1f5f9; color: #1e293b; }
+    header { background: #0f172a; color: #fff; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .tabs { display: flex; gap: 8px; padding: 12px 20px; background: #fff; border-bottom: 1px solid #e2e8f0; flex-wrap: wrap; }
+    .tab-btn { padding: 8px 16px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; cursor: pointer; font-weight: 600; font-size: 14px; }
+    .tab-btn.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+    .rate-bar { background: #FFFBEB; border-bottom: 1px solid #FDE68A; padding: 10px 20px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; color: #78350F; }
+    .rate-bar input { width: 90px; padding: 6px 10px; border: 1px solid #F59E0B; border-radius: 8px; font-size: 15px; font-weight: 700; text-align: center; }
+    .wrap { max-width: 960px; margin: 18px auto; padding: 0 16px; }
+
+    .stats-bar { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+    .stat-card { flex: 1; min-width: 180px; background: #fff; padding: 14px 18px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); border-left: 4px solid #2563eb; }
+    .stat-label { font-size: 13px; color: #64748b; margin-bottom: 4px; }
+    .stat-val { font-size: 24px; font-weight: 700; color: #0f172a; }
+
+    .order-card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 14px; border-left: 6px solid #e11d48; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+    .order-card.done { border-left-color: #16a34a; opacity: 0.78; }
+    .order-card.cancelled { border-left-color: #94a3b8; opacity: 0.55; }
+    .order-head { display: flex; justify-content: space-between; font-size: 16px; font-weight: 700; margin-bottom: 6px; gap: 10px; flex-wrap: wrap; }
+    .order-meta { font-size: 13px; color: #475569; margin-bottom: 8px; display: flex; gap: 12px; flex-wrap: wrap; }
+    .tag { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; background: #FEF3C7; color: #B45309; }
+    .order-items { margin: 10px 0; padding: 10px; background: #f8fafc; border-radius: 8px; }
+    .order-note { background: #fef3c7; color: #92400e; padding: 8px 10px; border-radius: 6px; margin-bottom: 10px; font-size: 14px; }
+
+    .btn { padding: 8px 14px; border-radius: 8px; border: none; cursor: pointer; font-weight: 600; font-size: 14px; }
+    .btn-green { background: #16a34a; color: #fff; }
+    .btn-gray { background: #e2e8f0; color: #334155; }
+    .btn-red { background: #dc2626; color: #fff; }
+    .btn-blue { background: #2563eb; color: #fff; }
+    .btn-amber { background: #f59e0b; color: #fff; }
+
+    .menu-form { background: #fff; padding: 16px; border-radius: 12px; margin-bottom: 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+    .menu-form input { padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; }
+    .menu-row { background: #fff; padding: 12px 16px; border-radius: 10px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .menu-desc-sub { font-size: 12px; color: #64748b; margin-top: 4px; }
+    .stats-table { width: 100%; background: #fff; border-radius: 12px; overflow: hidden; border-collapse: collapse; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+    .stats-table th, .stats-table td { padding: 12px 16px; text-align: left; border-bottom: 1px solid #f1f5f9; }
+    .stats-table th { background: #f8fafc; color: #475569; font-size: 13px; }
+    .login-box { max-width: 340px; margin: 100px auto; background: #fff; padding: 24px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); text-align: center; }
+    .login-box input { width: 100%; padding: 10px; margin: 14px 0; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 16px; }
+
+    .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 50; align-items: center; justify-content: center; padding: 16px; }
+    .modal-bg.open { display: flex; }
+    .modal-box { background: #fff; width: 100%; max-width: 480px; border-radius: 12px; padding: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.15); max-height: 90vh; overflow-y: auto; }
+    .modal-box h3 { margin-bottom: 14px; font-size: 18px; }
+    .edit-field { margin-bottom: 10px; }
+    .edit-field label { display: block; font-size: 12px; color: #475569; margin-bottom: 4px; font-weight: 600; }
+    .edit-field input { width: 100%; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+
+    .scan-card { background: #fff; border-radius: 12px; padding: 18px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); margin-bottom: 16px; }
+    .qr-reader-wrap { max-width: 420px; margin: 12px auto; border-radius: 12px; overflow: hidden; background: #0f172a; min-height: 60px; }
+    .manual-verify-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    .manual-verify-row input { flex: 1; min-width: 180px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 15px; font-family: monospace; text-transform: uppercase; }
+    .scan-result-box { margin-top: 14px; border-radius: 12px; padding: 16px; border: 2px solid #cbd5e1; background: #f8fafc; }
+    .scan-result-box.valid { border-color: #16a34a; background: #f0fdf4; }
+    .scan-result-box.warn { border-color: #f59e0b; background: #fffbeb; }
+    .scan-result-box.invalid { border-color: #dc2626; background: #fef2f2; }
+
+    .panel-card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+    .panel-card h3 { font-size: 16px; margin-bottom: 10px; color: #0f172a; }
+    .prize-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 8px; background: #f8fafc; }
+    .prize-row input { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; width: 76px; text-align: center; font-weight: 700; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+    .form-grid input, .form-grid select { padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 14px; background: #fff; }
+    .filter-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    .pill-btn { padding: 6px 12px; border-radius: 16px; border: 1px solid #cbd5e1; background: #fff; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .pill-btn.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+    .badge-paid { background: #dcfce7; color: #15803d; }
+    .badge-won { background: #fef3c7; color: #b45309; }
+    .badge-wait { background: #dbeafe; color: #1d4ed8; }
+    .badge-muted { background: #e2e8f0; color: #475569; }
+    .cat-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; flex-wrap: wrap; }
+    .cat-group { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; margin-bottom: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+    .cat-group-head { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: #f8fafc; border: none; border-bottom: 1px solid #e2e8f0; cursor: pointer; font-size: 15px; font-weight: 700; color: #0f172a; text-align: left; }
+    .cat-group-head.collapsed { border-bottom: none; }
+    .cat-group-body { padding: 10px 12px; background: #f1f5f9; }
+    .cat-group-body.collapsed { display: none; }
+    .upload-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .upload-btn { display: inline-flex; align-items: center; gap: 4px; padding: 7px 12px; border-radius: 8px; background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; font-size: 13px; font-weight: 700; cursor: pointer; }
+    .upload-thumb { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; border: 1px solid #cbd5e1; background: #fff; flex-shrink: 0; }
+    .asset-card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; margin-bottom: 10px; background: #f8fafc; }
+    .asset-qr-preview { width: 76px; height: 76px; border-radius: 8px; object-fit: contain; border: 1px solid #cbd5e1; background: #fff; flex-shrink: 0; }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+</head>
+<body>
+  <div id="loginView" class="login-box" style="display:none;">
+    <h2>Вход / 商家登录</h2>
+    <input type="password" id="pwdInput" placeholder="请输入密码 / Пароль" />
+    <button class="btn btn-blue" style="width:100%" onclick="doLogin()">Войти / 登录</button>
+  </div>
+
+  <div id="appView" style="display:none;">
+    <header>
+      <h3>杨铭宇黄焖鸡莫斯科西南店 · 接单后台</h3>
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <button class="btn btn-amber" onclick="switchTab('scan')">📷 扫码核销</button>
+        <button class="btn btn-green" id="soundBtn" onclick="enableSound()">🔔 开启语音提示</button>
+        <button class="btn btn-gray" onclick="logout()">退出</button>
+      </div>
+    </header>
+
+    <div class="tabs">
+      <button class="tab-btn active" id="tabToday" onclick="switchTab('today')">今日订单</button>
+      <button class="tab-btn" id="tabHistory" onclick="switchTab('history')">历史订单（近30天）</button>
+      <button class="tab-btn" id="tabDaily" onclick="switchTab('daily')">每日历史总金额</button>
+      <button class="tab-btn" id="tabMenu" onclick="switchTab('menu')">菜单管理</button>
+      <button class="tab-btn" id="tabScan" onclick="switchTab('scan')">📷 扫码核销</button>
+      <button class="tab-btn" id="tabLottery" onclick="switchTab('lottery')">🎁 抽奖管理</button>
+      <button class="tab-btn" id="tabAssets" onclick="switchTab('assets')">🖼️ 图片与收款</button>
+    </div>
+
+    <!-- 汇率设置栏 -->
+    <div class="rate-bar">
+      <b>💱 汇率设置：</b>
+      <span>1 人民币 (¥) =</span>
+      <input type="number" step="0.01" id="rateInput" value="13.5" />
+      <span>卢布 (₽)</span>
+      <button class="btn btn-blue" style="padding:6px 12px;font-size:13px;" onclick="saveRate()">保存汇率</button>
+      <span id="rateStatus" style="font-size:12px;color:#16a34a;"></span>
+      <span style="font-size:12px;color:#92400e;margin-left:auto;">（莫斯科时间 10:30 / 22:00 自动语音提醒核对汇率）</span>
+    </div>
+
+    <div class="wrap">
+      <div id="todaySection">
+        <div class="stats-bar">
+          <div class="stat-card">
+            <div class="stat-label">今日线上订单总金额（不含已取消）</div>
+            <div class="stat-val" id="todayTotalAmount">0 ₽</div>
+          </div>
+          <div class="stat-card" style="border-left-color:#16a34a;">
+            <div class="stat-label">今日有效订单数</div>
+            <div class="stat-val" id="todayOrderCount">0 单</div>
+          </div>
+        </div>
+        <div id="todayOrdersList"></div>
+      </div>
+
+      <div id="historySection" style="display:none;">
+        <div id="historyOrdersList"></div>
+      </div>
+
+      <div id="dailySection" style="display:none;">
+        <table class="stats-table">
+          <thead>
+            <tr>
+              <th>日期</th>
+              <th>有效订单数</th>
+              <th>当日总金额</th>
+            </tr>
+          </thead>
+          <tbody id="dailyStatsBody"></tbody>
+        </table>
+      </div>
+
+      <div id="menuSection" style="display:none;">
+        <div class="menu-form" id="menuForm">
+          <input id="mName" placeholder="俄文菜名 (必填, 如: Борщ)" />
+          <input id="mNameZh" placeholder="中文菜名 (如: 黄焖鸡)" />
+          <input id="mCat" placeholder="俄文分类 (如: Тушёные блюда)" />
+          <input id="mCatZh" placeholder="中文分类 (如: 黄焖系列（现做）)" />
+          <input id="mPrice" type="number" placeholder="价格 (₽)" />
+          <input id="mDesc" placeholder="俄文简介/小字 (选填)" />
+          <input id="mDescZh" placeholder="中文简介/小字 (选填)" />
+          <div style="grid-column:1 / -1;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;padding:10px;">
+            <div class="upload-row">
+              <img id="mImgPreview" class="upload-thumb" style="display:none;" alt="菜品预览" />
+              <label class="upload-btn">
+                📷 手机选图 / 拍照上传菜品图
+                <input id="mImgFile" type="file" accept="image/*" style="display:none;" onchange="handleDishFileUpload(this, 'mImgUrl', 'mImgPreview', 'mUploadStatus')" />
+              </label>
+              <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="clearDishImg('mImgUrl', 'mImgPreview', 'mUploadStatus')">清除图片</button>
+              <span id="mUploadStatus" style="font-size:12px;color:#64748b;">选图后自动压缩上传至 Supabase</span>
+            </div>
+            <input id="mImgUrl" placeholder="图片链接上传后自动填入（也可手动粘贴链接，选填）" style="width:100%;margin-top:8px;padding:8px 10px;font-size:12px;" oninput="syncImgPreview('mImgUrl', 'mImgPreview')" />
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;padding:8px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;cursor:pointer;">
+            <input id="mIsHot" type="checkbox" style="width:18px;height:18px;" />
+            <span>🔥 设为招牌推荐</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;padding:8px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;cursor:pointer;">
+            <input id="mIsAddon" type="checkbox" style="width:18px;height:18px;" />
+            <span>🥢 设为下单加购推荐 (配菜/饮料)</span>
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;padding:8px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;cursor:pointer;">
+            <input id="mHasSpice" type="checkbox" style="width:18px;height:18px;" />
+            <span>🌶️ 该菜品可选辣度 (4级)</span>
+          </label>
+          <button class="btn btn-blue" onclick="addMenuItem()">+ 添加双语菜品</button>
+        </div>
+        <div id="menuAdminList"></div>
+      </div>
+
+      <div id="scanSection" style="display:none;">
+        <div class="scan-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div>
+              <h3 style="margin-bottom:4px;">📷 手机摄像头扫码验券 / 核销</h3>
+              <div style="font-size:13px;color:#64748b;">对准顾客手机上的优惠券二维码，系统会自动解析并校验真伪、生效期与核销状态。</div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn btn-blue" id="btnStartScan" onclick="startQrScanner()">▶ 打开摄像头扫码</button>
+              <button class="btn btn-gray" id="btnStopScan" style="display:none;" onclick="stopQrScanner()">⏹ 停止摄像头</button>
+            </div>
+          </div>
+
+          <div id="qrReaderWrap" class="qr-reader-wrap" style="display:none;">
+            <div id="qrReader"></div>
+          </div>
+
+          <div class="manual-verify-row">
+            <input id="manualCodeInput" placeholder="也可手动输入 24 位优惠券编码" onkeydown="if(event.key==='Enter') verifyCouponInput()" />
+            <button class="btn btn-green" onclick="verifyCouponInput()">🔍 查询验券</button>
+          </div>
+
+          <div id="scanResultBox"></div>
+        </div>
+      </div>
+
+      <div id="lotterySection" style="display:none;">
+        <div class="panel-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+            <div>
+              <h3 style="margin:0;">🎁 抽奖活动总开关</h3>
+              <div style="font-size:13px;color:#64748b;margin-top:4px;">开启后，商家在订单卡片点击「已收款 / 解锁抽奖」即可让顾客抽奖。</div>
+            </div>
+            <button class="btn btn-green" id="btnToggleLotteryEnabled" onclick="toggleLotteryEnabled()">加载中...</button>
+          </div>
+          <div style="margin-top:12px;padding-top:12px;border-top:1px solid #e2e8f0;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <span style="font-size:13px;font-weight:700;color:#334155;">📍 营业时间：</span>
+            <input id="shopHoursInput" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;width:140px;font-size:13px;" placeholder="10:30 - 22:00" />
+            <span style="font-size:13px;font-weight:700;color:#334155;">✈️ Telegram 群链接：</span>
+            <input id="telegramUrlInput" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;flex:1;min-width:180px;font-size:13px;" placeholder="https://t.me/你的频道或群（选填）" />
+            <button class="btn btn-blue" style="padding:7px 14px;font-size:13px;" onclick="saveShopPromoSettings()">保存门店设置</button>
+            <span id="promoSaveMsg" style="font-size:12px;color:#16a34a;"></span>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <h3 style="margin:0;">🎯 奖项面值与中奖概率设置</h3>
+            <span id="probSummary" style="font-size:13px;font-weight:700;color:#2563eb;"></span>
+          </div>
+          <div id="prizeList"></div>
+          <div style="margin-top:12px;padding-top:12px;border-top:1px solid #e2e8f0;">
+            <div style="font-size:13px;font-weight:700;margin-bottom:6px;color:#334155;">+ 新增奖项（可点击下方推荐模板快速填入）</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+              <button type="button" class="pill-btn" onclick="fillPresetPrize('免费加米饭（保底奖）', 'Бесплатный рис', 'item', '米饭1份', 40)">+ 保底：免费加米饭</button>
+              <button type="button" class="pill-btn" onclick="fillPresetPrize('免费加卤蛋（保底奖）', 'Яйцо в подарок', 'item', '卤蛋1个', 30)">+ 保底：免费加卤蛋</button>
+              <button type="button" class="pill-btn" onclick="fillPresetPrize('双人同行各送饮料', '2 напитка вдвоём', 'item', '双人各送饮料', 10)">+ 裂变：双人同行送饮料</button>
+              <button type="button" class="pill-btn" onclick="fillPresetPrize('满800卢布减30₽', 'Скидка 30 ₽ от 800 ₽', 'cash', '30', 20)">+ 保底：满800减30₽</button>
+            </div>
+            <div class="form-grid">
+              <input id="pNameZh" placeholder="中文名称 (如: 100卢布代金券)" />
+              <input id="pNameRu" placeholder="俄文名称 (如: Купон 100 ₽)" />
+              <select id="pType">
+                <option value="cash">面值立减 (cash)</option>
+                <option value="discount">折扣券 (discount)</option>
+                <option value="item">赠品券 (item)</option>
+              </select>
+              <input id="pValue" placeholder="面值/折扣 (如: 100 或 95%)" />
+              <input id="pProb" type="number" step="0.1" min="0" max="100" placeholder="中奖概率 %" />
+              <button class="btn btn-blue" onclick="addPrizeTier()">+ 添加奖项</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h3>🎫 预生成奖券放入奖池（控制发放总量）</h3>
+          <div style="font-size:13px;color:#64748b;margin-bottom:10px;">提前生成指定数量的唯一编码存入数据库奖池，抽一张少一张，发完自动停止发放，杜绝超发。</div>
+          <div class="form-grid">
+            <select id="genPrizeSelect"></select>
+            <input id="genCountInput" type="number" min="1" max="500" value="20" placeholder="生成张数" />
+            <button class="btn btn-amber" onclick="generateCouponBatch()">+ 生成奖券加入奖池</button>
+          </div>
+          <div id="genMsg" style="font-size:13px;margin-top:8px;"></div>
+        </div>
+
+        <div class="panel-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <h3 style="margin:0;">📋 奖池与核销明细（最近 200 张）</h3>
+            <button class="btn btn-gray" style="padding:6px 12px;font-size:13px;" onclick="loadLotteryAdmin()">🔄 刷新</button>
+          </div>
+          <div class="filter-pills">
+            <button class="pill-btn active" id="fAll" onclick="setCouponFilter('all')">全部</button>
+            <button class="pill-btn" id="fPool" onclick="setCouponFilter('pool')">奖池待抽</button>
+            <button class="pill-btn" id="fClaimed" onclick="setCouponFilter('claimed')">已中奖待核销</button>
+            <button class="pill-btn" id="fUsed" onclick="setCouponFilter('used')">已核销</button>
+          </div>
+          <div style="overflow-x:auto;">
+            <table class="stats-table">
+              <thead>
+                <tr>
+                  <th>编码</th>
+                  <th>奖项</th>
+                  <th>状态</th>
+                  <th>关联订单号</th>
+                  <th>生效期 (MSK)</th>
+                  <th>失效期 (MSK)</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="couponsTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="assetsSection" style="display:none;">
+        <div class="panel-card">
+          <h3>💳 线上收款方式与二维码（顾客下单后按 Tab 切换）</h3>
+          <p style="font-size:13px;color:#64748b;margin-bottom:12px;">全部图片上传至 Supabase 存储桶（<code>shop-assets</code>），手机直接选相册即可更新，无需改动代码。</p>
+
+          <div class="asset-card">
+            <div style="font-weight:700;margin-bottom:8px;">1. 微信收款码（WeChat Pay）</div>
+            <div class="upload-row">
+              <img id="previewWechatQr" class="asset-qr-preview" src="pay_qr.png" alt="微信收款码" onerror="this.style.opacity='0.35'" />
+              <div style="flex:1;min-width:200px;">
+                <div class="upload-row">
+                  <label class="upload-btn">
+                    📤 上传微信收款码
+                    <input type="file" accept="image/*" style="display:none;" onchange="uploadStaticSettingImage(this, 'wechat_pay_qr_url', 'wechat-qr', 'previewWechatQr', 'statusWechatQr', true)" />
+                  </label>
+                  <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="resetStaticSettingImage('wechat_pay_qr_url', 'pay_qr.png', 'previewWechatQr', 'statusWechatQr')">恢复默认 pay_qr.png</button>
+                </div>
+                <div id="statusWechatQr" style="font-size:12px;color:#64748b;margin-top:6px;">当前默认使用同目录 pay_qr.png，建议上传至 Supabase</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="asset-card">
+            <div style="font-weight:700;margin-bottom:8px;">2. 支付宝收款码与直跳链接（Alipay）</div>
+            <div class="upload-row" style="margin-bottom:8px;">
+              <img id="previewAlipayQr" class="asset-qr-preview" style="display:none;" alt="支付宝收款码" />
+              <div style="flex:1;min-width:200px;">
+                <div class="upload-row">
+                  <label class="upload-btn">
+                    📤 上传支付宝收款码
+                    <input type="file" accept="image/*" style="display:none;" onchange="uploadStaticSettingImage(this, 'alipay_qr_url', 'alipay-qr', 'previewAlipayQr', 'statusAlipayQr', true)" />
+                  </label>
+                  <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="resetStaticSettingImage('alipay_qr_url', '', 'previewAlipayQr', 'statusAlipayQr')">清除二维码</button>
+                </div>
+                <div id="statusAlipayQr" style="font-size:12px;color:#64748b;margin-top:6px;">尚未上传支付宝收款码</div>
+              </div>
+            </div>
+            <div class="edit-field" style="margin-bottom:0;">
+              <label>支付宝个人收款跳转链接（选填，例如扫描你的支付宝收款码得到的 https://qr.alipay.com/... ，填后手机浏览器可直接拉起支付宝）</label>
+              <input id="alipayUrlInput" placeholder="https://qr.alipay.com/fkx...（留空则仅显示扫码图）" />
+            </div>
+          </div>
+
+          <div class="asset-card">
+            <div style="font-weight:700;margin-bottom:8px;">3. 俄罗斯银行卡 / СБП 手机号转账</div>
+            <div class="form-grid" style="margin-bottom:8px;">
+              <div>
+                <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">收款手机号（支持一键复制）</label>
+                <input id="bankPhoneInput" style="width:100%;" placeholder="+79111341696" />
+              </div>
+              <div>
+                <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">收款银行与收款人提示（显示给顾客核对）</label>
+                <input id="bankInfoInput" style="width:100%;" placeholder="Т-Банк / Сбербанк · Имя О." />
+              </div>
+            </div>
+            <div class="upload-row">
+              <img id="previewBankQr" class="asset-qr-preview" style="display:none;" alt="银行转账二维码" />
+              <div style="flex:1;min-width:200px;">
+                <div class="upload-row">
+                  <label class="upload-btn">
+                    📤 可选：上传银行 СБП 二维码
+                    <input type="file" accept="image/*" style="display:none;" onchange="uploadStaticSettingImage(this, 'bank_qr_url', 'bank-qr', 'previewBankQr', 'statusBankQr', true)" />
+                  </label>
+                  <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="resetStaticSettingImage('bank_qr_url', '', 'previewBankQr', 'statusBankQr')">清除二维码</button>
+                </div>
+                <div id="statusBankQr" style="font-size:12px;color:#64748b;margin-top:6px;">可选：不传时默认显示大号手机号复制卡片</div>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-blue" onclick="saveAssetsTextSettings()">💾 保存支付宝链接与银行转账信息</button>
+            <span id="assetsTextSaveMsg" style="font-size:13px;color:#16a34a;font-weight:600;"></span>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h3>🏪 门店品牌静态图（存入 Supabase，手机端稳定显示）</h3>
+          <div class="asset-card">
+            <div style="font-weight:700;margin-bottom:8px;">店主微信二维码（底部与门店弹窗展示）</div>
+            <div class="upload-row">
+              <img id="previewHostQr" class="asset-qr-preview" src="host.png" alt="店主微信二维码" onerror="this.style.opacity='0.35'" />
+              <div style="flex:1;min-width:200px;">
+                <div class="upload-row">
+                  <label class="upload-btn">
+                    📤 上传店主微信二维码
+                    <input type="file" accept="image/*" style="display:none;" onchange="uploadStaticSettingImage(this, 'host_qr_url', 'host-qr', 'previewHostQr', 'statusHostQr', true)" />
+                  </label>
+                  <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="resetStaticSettingImage('host_qr_url', 'host.png', 'previewHostQr', 'statusHostQr')">恢复默认 host.png</button>
+                </div>
+                <div id="statusHostQr" style="font-size:12px;color:#64748b;margin-top:6px;">当前默认使用同目录 host.png</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="asset-card" style="margin-bottom:0;">
+            <div style="font-weight:700;margin-bottom:8px;">小鸡吉祥物头像 & 奖券徽章</div>
+            <div class="upload-row">
+              <img id="previewMascot" class="asset-qr-preview" src="mascot.png" alt="吉祥物" onerror="this.style.opacity='0.35'" />
+              <div style="flex:1;min-width:200px;">
+                <div class="upload-row">
+                  <label class="upload-btn">
+                    📤 上传吉祥物图片
+                    <input type="file" accept="image/*" style="display:none;" onchange="uploadStaticSettingImage(this, 'mascot_url', 'mascot', 'previewMascot', 'statusMascot', true)" />
+                  </label>
+                  <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="resetStaticSettingImage('mascot_url', 'mascot.png', 'previewMascot', 'statusMascot')">恢复默认 mascot.png</button>
+                </div>
+                <div id="statusMascot" style="font-size:12px;color:#64748b;margin-top:6px;">当前默认使用同目录 mascot.png</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="editMenuModal">
+    <div class="modal-box">
+      <h3>编辑菜品信息</h3>
+      <div class="edit-field">
+        <label>俄文菜名（必填）</label>
+        <input id="eName" />
+      </div>
+      <div class="edit-field">
+        <label>中文菜名</label>
+        <input id="eNameZh" />
+      </div>
+      <div class="edit-field">
+        <label>俄文分类</label>
+        <input id="eCat" />
+      </div>
+      <div class="edit-field">
+        <label>中文分类</label>
+        <input id="eCatZh" />
+      </div>
+      <div class="edit-field">
+        <label>价格 (₽)</label>
+        <input id="ePrice" type="number" />
+      </div>
+      <div class="edit-field">
+        <label>俄文简介（客户端菜名下方小字）</label>
+        <input id="eDesc" />
+      </div>
+      <div class="edit-field">
+        <label>中文简介（客户端菜名下方小字）</label>
+        <input id="eDescZh" />
+      </div>
+      <div class="edit-field">
+        <label>菜品实拍图（手机相册选图上传或粘贴链接）</label>
+        <div class="upload-row">
+          <img id="eImgPreview" class="upload-thumb" style="display:none;" alt="菜品预览" />
+          <label class="upload-btn">
+            📷 选择 / 拍照上传
+            <input id="eImgFile" type="file" accept="image/*" style="display:none;" onchange="handleDishFileUpload(this, 'eImgUrl', 'eImgPreview', 'eUploadStatus')" />
+          </label>
+          <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="clearDishImg('eImgUrl', 'eImgPreview', 'eUploadStatus')">清除</button>
+          <span id="eUploadStatus" style="font-size:12px;color:#64748b;"></span>
+        </div>
+        <input id="eImgUrl" style="margin-top:6px;font-size:12px;" placeholder="上传后自动填入图片地址" oninput="syncImgPreview('eImgUrl', 'eImgPreview')" />
+      </div>
+      <div class="edit-field">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input id="eIsHot" type="checkbox" style="width:18px;height:18px;" />
+          <span>🔥 设为招牌推荐</span>
+        </label>
+      </div>
+      <div class="edit-field">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input id="eIsAddon" type="checkbox" style="width:18px;height:18px;" />
+          <span>🥢 设为下单加购推荐 (配菜/饮料)</span>
+        </label>
+      </div>
+      <div class="edit-field">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input id="eHasSpice" type="checkbox" style="width:18px;height:18px;" />
+          <span>🌶️ 该菜品可选辣度 (4级)</span>
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-gray" onclick="closeEditMenu()">取消</button>
+        <button class="btn btn-blue" onclick="saveEditMenu()">保存修改</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="renameCatModal">
+    <div class="modal-box">
+      <h3>✏️ 批量修改分类（系列）名称</h3>
+      <p style="font-size:13px;color:#64748b;margin-bottom:12px;">将同步更新该分类下所有菜品的分类名称。</p>
+      <div class="edit-field">
+        <label>中文系列名</label>
+        <input id="rcNameZh" placeholder="如：黄焖系列（现做）" />
+      </div>
+      <div class="edit-field">
+        <label>俄文系列名</label>
+        <input id="rcNameRu" placeholder="如：Тушёные блюда" />
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-gray" onclick="closeRenameCatModal()">取消</button>
+        <button class="btn btn-blue" onclick="saveRenameCategory()">批量保存</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ================= Supabase 与后台密码配置（新项目 yangmingyu_lottery_version） =================
+    const SUPABASE_ORIGIN = "https://cknyzylkpravkntgqcgf.supabase.co";
+    const SUPABASE_URL = `${SUPABASE_ORIGIN}/rest/v1`;
+    const SUPABASE_STORAGE_BUCKET = "shop-assets";
+    const SUPABASE_KEY = "sb_publishable_doDI2rTQqOkngzzKMm08yw_mDWm_JWi";
+    const ADMIN_PASSWORD = "8888";
+    const HEADERS = {
+      "apikey": SUPABASE_KEY,
+      "Content-Type": "application/json"
+    };
+    // =================================================================================================
+
+    let loggedIn = localStorage.getItem("admin_ok") === ADMIN_PASSWORD;
+    let voiceEnabled = false;
+    let lastMaxOrderId = 0;
+    let pollTimer = null;
+    let rateTimer = null;
+    let currentTab = "today";
+    let adminMenuItems = [];
+    let editingMenuId = null;
+
+    function toDateStr(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    }
+
+    function init() {
+      if (!loggedIn) {
+        document.getElementById("loginView").style.display = "block";
+        document.getElementById("appView").style.display = "none";
+      } else {
+        document.getElementById("loginView").style.display = "none";
+        document.getElementById("appView").style.display = "block";
+        fetchRate();
+        archiveAndCleanupOldOrders();
+        fetchOrders();
+        if (!pollTimer) pollTimer = setInterval(fetchOrders, 4000);
+        if (!rateTimer) rateTimer = setInterval(checkMoscowRateReminder, 20000);
+        scheduleMidnightRefresh();
+      }
+    }
+
+    function scheduleMidnightRefresh() {
+      const now = new Date();
+      const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 5);
+      setTimeout(() => {
+        archiveAndCleanupOldOrders().then(fetchOrders);
+        scheduleMidnightRefresh();
+      }, nextMidnight - now);
+    }
+
+    function doLogin() {
+      const val = document.getElementById("pwdInput").value.trim();
+      if (val !== ADMIN_PASSWORD) { alert("密码错误"); return; }
+      localStorage.setItem("admin_ok", val);
+      loggedIn = true;
+      init();
+    }
+
+    function logout() {
+      localStorage.removeItem("admin_ok");
+      loggedIn = false;
+      clearInterval(pollTimer);
+      clearInterval(rateTimer);
+      pollTimer = null;
+      rateTimer = null;
+      init();
+    }
+
+    function enableSound() {
+      voiceEnabled = true;
+      speakText("您有新的订单，请及时查看");
+      const btn = document.getElementById("soundBtn");
+      btn.textContent = "🔊 语音提示已开启";
+      btn.className = "btn btn-gray";
+    }
+
+    function speakText(text) {
+      if (!voiceEnabled || !("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = "zh-CN";
+      utter.pitch = 1.25;
+      utter.rate = 1.05;
+      const voices = window.speechSynthesis.getVoices();
+      const sweetFemale = voices.find(v =>
+        v.lang.includes("zh") && /Xiaoxiao|Tingting|Mei-Jia|Huihui|Yaoyao|Female|Google 普通话/i.test(v.name)
+      ) || voices.find(v => v.lang.includes("zh"));
+      if (sweetFemale) utter.voice = sweetFemale;
+      window.speechSynthesis.speak(utter);
+    }
+
+    function checkMoscowRateReminder() {
+      if (!voiceEnabled) return;
+      const msk = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Moscow" }));
+      const h = msk.getHours();
+      const m = msk.getMinutes();
+      const isSlot1 = (h === 10 && m === 30);
+      const isSlot2 = (h === 22 && m === 0);
+      if (!isSlot1 && !isSlot2) return;
+
+      const slotKey = `${toDateStr(msk)}-${h}:${m}`;
+      if (localStorage.getItem("last_rate_remind") === slotKey) return;
+      localStorage.setItem("last_rate_remind", slotKey);
+      speakText("请确认是否需要修改当前人民币对卢布的汇率");
+    }
+
+    async function fetchRate() {
+      try {
+        const res = await fetch(`${SUPABASE_URL}/settings?key=eq.cny_to_rub`, { headers: HEADERS });
+        if (res.ok) {
+          const rows = await res.json();
+          if (rows.length > 0) {
+            document.getElementById("rateInput").value = rows[0].value;
+          }
+        }
+      } catch (e) {}
+    }
+
+    async function saveRate() {
+      const val = parseFloat(document.getElementById("rateInput").value);
+      if (!val || val <= 0) { alert("请输入有效的汇率数字"); return; }
+      const res = await fetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
+        method: "POST",
+        headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
+        body: JSON.stringify({ key: "cny_to_rub", value: String(val) })
+      });
+      const tip = document.getElementById("rateStatus");
+      if (res.ok) {
+        tip.textContent = "已保存 ✓";
+        setTimeout(() => tip.textContent = "", 2500);
+      } else {
+        alert("保存失败，请检查 settings 表是否已创建");
+      }
+    }
+
+    function switchTab(tab) {
+      currentTab = tab;
+      if (tab !== "scan") stopQrScanner();
+      ["today", "history", "daily", "menu", "scan", "lottery", "assets"].forEach(k => {
+        document.getElementById(k + "Section").style.display = k === tab ? "block" : "none";
+        document.getElementById("tab" + k.charAt(0).toUpperCase() + k.slice(1)).classList.toggle("active", k === tab);
+      });
+      if (tab === "menu") fetchAdminMenu();
+      if (tab === "daily") fetchDailyStats();
+      if (tab === "today" || tab === "history") fetchOrders();
+      if (tab === "lottery") loadLotteryAdmin();
+      if (tab === "assets") loadAssetsAdmin();
+    }
+
+    async function archiveAndCleanupOldOrders() {
+      try {
+        const res = await fetch(`${SUPABASE_URL}/orders?select=id,created_at,total_price,status&order=id.desc&limit=1000`, { headers: HEADERS });
+        if (!res.ok) return;
+        const orders = await res.json();
+        const cutoff = new Date();
+        cutoff.setDate(cutoff.getDate() - 30);
+        const cutoffStr = toDateStr(cutoff);
+
+        const dayMap = {};
+        const idsToDelete = [];
+
+        orders.forEach(o => {
+          const dStr = toDateStr(new Date(o.created_at));
+          if (o.status !== "cancelled") {
+            if (!dayMap[dStr]) dayMap[dStr] = { order_count: 0, total_amount: 0 };
+            dayMap[dStr].order_count += 1;
+            dayMap[dStr].total_amount += (o.total_price || 0);
+          }
+          if (dStr < cutoffStr) {
+            idsToDelete.push(o.id);
+          }
+        });
+
+        const rows = Object.entries(dayMap).map(([stat_date, val]) => ({
+          stat_date,
+          order_count: val.order_count,
+          total_amount: val.total_amount
+        }));
+        if (rows.length > 0) {
+          await fetch(`${SUPABASE_URL}/daily_stats?on_conflict=stat_date`, {
+            method: "POST",
+            headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
+            body: JSON.stringify(rows)
+          });
+        }
+
+        for (const id of idsToDelete) {
+          await fetch(`${SUPABASE_URL}/orders?id=eq.${id}`, { method: "DELETE", headers: HEADERS });
+        }
+      } catch (e) {}
+    }
+
+    function renderOrderCard(o) {
+      const timeStr = new Date(o.created_at).toLocaleString();
+      const displayNo = o.order_no || o.id;
+      const isPreorder = !!(o.note && o.note.includes("提前自提·已选线上预付"));
+      const isCourier = o.table_num === "速递";
+      let preorderBadge = "";
+      if (isCourier && o.status !== "cancelled") {
+        preorderBadge = o.is_paid
+          ? `<span class="tag" style="background:#dcfce7;color:#15803d;">🚚 速递单（已收款，可出餐等快递取件）</span>`
+          : `<span class="tag" style="background:#fee2e2;color:#b91c1c;">🚚 速递单（未确认收款，暂勿出餐给快递）</span>`;
+      } else if (isPreorder && o.status !== "cancelled") {
+        preorderBadge = o.is_paid
+          ? `<span class="tag" style="background:#dcfce7;color:#15803d;">🚀 提前自提（已付款，请立即提前备餐）</span>`
+          : `<span class="tag" style="background:#fee2e2;color:#b91c1c;">⏳ 提前自提（未确认收款，暂勿提前制作）</span>`;
+      }
+      let lotteryBadge = "";
+      if (o.lottery_status === "won") {
+        lotteryBadge = `<span class="tag badge-won">🎁 已中奖：${o.lottery_prize || ''} · 编码 ${o.lottery_code || ''}</span>`;
+      } else if (o.lottery_status === "lost") {
+        lotteryBadge = `<span class="tag badge-muted">🎁 已抽奖：未中奖</span>`;
+      } else if (o.is_paid && o.status !== "cancelled") {
+        lotteryBadge = `<span class="tag badge-wait">🎁 已解锁待抽奖</span>`;
+      }
+
+      return `
+        <div class="order-card ${o.status}">
+          <div class="order-head">
+            <span>订单号：${displayNo}，桌号：${o.table_num}</span>
+            <span>${o.total_price} ₽</span>
+          </div>
+          <div class="order-meta">
+            <span>时间：${timeStr}</span>
+            ${o.nickname ? `<span class="tag">昵称：${o.nickname}</span>` : ""}
+            ${o.spice ? `<span class="tag">口味：${o.spice}</span>` : ""}
+            ${o.claim_pin ? `<span class="tag" style="background:#eff6ff;color:#1d4ed8;">🔑 口令：${o.claim_pin}</span>` : ""}
+            ${o.is_paid ? `<span class="tag badge-paid">✅ 已收款</span>` : ""}
+            ${preorderBadge}
+            ${lotteryBadge}
+          </div>
+          <div class="order-items">
+            ${(o.items || []).map(i => `<div><b>${i.name_zh || i.name}</b>${i.name_zh ? ` / ${i.name}` : ''}${i.spice ? ` <span class="tag" style="background:#fef2f2;color:#b91c1c;">${i.spice}</span>` : ''} × ${i.qty} (${i.price * i.qty} ₽)</div>`).join("")}
+          </div>
+          ${o.note ? `<div class="order-note">备注: ${o.note}</div>` : ""}
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            ${o.status !== "cancelled" && !o.is_paid ? `
+              <button class="btn btn-amber" onclick="confirmOrderPaid(${o.id})">💰 已收款 / 解锁抽奖</button>
+            ` : ""}
+            ${o.status === "new" ? `
+              <button class="btn btn-green" onclick="setOrderStatus(${o.id}, 'done')">✓ 完成 / Готово</button>
+              <button class="btn btn-gray" onclick="setOrderStatus(${o.id}, 'cancelled')">取消 / Отмена</button>
+            ` : `<span style="font-size:13px;color:#64748b;">状态: ${o.status === 'done' ? '已完成' : '已取消'}</span>`}
+          </div>
+        </div>
+      `;
+    }
+
+    async function fetchOrders() {
+      try {
+        const res = await fetch(`${SUPABASE_URL}/orders?select=*&order=id.desc&limit=300`, { headers: HEADERS });
+        if (!res.ok) return;
+        const orders = await res.json();
+
+        if (orders.length > 0) {
+          const maxId = orders[0].id;
+          if (lastMaxOrderId > 0 && maxId > lastMaxOrderId) speakText("您有新的订单，请及时查看");
+          lastMaxOrderId = maxId;
+        }
+
+        const todayStr = toDateStr(new Date());
+        const todayOrders = [];
+        const historyOrders = [];
+        let todaySum = 0;
+        let todayCount = 0;
+
+        orders.forEach(o => {
+          const dStr = toDateStr(new Date(o.created_at));
+          if (dStr === todayStr) {
+            todayOrders.push(o);
+            if (o.status !== "cancelled") {
+              todaySum += (o.total_price || 0);
+              todayCount += 1;
+            }
+          } else {
+            historyOrders.push(o);
+          }
+        });
+
+        document.getElementById("todayTotalAmount").textContent = `${todaySum} ₽`;
+        document.getElementById("todayOrderCount").textContent = `${todayCount} 单`;
+
+        const todayEl = document.getElementById("todayOrdersList");
+        todayEl.innerHTML = todayOrders.length > 0
+          ? todayOrders.map(renderOrderCard).join("")
+          : "<p style='color:#64748b'>今日暂无订单 / Сегодня пока нет заказов</p>";
+
+        const histEl = document.getElementById("historyOrdersList");
+        histEl.innerHTML = historyOrders.length > 0
+          ? historyOrders.map(renderOrderCard).join("")
+          : "<p style='color:#64748b'>近30天暂无历史订单</p>";
+      } catch (e) {}
+    }
+
+    async function fetchDailyStats() {
+      await archiveAndCleanupOldOrders();
+      const res = await fetch(`${SUPABASE_URL}/daily_stats?select=*&order=stat_date.desc`, { headers: HEADERS });
+      if (!res.ok) return;
+      const rows = await res.json();
+      const tbody = document.getElementById("dailyStatsBody");
+      if (rows.length === 0) {
+        tbody.innerHTML = "<tr><td colspan='3' style='color:#64748b;text-align:center;'>暂无历史统计数据</td></tr>";
+        return;
+      }
+      tbody.innerHTML = rows.map(r => `
+        <tr>
+          <td><b>${r.stat_date}</b></td>
+          <td>${r.order_count} 单</td>
+          <td style="color:#16a34a;font-weight:700;">${r.total_amount} ₽</td>
+        </tr>
+      `).join("");
+    }
+
+    async function setOrderStatus(id, status) {
+      await fetch(`${SUPABASE_URL}/orders?id=eq.${id}`, {
+        method: "PATCH",
+        headers: HEADERS,
+        body: JSON.stringify({ status })
+      });
+      fetchOrders();
+    }
+
+    const collapsedAdminCats = new Set();
+
+    function renderAdminMenuList() {
+      const container = document.getElementById("menuAdminList");
+      if (!adminMenuItems || adminMenuItems.length === 0) {
+        container.innerHTML = "<p style='color:#64748b;'>暂无菜品，请在上方添加</p>";
+        return;
+      }
+      const groups = new Map();
+      adminMenuItems.forEach(i => {
+        const key = String(i.category || "Другое");
+        const label = i.category_zh ? `${i.category_zh} / ${key}` : key;
+        if (!groups.has(key)) groups.set(key, { label, catRu: key, catZh: i.category_zh || "", items: [] });
+        groups.get(key).items.push(i);
+      });
+
+      const toolbar = `
+        <div class="cat-toolbar">
+          <span style="font-size:13px;color:#475569;font-weight:600;">共 ${groups.size} 个分类，${adminMenuItems.length} 道菜品</span>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-gray" style="padding:5px 12px;font-size:12px;" onclick="setAllAdminCategories(false)">全部展开</button>
+            <button type="button" class="btn btn-gray" style="padding:5px 12px;font-size:12px;" onclick="setAllAdminCategories(true)">全部折叠</button>
+          </div>
+        </div>
+      `;
+
+      let html = toolbar;
+      for (const [key, grp] of groups.entries()) {
+        const isCollapsed = collapsedAdminCats.has(key);
+        const safeKey = key.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+        const safeZh = (grp.catZh || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+        html += `
+          <div class="cat-group">
+            <div class="cat-group-head ${isCollapsed ? 'collapsed' : ''}" onclick="toggleAdminCategory('${safeKey}')">
+              <span>${isCollapsed ? '▸' : '▾'} ${grp.label} <span style="font-size:12px;color:#64748b;font-weight:600;">(${grp.items.length} 道)</span></span>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <button type="button" class="btn btn-amber" style="padding:4px 10px;font-size:12px;" onclick="event.stopPropagation(); openRenameCatModal('${safeKey}', '${safeZh}')">✏️ 改分类名</button>
+                <span style="font-size:12px;color:#2563eb;">${isCollapsed ? '点击展开' : '点击折叠'}</span>
+              </div>
+            </div>
+            <div class="cat-group-body ${isCollapsed ? 'collapsed' : ''}">
+              ${grp.items.map(i => `
+                <div class="menu-row">
+                  <div style="display:flex;align-items:center;gap:10px;">
+                    ${i.image_url ? `<img src="${i.image_url}" alt="" style="width:48px;height:48px;border-radius:8px;object-fit:cover;border:1px solid #e2e8f0;" onerror="this.style.display='none'" />` : ""}
+                    <div>
+                      <div>
+                        ${i.is_hot ? `<span class="tag" style="background:#fee2e2;color:#dc2626;margin-right:4px;">🔥 招牌</span>` : ""}
+                        ${i.is_addon ? `<span class="tag" style="background:#dbeafe;color:#1d4ed8;margin-right:4px;">🥢 加购推荐</span>` : ""}
+                        ${i.has_spice ? `<span class="tag" style="background:#fef3c7;color:#b45309;margin-right:4px;">🌶️ 可选辣度</span>` : ""}
+                        <b>${i.name_zh || i.name}</b>${i.name_zh ? ` / ${i.name}` : ''}
+                        — <b>${i.price} ₽</b>
+                      </div>
+                      ${(i.description_zh || i.description) ? `<div class="menu-desc-sub">简介：${i.description_zh || ''} ${i.description ? `(${i.description})` : ''}</div>` : ''}
+                    </div>
+                  </div>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button class="btn ${i.is_hot ? 'btn-red' : 'btn-gray'}" style="padding:6px 10px;font-size:12px;" onclick="toggleMenuField(${i.id}, 'is_hot', ${!i.is_hot})">${i.is_hot ? '🔥 已设招牌' : '设为招牌'}</button>
+                    <button class="btn ${i.is_addon ? 'btn-blue' : 'btn-gray'}" style="padding:6px 10px;font-size:12px;" onclick="toggleMenuField(${i.id}, 'is_addon', ${!i.is_addon})">${i.is_addon ? '🥢 已设加购推荐' : '设为加购推荐'}</button>
+                    <button class="btn ${i.has_spice ? 'btn-amber' : 'btn-gray'}" style="padding:6px 10px;font-size:12px;" onclick="toggleMenuField(${i.id}, 'has_spice', ${!i.has_spice})">${i.has_spice ? '🌶️ 可选辣度' : '设为可选辣度'}</button>
+                    <button class="btn btn-amber" onclick="copyMenuToForm(${i.id})">复制</button>
+                    <button class="btn btn-blue" onclick="openEditMenu(${i.id})">编辑</button>
+                    <button class="btn ${i.available ? 'btn-green' : 'btn-gray'}" onclick="toggleMenu(${i.id}, ${!i.available})">
+                      ${i.available ? '在售 (点此售罄)' : '已售罄 (点此恢复)'}
+                    </button>
+                    <button class="btn btn-red" onclick="deleteMenu(${i.id})">删除</button>
+                  </div>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        `;
+      }
+      container.innerHTML = html;
+    }
+
+    let renamingCatRu = "";
+
+    function openRenameCatModal(catRu, catZh) {
+      renamingCatRu = catRu;
+      document.getElementById("rcNameRu").value = catRu || "";
+      document.getElementById("rcNameZh").value = catZh || "";
+      document.getElementById("renameCatModal").classList.add("open");
+    }
+
+    function closeRenameCatModal() {
+      renamingCatRu = "";
+      document.getElementById("renameCatModal").classList.remove("open");
+    }
+
+    async function saveRenameCategory() {
+      const newRu = document.getElementById("rcNameRu").value.trim();
+      const newZh = document.getElementById("rcNameZh").value.trim();
+      if (!newRu && !newZh) { alert("请至少填写一个分类名称"); return; }
+
+      const targetItems = adminMenuItems.filter(i => String(i.category || "Другое") === renamingCatRu);
+      for (const item of targetItems) {
+        await fetch(`${SUPABASE_URL}/menu?id=eq.${item.id}`, {
+          method: "PATCH",
+          headers: HEADERS,
+          body: JSON.stringify({
+            category: newRu || item.category,
+            category_zh: newZh
+          })
+        });
+      }
+      if (collapsedAdminCats.has(renamingCatRu)) {
+        collapsedAdminCats.delete(renamingCatRu);
+        collapsedAdminCats.add(newRu || renamingCatRu);
+      }
+      closeRenameCatModal();
+      fetchAdminMenu();
+    }
+
+    function toggleAdminCategory(key) {
+      if (collapsedAdminCats.has(key)) collapsedAdminCats.delete(key);
+      else collapsedAdminCats.add(key);
+      renderAdminMenuList();
+    }
+
+    function setAllAdminCategories(collapse) {
+      collapsedAdminCats.clear();
+      if (collapse) {
+        adminMenuItems.forEach(i => collapsedAdminCats.add(String(i.category || "Другое")));
+      }
+      renderAdminMenuList();
+    }
+
+    async function fetchAdminMenu() {
+      const res = await fetch(`${SUPABASE_URL}/menu?select=*&order=id.asc`, { headers: HEADERS });
+      adminMenuItems = await res.json();
+      renderAdminMenuList();
+    }
+
+    async function toggleMenuField(id, field, val) {
+      const res = await fetch(`${SUPABASE_URL}/menu?id=eq.${id}`, {
+        method: "PATCH",
+        headers: HEADERS,
+        body: JSON.stringify({ [field]: val })
+      });
+      if (!res.ok) {
+        alert("操作失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v2.sql。");
+        return;
+      }
+      fetchAdminMenu();
+    }
+
+    function copyMenuToForm(id) {
+      const item = adminMenuItems.find(x => x.id === id);
+      if (!item) return;
+      document.getElementById("mName").value = item.name || "";
+      document.getElementById("mNameZh").value = item.name_zh || "";
+      document.getElementById("mCat").value = item.category || "";
+      document.getElementById("mCatZh").value = item.category_zh || "";
+      document.getElementById("mPrice").value = item.price || "";
+      document.getElementById("mDesc").value = item.description || "";
+      document.getElementById("mDescZh").value = item.description_zh || "";
+      document.getElementById("mImgUrl").value = item.image_url || "";
+      syncImgPreview("mImgUrl", "mImgPreview");
+      document.getElementById("mUploadStatus").textContent = item.image_url ? "已带入原菜品图片" : "选图后自动压缩上传至 Supabase";
+      document.getElementById("mIsHot").checked = !!item.is_hot;
+      document.getElementById("mIsAddon").checked = !!item.is_addon;
+      document.getElementById("mHasSpice").checked = !!item.has_spice;
+      document.getElementById("menuForm").scrollIntoView({ behavior: "smooth", block: "center" });
+      document.getElementById("mNameZh").focus();
+    }
+
+    function openEditMenu(id) {
+      const item = adminMenuItems.find(x => x.id === id);
+      if (!item) return;
+      editingMenuId = id;
+      document.getElementById("eName").value = item.name || "";
+      document.getElementById("eNameZh").value = item.name_zh || "";
+      document.getElementById("eCat").value = item.category || "";
+      document.getElementById("eCatZh").value = item.category_zh || "";
+      document.getElementById("ePrice").value = item.price || "";
+      document.getElementById("eDesc").value = item.description || "";
+      document.getElementById("eDescZh").value = item.description_zh || "";
+      document.getElementById("eImgUrl").value = item.image_url || "";
+      syncImgPreview("eImgUrl", "eImgPreview");
+      document.getElementById("eUploadStatus").textContent = item.image_url ? "当前已有图片" : "尚未上传图片";
+      document.getElementById("eIsHot").checked = !!item.is_hot;
+      document.getElementById("eIsAddon").checked = !!item.is_addon;
+      document.getElementById("eHasSpice").checked = !!item.has_spice;
+      document.getElementById("editMenuModal").classList.add("open");
+    }
+
+    function closeEditMenu() {
+      editingMenuId = null;
+      document.getElementById("editMenuModal").classList.remove("open");
+    }
+
+    async function saveEditMenu() {
+      if (!editingMenuId) return;
+      const name = document.getElementById("eName").value.trim();
+      const name_zh = document.getElementById("eNameZh").value.trim();
+      const category = document.getElementById("eCat").value.trim() || "Тушёные блюда";
+      const category_zh = document.getElementById("eCatZh").value.trim() || "黄焖系列（现做）";
+      const price = parseInt(document.getElementById("ePrice").value, 10);
+      const description = document.getElementById("eDesc").value.trim();
+      const description_zh = document.getElementById("eDescZh").value.trim();
+      const image_url = document.getElementById("eImgUrl").value.trim();
+      const is_hot = document.getElementById("eIsHot").checked;
+      const is_addon = document.getElementById("eIsAddon").checked;
+      const has_spice = document.getElementById("eHasSpice").checked;
+      if (!name || !price || price <= 0) { alert("请至少填写俄文菜名和有效价格"); return; }
+
+      const res = await fetch(`${SUPABASE_URL}/menu?id=eq.${editingMenuId}`, {
+        method: "PATCH",
+        headers: HEADERS,
+        body: JSON.stringify({ name, name_zh, category, category_zh, price, description, description_zh, image_url, is_hot, is_addon, has_spice })
+      });
+      if (!res.ok) {
+        alert("保存失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v2.sql 新增菜品字段。");
+        return;
+      }
+      closeEditMenu();
+      fetchAdminMenu();
+    }
+
+    async function addMenuItem() {
+      const name = document.getElementById("mName").value.trim();
+      const name_zh = document.getElementById("mNameZh").value.trim();
+      const category = document.getElementById("mCat").value.trim() || "Тушёные блюда";
+      const category_zh = document.getElementById("mCatZh").value.trim() || "黄焖系列（现做）";
+      const price = parseInt(document.getElementById("mPrice").value, 10);
+      const description = document.getElementById("mDesc").value.trim();
+      const description_zh = document.getElementById("mDescZh").value.trim();
+      const image_url = document.getElementById("mImgUrl").value.trim();
+      const is_hot = document.getElementById("mIsHot").checked;
+      const is_addon = document.getElementById("mIsAddon").checked;
+      const has_spice = document.getElementById("mHasSpice").checked;
+      if (!name || !price || price <= 0) { alert("请至少填写俄文菜名和有效价格"); return; }
+
+      const res = await fetch(`${SUPABASE_URL}/menu`, {
+        method: "POST",
+        headers: HEADERS,
+        body: JSON.stringify({ name, name_zh, category, category_zh, price, description, description_zh, image_url, is_hot, is_addon, has_spice, available: true })
+      });
+      if (!res.ok) {
+        alert("添加失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v2.sql 新增菜品字段。");
+        return;
+      }
+      ["mName", "mNameZh", "mPrice", "mDesc", "mDescZh", "mImgUrl"].forEach(id => document.getElementById(id).value = "");
+      syncImgPreview("mImgUrl", "mImgPreview");
+      document.getElementById("mUploadStatus").textContent = "选图后自动压缩上传至 Supabase";
+      document.getElementById("mIsHot").checked = false;
+      document.getElementById("mIsAddon").checked = false;
+      document.getElementById("mHasSpice").checked = false;
+      fetchAdminMenu();
+    }
+
+    async function toggleMenu(id, newAvailable) {
+      await fetch(`${SUPABASE_URL}/menu?id=eq.${id}`, {
+        method: "PATCH",
+        headers: HEADERS,
+        body: JSON.stringify({ available: newAvailable })
+      });
+      fetchAdminMenu();
+    }
+
+    async function deleteMenu(id) {
+      if (!confirm("确定删除这道菜吗？")) return;
+      await fetch(`${SUPABASE_URL}/menu?id=eq.${id}`, {
+        method: "DELETE",
+        headers: HEADERS
+      });
+      fetchAdminMenu();
+    }
+
+    // ================= 收款解锁与扫码核销 =================
+    async function confirmOrderPaid(id) {
+      const res = await fetch(`${SUPABASE_URL}/orders?id=eq.${id}`, {
+        method: "PATCH",
+        headers: HEADERS,
+        body: JSON.stringify({ is_paid: true, paid_at: new Date().toISOString() })
+      });
+      if (!res.ok) {
+        alert("操作失败，请确认已在 Supabase 执行 supabase_lottery.sql");
+        return;
+      }
+      fetchOrders();
+    }
+
+    function formatMoscowDT(isoStr) {
+      if (!isoStr) return "-";
+      try {
+        return new Date(isoStr).toLocaleString("zh-CN", {
+          timeZone: "Europe/Moscow",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit"
+        });
+      } catch (e) { return isoStr; }
+    }
+
+    let qrScanner = null;
+    let isScanning = false;
+
+    async function startQrScanner() {
+      if (typeof Html5Qrcode === "undefined") {
+        alert("扫码组件加载失败，请检查网络或使用下方手动输入券码核销");
+        return;
+      }
+      if (isScanning) return;
+      document.getElementById("qrReaderWrap").style.display = "block";
+      document.getElementById("btnStartScan").style.display = "none";
+      document.getElementById("btnStopScan").style.display = "inline-block";
+      try {
+        qrScanner = new Html5Qrcode("qrReader");
+        isScanning = true;
+        await qrScanner.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 240, height: 240 } },
+          (decodedText) => {
+            stopQrScanner();
+            inspectCouponRaw(decodedText);
+          },
+          () => {}
+        );
+      } catch (err) {
+        isScanning = false;
+        await stopQrScanner();
+        alert("无法打开摄像头（请确保使用 HTTPS 域名并允许浏览器摄像头权限）。可使用下方手动输入券码核销。");
+      }
+    }
+
+    async function stopQrScanner() {
+      document.getElementById("btnStartScan").style.display = "inline-block";
+      document.getElementById("btnStopScan").style.display = "none";
+      if (qrScanner) {
+        try {
+          if (isScanning) await qrScanner.stop();
+          await qrScanner.clear();
+        } catch (e) {}
+        qrScanner = null;
+      }
+      isScanning = false;
+      document.getElementById("qrReaderWrap").style.display = "none";
+    }
+
+    function parseQrPayload(rawText) {
+      const text = String(rawText || "").trim();
+      if (text.startsWith("{")) {
+        try {
+          const obj = JSON.parse(text);
+          const code = String(obj.c || obj.code || "").trim().toUpperCase();
+          if (code) return { code, qrMeta: obj };
+        } catch (e) {}
+      }
+      return { code: text.toUpperCase(), qrMeta: null };
+    }
+
+    function verifyCouponInput() {
+      const val = document.getElementById("manualCodeInput").value.trim();
+      if (!val) return;
+      inspectCouponRaw(val);
+    }
+
+    async function inspectCouponRaw(rawText) {
+      const { code, qrMeta } = parseQrPayload(rawText);
+      document.getElementById("manualCodeInput").value = code;
+      const box = document.getElementById("scanResultBox");
+      if (!code) return;
+
+      box.className = "scan-result-box";
+      box.innerHTML = "<p>正在向数据库核验券码...</p>";
+
+      try {
+        const res = await fetch(`${SUPABASE_URL}/coupons?code=eq.${encodeURIComponent(code)}&limit=1`, { headers: HEADERS });
+        if (!res.ok) throw new Error("Query failed");
+        const rows = await res.json();
+
+        const qrInfoHtml = qrMeta ? `
+          <div style="font-size:12px;color:#475569;margin-bottom:8px;padding:6px 8px;background:#fff;border-radius:6px;border:1px solid #e2e8f0;">
+            二维码内嵌信息：奖项 <b>${qrMeta.p || '-'}</b> · 原订单 ${qrMeta.o || '-'} · 有效期 ${qrMeta.vf || '-'} ~ ${qrMeta.ex || '-'}
+          </div>
+        ` : "";
+
+        if (rows.length === 0) {
+          box.className = "scan-result-box invalid";
+          box.innerHTML = `
+            <div style="font-size:18px;font-weight:900;padding:10px 14px;border-radius:8px;background:#dc2626;color:#fff;margin-bottom:8px;text-align:center;">
+              ❌ 不可抵用（无效券码）
+            </div>
+            <div style="font-size:14px;font-weight:700;padding:8px 10px;border-radius:8px;background:#fee2e2;color:#b91c1c;margin-bottom:10px;">
+              原因：真伪：❌ 假码 / 数据库无此码 ｜ 核销状态：- ｜ 有效期：-
+            </div>
+            ${qrInfoHtml}
+            <p style="word-break:break-all;">数据库中不存在编码 <b>${code}</b>，请勿核销。</p>
+          `;
+          return;
+        }
+
+        const c = rows[0];
+        const now = Date.now();
+        const vfMs = c.valid_from ? new Date(c.valid_from).getTime() : 0;
+        const exMs = c.expires_at ? new Date(c.expires_at).getTime() : Infinity;
+
+        let verdictText = `✅ 可以抵用！（${c.prize_name_zh}）`;
+        let verdictBg = "#16a34a";
+        let verdictColor = "#fff";
+
+        let authText = `✅ 真码（订单 ${c.order_no || '-'}）`;
+        let redeemText = "✅ 未被核销";
+        let validText = "✅ 在有效期内";
+
+        let cls = "valid";
+        let summaryBg = "#dcfce7";
+        let summaryColor = "#15803d";
+        let actionHtml = `<button class="btn btn-green" style="width:100%;padding:12px;font-size:16px;margin-top:10px;" onclick="confirmRedeemCoupon('${c.code}')">✓ 确认核销此优惠券（每次限用一张）</button>`;
+
+        if (c.status === "pool") {
+          verdictText = "❌ 不可抵用（未抽出的奖池码）";
+          verdictBg = "#dc2626";
+          authText = "⚠️ 池内未发之码（非正规抽中）";
+          redeemText = "未发放";
+          validText = "未生效";
+          cls = "invalid";
+          summaryBg = "#fee2e2";
+          summaryColor = "#b91c1c";
+          actionHtml = "";
+        } else {
+          if (c.status === "used") {
+            verdictText = "❌ 不可抵用（此券已被核销）";
+            verdictBg = "#dc2626";
+            redeemText = `❌ 已被核销（${formatMoscowDT(c.used_at)}）`;
+            cls = "invalid";
+            summaryBg = "#fee2e2";
+            summaryColor = "#b91c1c";
+            actionHtml = "";
+          }
+          if (vfMs && now < vfMs) {
+            validText = `⏳ 未到生效期（${formatMoscowDT(c.valid_from)} 起可用）`;
+            if (c.status !== "used") {
+              verdictText = "⏳ 暂不可抵用（未到次日生效期）";
+              verdictBg = "#d97706";
+              cls = "warn";
+              summaryBg = "#fef3c7";
+              summaryColor = "#92400e";
+              actionHtml = `<div style="font-size:13px;color:#92400e;margin-top:8px;">仅供下次消费使用，该券将在莫斯科时间 <b>${formatMoscowDT(c.valid_from)}</b> 后生效。</div>`;
+            }
+          } else if (now > exMs) {
+            validText = `⌛ 已过失效期（${formatMoscowDT(c.expires_at)} 止）`;
+            if (c.status !== "used") {
+              verdictText = "❌ 不可抵用（已过期失效）";
+              verdictBg = "#dc2626";
+              cls = "invalid";
+              summaryBg = "#fee2e2";
+              summaryColor = "#b91c1c";
+              actionHtml = "";
+            }
+          }
+        }
+
+        box.className = `scan-result-box ${cls}`;
+        box.innerHTML = `
+          <div style="font-size:18px;font-weight:900;padding:10px 14px;border-radius:8px;background:${verdictBg};color:${verdictColor};margin-bottom:8px;text-align:center;">
+            ${verdictText}
+          </div>
+          <div style="font-size:14px;font-weight:700;padding:10px 12px;border-radius:8px;background:${summaryBg};color:${summaryColor};margin-bottom:10px;line-height:1.6;">
+            真伪：${authText} ｜ 核销状态：${redeemText} ｜ 有效期：${validText}
+          </div>
+          ${qrInfoHtml}
+          <div style="font-size:14px;line-height:1.8;">
+            <div style="word-break:break-all;"><b>券码：</b><span style="font-family:monospace;font-size:14px;">${c.code}</span></div>
+            <div><b>中奖内容（数据库）：</b>${c.prize_name_zh} / ${c.prize_name_ru}</div>
+            <div><b>来源订单号：</b>${c.order_no || '-'}</div>
+            <div><b>生效时间：</b>${formatMoscowDT(c.valid_from)} (莫斯科时间)</div>
+            <div><b>失效时间：</b>${formatMoscowDT(c.expires_at)} (莫斯科时间)</div>
+          </div>
+          ${actionHtml}
+        `;
+      } catch (e) {
+        box.className = "scan-result-box invalid";
+        box.innerHTML = "<p style='color:#dc2626;'>查询失败，请检查网络或数据库配置</p>";
+      }
+    }
+
+    async function confirmRedeemCoupon(code) {
+      if (!confirm(`确定核销优惠券 ${code} 吗？核销后立即作废。`)) return;
+      try {
+        const res = await fetch(`${SUPABASE_URL}/rpc/redeem_coupon`, {
+          method: "POST",
+          headers: HEADERS,
+          body: JSON.stringify({ p_code: code })
+        });
+        const data = await res.json();
+        if (!res.ok || !data || !data.ok) {
+          alert("核销失败：" + ((data && data.error) || "未知错误"));
+          inspectCouponRaw(code);
+          return;
+        }
+        speakText("核销成功");
+        inspectCouponRaw(code);
+        if (currentTab === "lottery") loadLotteryAdmin();
+      } catch (e) {
+        alert("核销请求失败，请检查网络");
+      }
+    }
+
+    // ================= 抽奖管理界面 =================
+    let lotteryEnabled = true;
+    let prizeList = [];
+    let allCoupons = [];
+    let couponFilter = "all";
+
+    async function loadLotteryAdmin() {
+      try {
+        const [setRes, prizeRes, couponRes] = await Promise.all([
+          fetch(`${SUPABASE_URL}/settings?select=key,value`, { headers: HEADERS }),
+          fetch(`${SUPABASE_URL}/lottery_prizes?select=*&order=id.asc`, { headers: HEADERS }),
+          fetch(`${SUPABASE_URL}/coupons?select=*&order=id.desc&limit=500`, { headers: HEADERS })
+        ]);
+        if (setRes.ok) {
+          const rows = await setRes.json();
+          const enRow = rows.find(r => r.key === "lottery_enabled");
+          lotteryEnabled = !enRow ? true : enRow.value === "true";
+          const hrsRow = rows.find(r => r.key === "shop_hours");
+          document.getElementById("shopHoursInput").value = hrsRow ? hrsRow.value : "10:30 - 22:00";
+          const tgRow = rows.find(r => r.key === "telegram_url");
+          document.getElementById("telegramUrlInput").value = tgRow ? tgRow.value : "";
+        }
+        prizeList = prizeRes.ok ? await prizeRes.json() : [];
+        allCoupons = couponRes.ok ? await couponRes.json() : [];
+
+        renderLotteryToggle();
+        renderPrizeList();
+        renderCouponsTable();
+      } catch (e) {}
+    }
+
+    async function saveShopPromoSettings() {
+      const hours = document.getElementById("shopHoursInput").value.trim() || "10:30 - 22:00";
+      const tg = document.getElementById("telegramUrlInput").value.trim();
+      const res = await fetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
+        method: "POST",
+        headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
+        body: JSON.stringify([
+          { key: "shop_hours", value: hours },
+          { key: "telegram_url", value: tg }
+        ])
+      });
+      const msg = document.getElementById("promoSaveMsg");
+      if (res.ok) {
+        msg.textContent = "已保存 ✓";
+        setTimeout(() => msg.textContent = "", 2500);
+      } else {
+        alert("保存失败");
+      }
+    }
+
+    function fillPresetPrize(zh, ru, type, val, prob) {
+      document.getElementById("pNameZh").value = zh;
+      document.getElementById("pNameRu").value = ru;
+      document.getElementById("pType").value = type;
+      document.getElementById("pValue").value = val;
+      document.getElementById("pProb").value = prob;
+    }
+
+    function renderLotteryToggle() {
+      const btn = document.getElementById("btnToggleLotteryEnabled");
+      btn.textContent = lotteryEnabled ? "✅ 抽奖活动进行中（点击暂停）" : "⏸ 已暂停抽奖（点击开启）";
+      btn.className = `btn ${lotteryEnabled ? 'btn-green' : 'btn-gray'}`;
+    }
+
+    async function toggleLotteryEnabled() {
+      const nextVal = !lotteryEnabled;
+      const res = await fetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
+        method: "POST",
+        headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
+        body: JSON.stringify({ key: "lottery_enabled", value: String(nextVal) })
+      });
+      if (res.ok) {
+        lotteryEnabled = nextVal;
+        renderLotteryToggle();
+      }
+    }
+
+    function renderPrizeList() {
+      const counts = {};
+      allCoupons.forEach(c => {
+        if (!counts[c.prize_id]) counts[c.prize_id] = { pool: 0, claimed: 0, used: 0 };
+        if (counts[c.prize_id][c.status] !== undefined) counts[c.prize_id][c.status] += 1;
+      });
+
+      const activeProbSum = prizeList
+        .filter(p => p.active)
+        .reduce((acc, p) => acc + parseFloat(p.probability || 0), 0);
+      const loseProb = Math.max(0, 100 - activeProbSum).toFixed(1);
+      document.getElementById("probSummary").textContent =
+        `当前启用奖项合计中奖率：${activeProbSum.toFixed(1)}%（谢谢参与：${loseProb}%）`;
+
+      const listEl = document.getElementById("prizeList");
+      if (prizeList.length === 0) {
+        listEl.innerHTML = "<p style='color:#64748b;font-size:13px;'>暂无奖项，请在下方添加</p>";
+      } else {
+        listEl.innerHTML = prizeList.map(p => {
+          const st = counts[p.id] || { pool: 0, claimed: 0, used: 0 };
+          return `
+            <div class="prize-row">
+              <div>
+                <div style="font-weight:700;font-size:15px;">${p.name_zh} <span style="color:#64748b;font-weight:500;">/ ${p.name_ru}</span></div>
+                <div style="font-size:12px;color:#475569;margin-top:4px;">
+                  类型: ${p.prize_type} · 面值/折扣: <b>${p.prize_value || '-'}</b> ·
+                  奖池余量: <b style="color:#2563eb;">${st.pool} 张</b> ·
+                  待核销: <b style="color:#d97706;">${st.claimed} 张</b> ·
+                  已核销: <b style="color:#16a34a;">${st.used} 张</b>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span style="font-size:13px;">概率</span>
+                <input type="number" step="0.1" min="0" max="100" id="prob_${p.id}" value="${p.probability}" />
+                <span style="font-size:13px;">%</span>
+                <button class="btn btn-blue" style="padding:6px 10px;font-size:13px;" onclick="savePrizeProb(${p.id})">保存概率</button>
+                <button class="btn ${p.active ? 'btn-green' : 'btn-gray'}" style="padding:6px 10px;font-size:13px;" onclick="togglePrizeActive(${p.id}, ${!p.active})">
+                  ${p.active ? '启用中' : '已停用'}
+                </button>
+                <button class="btn btn-red" style="padding:6px 10px;font-size:13px;" onclick="deletePrizeTier(${p.id})">删除</button>
+              </div>
+            </div>
+          `;
+        }).join("");
+      }
+
+      const sel = document.getElementById("genPrizeSelect");
+      sel.innerHTML = prizeList.map(p => `<option value="${p.id}">${p.name_zh} (${p.prize_value || p.prize_type})</option>`).join("");
+    }
+
+    async function savePrizeProb(id) {
+      const prob = parseFloat(document.getElementById(`prob_${id}`).value);
+      if (isNaN(prob) || prob < 0 || prob > 100) { alert("请输入 0 ~ 100 的有效概率"); return; }
+      const otherSum = prizeList
+        .filter(p => p.id !== id && p.active)
+        .reduce((acc, p) => acc + parseFloat(p.probability || 0), 0);
+      const target = prizeList.find(p => p.id === id);
+      if (target && target.active && otherSum + prob > 100) {
+        alert(`所有启用奖项的总概率不能超过 100%（其余奖项已占 ${otherSum.toFixed(1)}%）`);
+        return;
+      }
+      await fetch(`${SUPABASE_URL}/lottery_prizes?id=eq.${id}`, {
+        method: "PATCH",
+        headers: HEADERS,
+        body: JSON.stringify({ probability: prob })
+      });
+      loadLotteryAdmin();
+    }
+
+    async function togglePrizeActive(id, active) {
+      if (active) {
+        const target = prizeList.find(p => p.id === id);
+        const currentSum = prizeList.filter(p => p.active).reduce((acc, p) => acc + parseFloat(p.probability || 0), 0);
+        if (target && currentSum + parseFloat(target.probability || 0) > 100) {
+          alert("启用后总概率将超过 100%，请先调低概率");
+          return;
+        }
+      }
+      await fetch(`${SUPABASE_URL}/lottery_prizes?id=eq.${id}`, {
+        method: "PATCH",
+        headers: HEADERS,
+        body: JSON.stringify({ active })
+      });
+      loadLotteryAdmin();
+    }
+
+    async function addPrizeTier() {
+      const name_zh = document.getElementById("pNameZh").value.trim();
+      const name_ru = document.getElementById("pNameRu").value.trim() || name_zh;
+      const prize_type = document.getElementById("pType").value;
+      const prize_value = document.getElementById("pValue").value.trim();
+      const probability = parseFloat(document.getElementById("pProb").value);
+      if (!name_zh || isNaN(probability) || probability < 0 || probability > 100) {
+        alert("请填写奖项名称与有效概率（0-100）");
+        return;
+      }
+      const currentSum = prizeList.filter(p => p.active).reduce((acc, p) => acc + parseFloat(p.probability || 0), 0);
+      if (currentSum + probability > 100) {
+        alert(`启用奖项总概率不能超过 100%（当前已占 ${currentSum.toFixed(1)}%）`);
+        return;
+      }
+      await fetch(`${SUPABASE_URL}/lottery_prizes`, {
+        method: "POST",
+        headers: HEADERS,
+        body: JSON.stringify({ name_zh, name_ru, prize_type, prize_value, probability, active: true })
+      });
+      ["pNameZh", "pNameRu", "pValue", "pProb"].forEach(id => document.getElementById(id).value = "");
+      loadLotteryAdmin();
+    }
+
+    async function deletePrizeTier(id) {
+      if (!confirm("确定删除该奖项设置吗？（已发出的券码不受影响）")) return;
+      await fetch(`${SUPABASE_URL}/lottery_prizes?id=eq.${id}`, {
+        method: "DELETE",
+        headers: HEADERS
+      });
+      loadLotteryAdmin();
+    }
+
+    function randomCouponCode() {
+      const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      const len = 24;
+      let out = "";
+      const buf = new Uint32Array(len);
+      if (window.crypto && window.crypto.getRandomValues) {
+        window.crypto.getRandomValues(buf);
+        for (let i = 0; i < len; i++) out += chars[buf[i] % chars.length];
+      } else {
+        for (let i = 0; i < len; i++) out += chars[Math.floor(Math.random() * chars.length)];
+      }
+      return out;
+    }
+
+    async function generateCouponBatch() {
+      const prizeId = parseInt(document.getElementById("genPrizeSelect").value, 10);
+      const count = parseInt(document.getElementById("genCountInput").value, 10);
+      const prize = prizeList.find(p => p.id === prizeId);
+      const msgEl = document.getElementById("genMsg");
+      if (!prize) { alert("请先选择或添加奖项"); return; }
+      if (!count || count < 1 || count > 500) { alert("请输入 1 ~ 500 的张数"); return; }
+
+      const existingSet = new Set(allCoupons.map(c => c.code));
+      const rows = [];
+      while (rows.length < count) {
+        const code = randomCouponCode();
+        if (existingSet.has(code)) continue;
+        existingSet.add(code);
+        rows.push({
+          code,
+          prize_id: prize.id,
+          prize_name_zh: prize.name_zh,
+          prize_name_ru: prize.name_ru,
+          prize_type: prize.prize_type,
+          prize_value: prize.prize_value,
+          status: "pool"
+        });
+      }
+
+      const res = await fetch(`${SUPABASE_URL}/coupons`, {
+        method: "POST",
+        headers: HEADERS,
+        body: JSON.stringify(rows)
+      });
+      if (!res.ok) {
+        msgEl.style.color = "#dc2626";
+        msgEl.textContent = "生成失败，请检查 coupons 表是否已创建";
+        return;
+      }
+      msgEl.style.color = "#16a34a";
+      msgEl.textContent = `✓ 已成功生成 ${count} 张「${prize.name_zh}」放入奖池`;
+      await loadLotteryAdmin();
+    }
+
+    function setCouponFilter(f) {
+      couponFilter = f;
+      const map = { all: "fAll", pool: "fPool", claimed: "fClaimed", used: "fUsed" };
+      Object.entries(map).forEach(([k, id]) => {
+        document.getElementById(id).classList.toggle("active", k === f);
+      });
+      renderCouponsTable();
+    }
+
+    function renderCouponsTable() {
+      const tbody = document.getElementById("couponsTableBody");
+      const filtered = (couponFilter === "all" ? allCoupons : allCoupons.filter(c => c.status === couponFilter)).slice(0, 200);
+      if (filtered.length === 0) {
+        tbody.innerHTML = "<tr><td colspan='7' style='color:#64748b;text-align:center;'>暂无优惠券记录</td></tr>";
+        return;
+      }
+      const statusText = {
+        pool: "<span class='tag badge-wait'>奖池待抽</span>",
+        claimed: "<span class='tag badge-won'>已中奖待核销</span>",
+        used: "<span class='tag badge-paid'>已核销</span>"
+      };
+      tbody.innerHTML = filtered.map(c => `
+        <tr>
+          <td style="font-family:monospace;font-weight:700;font-size:12px;word-break:break-all;max-width:190px;">${c.code}</td>
+          <td>${c.prize_name_zh}</td>
+          <td>${statusText[c.status] || c.status}</td>
+          <td>${c.order_no || "-"}</td>
+          <td>${formatMoscowDT(c.valid_from)}</td>
+          <td>${formatMoscowDT(c.expires_at)}</td>
+          <td>
+            ${c.status === "claimed" ? `<button class="btn btn-green" style="padding:4px 10px;font-size:12px;" onclick="switchTab('scan'); inspectCouponRaw('${c.code}')">去核销</button>` : ""}
+            ${c.status === "pool" ? `<button class="btn btn-gray" style="padding:4px 10px;font-size:12px;" onclick="deletePoolCoupon(${c.id})">移除</button>` : ""}
+            ${c.status === "used" ? `<span style="font-size:12px;color:#64748b;">${formatMoscowDT(c.used_at)}</span>` : ""}
+          </td>
+        </tr>
+      `).join("");
+    }
+
+    async function deletePoolCoupon(id) {
+      await fetch(`${SUPABASE_URL}/coupons?id=eq.${id}&status=eq.pool`, {
+        method: "DELETE",
+        headers: HEADERS
+      });
+      loadLotteryAdmin();
+    }
+
+    // ================= 图片上传（Supabase Storage）与收款/品牌图配置 =================
+    function syncImgPreview(urlInputId, previewId) {
+      const val = (document.getElementById(urlInputId)?.value || "").trim();
+      const img = document.getElementById(previewId);
+      if (!img) return;
+      if (val) {
+        img.src = val;
+        img.style.display = "block";
+      } else {
+        img.removeAttribute("src");
+        img.style.display = "none";
+      }
+    }
+
+    function clearDishImg(urlInputId, previewId, statusId) {
+      const urlEl = document.getElementById(urlInputId);
+      if (urlEl) urlEl.value = "";
+      syncImgPreview(urlInputId, previewId);
+      const stEl = document.getElementById(statusId);
+      if (stEl) stEl.textContent = "已清除图片";
+    }
+
+    function compressImageFile(file, maxWidth = 1000, preservePng = false) {
+      return new Promise((resolve, reject) => {
+        if (preservePng && file.size <= 450 * 1024 && (file.type === "image/png" || file.type === "image/jpeg" || file.type === "image/webp")) {
+          resolve(file);
+          return;
+        }
+        const objUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          URL.revokeObjectURL(objUrl);
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (w > maxWidth) {
+            h = Math.round(h * (maxWidth / w));
+            w = maxWidth;
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, w, h);
+          const mime = preservePng ? "image/png" : "image/jpeg";
+          canvas.toBlob(blob => {
+            if (blob) resolve(blob);
+            else reject(new Error("图片压缩失败"));
+          }, mime, 0.84);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objUrl);
+          reject(new Error("无法读取该图片文件"));
+        };
+        img.src = objUrl;
+      });
+    }
+
+    async function uploadImageToSupabase(file, folder, prefix = "img", preservePng = false) {
+      const blob = await compressImageFile(file, preservePng ? 1200 : 1000, preservePng);
+      const ext = blob.type === "image/png" ? "png" : (blob.type === "image/webp" ? "webp" : "jpg");
+      const objectPath = `${folder}/${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
+      const res = await fetch(`${SUPABASE_ORIGIN}/storage/v1/object/${SUPABASE_STORAGE_BUCKET}/${objectPath}`, {
+        method: "POST",
+        headers: {
+          "apikey": SUPABASE_KEY,
+          "Content-Type": blob.type || "image/jpeg",
+          "x-upsert": "true"
+        },
+        body: blob
+      });
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`;
+        try {
+          const err = await res.json();
+          detail = err.message || err.error || detail;
+        } catch (e) {}
+        throw new Error(`上传失败（${detail}），请先在 Supabase SQL Editor 执行最新 supabase_upgrade_v2.sql 创建 shop-assets 存储桶与权限`);
+      }
+      return `${SUPABASE_ORIGIN}/storage/v1/object/public/${SUPABASE_STORAGE_BUCKET}/${objectPath}`;
+    }
+
+    async function handleDishFileUpload(inputEl, urlInputId, previewId, statusId) {
+      const file = inputEl.files && inputEl.files[0];
+      if (!file) return;
+      const stEl = document.getElementById(statusId);
+      if (stEl) { stEl.style.color = "#2563eb"; stEl.textContent = "正在压缩并上传..."; }
+      try {
+        const publicUrl = await uploadImageToSupabase(file, "dishes", "dish", false);
+        document.getElementById(urlInputId).value = publicUrl;
+        syncImgPreview(urlInputId, previewId);
+        if (stEl) { stEl.style.color = "#16a34a"; stEl.textContent = "已上传至 Supabase ✓（记得点添加/保存）"; }
+      } catch (e) {
+        if (stEl) { stEl.style.color = "#dc2626"; stEl.textContent = e.message || "上传失败"; }
+        alert(e.message || "上传失败");
+      } finally {
+        inputEl.value = "";
+      }
+    }
+
+    function applyPreviewAsset(previewId, statusId, urlVal, defaultLocal, emptyHint) {
+      const img = document.getElementById(previewId);
+      const st = document.getElementById(statusId);
+      if (!img || !st) return;
+      const effectiveUrl = urlVal || defaultLocal;
+      if (effectiveUrl) {
+        img.src = effectiveUrl;
+        img.style.display = "block";
+        img.style.opacity = "1";
+      } else {
+        img.removeAttribute("src");
+        img.style.display = "none";
+      }
+      if (urlVal) {
+        st.style.color = "#16a34a";
+        st.textContent = "已使用 Supabase 云端图片 ✓";
+      } else {
+        st.style.color = "#64748b";
+        st.textContent = emptyHint;
+      }
+    }
+
+    async function loadAssetsAdmin() {
+      try {
+        const res = await fetch(`${SUPABASE_URL}/settings?select=key,value`, { headers: HEADERS });
+        if (!res.ok) return;
+        const rows = await res.json();
+        const map = {};
+        rows.forEach(r => map[r.key] = r.value || "");
+
+        applyPreviewAsset("previewWechatQr", "statusWechatQr", map.wechat_pay_qr_url, "pay_qr.png", "当前默认使用同目录 pay_qr.png，建议上传至 Supabase");
+        applyPreviewAsset("previewAlipayQr", "statusAlipayQr", map.alipay_qr_url, "", "尚未上传支付宝收款码");
+        applyPreviewAsset("previewBankQr", "statusBankQr", map.bank_qr_url, "", "可选：不传时默认显示大号手机号复制卡片");
+        applyPreviewAsset("previewHostQr", "statusHostQr", map.host_qr_url, "host.png", "当前默认使用同目录 host.png，建议上传至 Supabase");
+        applyPreviewAsset("previewMascot", "statusMascot", map.mascot_url, "mascot.png", "当前默认使用同目录 mascot.png，建议上传至 Supabase");
+
+        document.getElementById("alipayUrlInput").value = map.alipay_url || "";
+        document.getElementById("bankPhoneInput").value = map.bank_phone || "+79111341696";
+        document.getElementById("bankInfoInput").value = map.bank_transfer_info || "Т-Банк / Сбербанк · +79111341696";
+      } catch (e) {}
+    }
+
+    async function saveSingleSetting(key, value) {
+      const res = await fetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
+        method: "POST",
+        headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
+        body: JSON.stringify({ key, value })
+      });
+      if (!res.ok) throw new Error("写入 settings 表失败");
+    }
+
+    async function uploadStaticSettingImage(inputEl, settingKey, prefix, previewId, statusId, preservePng = true) {
+      const file = inputEl.files && inputEl.files[0];
+      if (!file) return;
+      const st = document.getElementById(statusId);
+      if (st) { st.style.color = "#2563eb"; st.textContent = "正在上传至 Supabase..."; }
+      try {
+        const publicUrl = await uploadImageToSupabase(file, "brand", prefix, preservePng);
+        await saveSingleSetting(settingKey, publicUrl);
+        applyPreviewAsset(previewId, statusId, publicUrl, "", "");
+      } catch (e) {
+        if (st) { st.style.color = "#dc2626"; st.textContent = e.message || "上传失败"; }
+        alert(e.message || "上传失败");
+      } finally {
+        inputEl.value = "";
+      }
+    }
+
+    async function resetStaticSettingImage(settingKey, defaultLocal, previewId, statusId) {
+      try {
+        await saveSingleSetting(settingKey, "");
+        const hint = defaultLocal ? `已恢复默认 ${defaultLocal}` : "已清除图片";
+        applyPreviewAsset(previewId, statusId, "", defaultLocal, hint);
+      } catch (e) {
+        alert("操作失败：" + (e.message || ""));
+      }
+    }
+
+    async function saveAssetsTextSettings() {
+      const alipay_url = document.getElementById("alipayUrlInput").value.trim();
+      const bank_phone = document.getElementById("bankPhoneInput").value.trim() || "+79111341696";
+      const bank_transfer_info = document.getElementById("bankInfoInput").value.trim();
+      const res = await fetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
+        method: "POST",
+        headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
+        body: JSON.stringify([
+          { key: "alipay_url", value: alipay_url },
+          { key: "bank_phone", value: bank_phone },
+          { key: "bank_transfer_info", value: bank_transfer_info }
+        ])
+      });
+      const msg = document.getElementById("assetsTextSaveMsg");
+      if (res.ok) {
+        msg.textContent = "已保存 ✓（点餐页实时生效）";
+        setTimeout(() => msg.textContent = "", 3000);
+      } else {
+        alert("保存失败");
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>

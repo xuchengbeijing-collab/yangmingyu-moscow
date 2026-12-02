@@ -1,548 +1,2629 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="ru">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>杨铭宇黄焖鸡米饭 · 莫斯科西南店</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>杨铭宇黄焖鸡莫斯科西南店 · 在线点餐 & 消费抽奖</title>
+  <link rel="icon" type="image/png" href="mascot.png" />
+  <link rel="apple-touch-icon" href="mascot.png" />
+  <meta property="og:title" content="杨铭宇黄焖鸡莫斯科西南店 · 在线点餐 &amp; 幸运抽奖" />
+  <meta property="og:description" content="正宗黄焖鸡米饭（莫斯科西南地铁站8号出口），支持中俄双语点单、提前下单自提、消费即抽100卢布代金券！" />
+  <meta property="og:image" content="mascot.png" />
+  <meta property="og:type" content="website" />
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; }
-    body { background: #f7f7f7; min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 12px 8px; }
-    .app-container { max-width: 580px; width: 100%; background: #fff; border-radius: 32px; box-shadow: 0 12px 30px rgba(0,0,0,0.08); overflow: hidden; display: flex; flex-direction: column; height: calc(100vh - 24px); max-height: 900px; }
-    .header { padding: 16px 16px 8px 16px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #eee; background: #fff; flex-wrap: wrap; }
-    .logo-area h1 { font-size: 1.25rem; font-weight: 700; color: #c73e1d; line-height: 1.3; }
-    .logo-area .sub { font-size: 0.75rem; color: #888; margin-top: 2px; }
-    .lang-switch { display: flex; gap: 6px; background: #f2f2f2; border-radius: 30px; padding: 3px; }
-    .lang-btn { padding: 6px 14px; border-radius: 30px; border: none; background: transparent; font-size: 0.85rem; font-weight: 500; color: #444; cursor: pointer; transition: all 0.15s; }
-    .lang-btn.active { background: #c73e1d; color: white; box-shadow: 0 2px 8px rgba(199,62,29,0.3); }
-    .role-switch { display: flex; margin: 12px 16px 0 16px; background: #f2f2f2; border-radius: 30px; padding: 4px; gap: 4px; }
-    .role-btn { flex: 1; text-align: center; padding: 10px 0; border-radius: 30px; border: none; background: transparent; font-weight: 600; font-size: 0.95rem; color: #666; cursor: pointer; }
-    .role-btn.active { background: #c73e1d; color: white; box-shadow: 0 2px 6px rgba(199,62,29,0.2); }
-    .content { flex: 1; overflow-y: auto; padding: 16px; padding-bottom: 8px; }
-    .category-tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 12px; white-space: nowrap; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
-    .category-tabs::-webkit-scrollbar { height: 3px; }
-    .category-tabs::-webkit-scrollbar-thumb { background: #ddd; border-radius: 10px; }
-    .cat-tab { padding: 6px 16px; border-radius: 30px; background: #f2f2f2; border: none; font-size: 0.85rem; font-weight: 500; color: #444; cursor: pointer; transition: 0.15s; flex-shrink: 0; }
-    .cat-tab.active { background: #c73e1d; color: white; }
-    .dish-grid { display: flex; flex-direction: column; gap: 12px; margin-top: 6px; }
-    .dish-card { display: flex; gap: 12px; background: #fcfcfc; border-radius: 20px; padding: 12px; border: 1px solid #f0f0f0; align-items: center; }
-    .dish-img { width: 80px; height: 80px; border-radius: 16px; background: #e0e0e0; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; color: #999; flex-shrink: 0; overflow: hidden; }
-    .dish-img img { width: 100%; height: 100%; object-fit: cover; }
-    .dish-info { flex: 1; min-width: 0; }
-    .dish-name { font-weight: 600; font-size: 1rem; color: #222; margin-bottom: 4px; }
-    .dish-desc { font-size: 0.75rem; color: #888; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 6px; }
-    .dish-price { font-weight: 700; color: #c73e1d; font-size: 1.1rem; margin-bottom: 6px; }
-    .dish-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    .btn-add, .btn-delete, .btn-soldout, .btn-unsoldout { padding: 4px 14px; border-radius: 30px; border: none; font-size: 0.75rem; font-weight: 600; cursor: pointer; background: #c73e1d; color: white; transition: 0.15s; }
-    .btn-delete { background: #a33; margin-left: 2px; }
-    .btn-soldout { background: #999; }
-    .btn-unsoldout { background: #2a7a3b; }
-    .soldout-badge { background: #eee; color: #999; font-size: 0.7rem; padding: 2px 10px; border-radius: 30px; font-weight: 500; margin-left: 6px; }
-    .empty-tip { text-align: center; color: #aaa; padding: 40px 0; font-size: 0.9rem; }
-    .order-list { display: flex; flex-direction: column; gap: 12px; margin-top: 6px; }
-    .order-card { background: #fafafa; border-radius: 20px; padding: 14px; border: 1px solid #eee; }
-    .order-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-    .order-id { font-weight: 700; color: #c73e1d; font-size: 0.9rem; }
-    .order-table { background: #fff2ec; padding: 3px 12px; border-radius: 30px; font-size: 0.75rem; font-weight: 600; color: #c73e1d; }
-    .order-items { font-size: 0.85rem; color: #444; margin-bottom: 8px; line-height: 1.5; }
-    .order-footer { display: flex; justify-content: space-between; font-size: 0.8rem; color: #888; }
-    .cart-bar { background: #fff; border-top: 1px solid #eee; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; font-size: 0.9rem; }
-    .cart-info { display: flex; flex-direction: column; }
-    .cart-count { font-weight: 600; color: #c73e1d; font-size: 1.1rem; }
-    .cart-total { font-size: 0.8rem; color: #666; }
-    .btn-order { background: #c73e1d; border: none; padding: 12px 30px; border-radius: 40px; color: white; font-weight: 700; font-size: 1rem; cursor: pointer; box-shadow: 0 4px 12px rgba(199,62,29,0.3); transition: 0.15s; }
-    .btn-order:disabled { background: #ccc; box-shadow: none; cursor: not-allowed; }
-    .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 1000; backdrop-filter: blur(2px); }
-    .modal { background: white; border-radius: 32px; padding: 24px 20px; width: 100%; max-width: 400px; max-height: 90vh; overflow-y: auto; }
-    .modal h2 { font-size: 1.2rem; margin-bottom: 16px; color: #222; }
-    .modal .field { margin-bottom: 18px; }
-    .modal label { font-size: 0.8rem; font-weight: 600; color: #666; display: block; margin-bottom: 6px; }
-    .modal select, .modal input[type="password"] { width: 100%; padding: 12px 14px; border-radius: 20px; border: 1.5px solid #e0e0e0; font-size: 0.95rem; background: #fafafa; outline: none; }
-    .modal select:focus, .modal input:focus { border-color: #c73e1d; }
-    .modal-actions { display: flex; gap: 12px; margin-top: 8px; }
-    .btn-cancel, .btn-confirm { flex: 1; padding: 14px; border-radius: 40px; border: none; font-weight: 700; font-size: 0.95rem; cursor: pointer; }
-    .btn-cancel { background: #f0f0f0; color: #555; }
-    .btn-confirm { background: #c73e1d; color: white; }
-    .success-box { text-align: center; padding: 12px 0; }
-    .success-box .big-icon { font-size: 3rem; margin-bottom: 12px; }
-    .order-number { font-size: 1.6rem; font-weight: 800; color: #c73e1d; letter-spacing: 1px; margin: 8px 0; }
-    .sound-toggle { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: #555; background: #f2f2f2; padding: 4px 12px; border-radius: 30px; cursor: pointer; }
-    .hidden { display: none !important; }
-    .add-dish-form { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; background: #fafafa; padding: 12px; border-radius: 20px; }
-    .add-dish-form input { flex: 1; min-width: 90px; padding: 8px 10px; border-radius: 30px; border: 1px solid #ddd; font-size: 0.8rem; outline: none; }
-    .add-dish-form input:focus { border-color: #c73e1d; }
-    .add-dish-form button { padding: 8px 18px; border-radius: 30px; border: none; background: #2a7a3b; color: white; font-weight: 600; font-size: 0.8rem; cursor: pointer; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: #FFF9E6; color: #222; padding-bottom: 154px; }
+    .container { max-width: 640px; margin: 0 auto; }
+
+    header { background: #D97706; color: #fff; padding: 12px 16px; position: sticky; top: 0; z-index: 10; box-shadow: 0 2px 6px rgba(180,83,9,0.18); }
+    .header-inner { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .brand-box { display: flex; align-items: center; gap: 10px; }
+    .mascot-wrap { width: 46px; height: 46px; border-radius: 50%; background: #FEF3C7; border: 2px solid #FDE68A; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; }
+    .mascot-wrap img { width: 100%; height: 100%; object-fit: cover; }
+    header h1 { font-size: 17px; line-height: 1.25; margin-bottom: 2px; }
+    .table-badge { font-size: 12px; color: #FEF3C7; }
+
+    .lang-switch { display: flex; background: rgba(0,0,0,0.2); border-radius: 20px; padding: 3px; flex-shrink: 0; }
+    .lang-btn { border: none; background: transparent; color: #FEF3C7; padding: 5px 10px; border-radius: 16px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .lang-btn.active { background: #fff; color: #B45309; }
+
+    .main-layout { display: flex; align-items: flex-start; min-height: calc(100vh - 180px); }
+    .categories { width: 96px; flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; padding: 10px 6px; background: #FEF3C7; border-right: 1px solid #FDE68A; position: sticky; top: 70px; max-height: calc(100vh - 188px); overflow-y: auto; }
+    .cat-btn { border: none; background: transparent; color: #78350F; padding: 10px 6px; border-radius: 10px; font-size: 13px; font-weight: 600; text-align: center; cursor: pointer; line-height: 1.3; word-break: break-word; }
+    .cat-btn.active { background: #D97706; color: #fff; box-shadow: 0 2px 4px rgba(217,119,6,0.25); }
+
+    .menu-list { flex: 1; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+    .card { background: #fff; border-radius: 12px; padding: 12px; box-shadow: 0 1px 4px rgba(180,83,9,0.08); border: 1px solid #FEF3C7; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .card.sold-out { opacity: 0.5; }
+    .card-info h3 { font-size: 15px; margin-bottom: 4px; color: #1e293b; }
+    .card-desc { font-size: 12px; color: #64748b; margin-bottom: 6px; }
+    .card-price { font-size: 15px; font-weight: 700; color: #B45309; }
+    .qty-ctrl { display: flex; align-items: center; gap: 8px; }
+    .qty-btn { width: 30px; height: 30px; border-radius: 50%; border: 1px solid #F59E0B; background: #fff; color: #B45309; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+    .qty-btn.add { background: #D97706; color: #fff; border-color: #D97706; }
+    .qty-num { min-width: 18px; text-align: center; font-weight: 600; font-size: 14px; }
+    .sold-tag { font-size: 12px; color: #dc2626; font-weight: 600; }
+
+    .cart-bar { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid #FDE68A; padding: 8px 16px 12px; z-index: 20; box-shadow: 0 -2px 10px rgba(0,0,0,0.06); }
+    .cart-bar-inner { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    .cart-summary-row { width: 100%; display: flex; justify-content: space-between; align-items: center; cursor: pointer; padding: 4px 8px; border-radius: 8px; background: #FFFBEB; border: 1px solid #FDE68A; }
+    .cart-left { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #78350F; font-weight: 600; }
+    .cart-badge { background: #D97706; color: #fff; font-size: 12px; padding: 2px 7px; border-radius: 12px; }
+    .cart-total { font-size: 16px; font-weight: 700; color: #B45309; }
+    .rmb-sub { font-size: 13px; color: #64748b; font-weight: 500; margin-left: 4px; }
+    .btn-primary { background: #D97706; color: #fff; border: none; padding: 11px 28px; border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer; }
+    .btn-primary:disabled { background: #cbd5e1; cursor: not-allowed; }
+    .btn-checkout-center { width: 72%; max-width: 320px; text-align: center; }
+
+    .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 30; align-items: flex-end; justify-content: center; }
+    .modal-bg.open { display: flex; }
+    .modal { background: #fff; width: 100%; max-width: 640px; border-radius: 16px 16px 0 0; padding: 20px; max-height: 88vh; overflow-y: auto; }
+    .modal h2 { margin-bottom: 12px; font-size: 18px; color: #1e293b; }
+    .order-item-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #f1f5f9; font-size: 14px; }
+    .field { margin-top: 14px; }
+    .field label { display: block; font-size: 13px; color: #475569; margin-bottom: 6px; font-weight: 600; }
+    .field input, .field textarea, .field select { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 15px; background: #fff; }
+    .opt-group { display: flex; flex-wrap: wrap; gap: 8px; }
+    .opt-btn { flex: 1; min-width: 68px; padding: 9px 8px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; font-size: 14px; cursor: pointer; text-align: center; font-weight: 600; color: #334155; }
+    .opt-btn.active { background: #FEF3C7; border-color: #D97706; color: #B45309; }
+    .nick-row { display: flex; gap: 8px; }
+    .nick-row input { flex: 1; }
+    .btn-mini { padding: 0 12px; border-radius: 8px; border: 1px solid #F59E0B; background: #FFFBEB; color: #B45309; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    .hint-text { font-size: 12px; color: #64748b; margin-top: 4px; }
+    .modal-actions { display: flex; gap: 10px; margin-top: 18px; }
+    .btn-secondary { flex: 1; padding: 11px; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; font-size: 15px; cursor: pointer; }
+    .success-box { text-align: center; padding: 14px 6px; }
+    .success-box h2 { color: #16a34a; font-size: 21px; margin-bottom: 8px; }
+    .pay-box { background: #FFFBEB; border: 1px dashed #F59E0B; border-radius: 12px; padding: 14px; margin: 14px 0; }
+    .pay-qr { width: 180px; height: 180px; margin: 10px auto; border-radius: 10px; border: 1px solid #FDE68A; background: #fff; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+    .pay-qr img { width: 100%; height: 100%; object-fit: contain; }
+
+    .header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .btn-lottery-nav { border: 1px solid #FDE68A; background: #FEF3C7; color: #B45309; padding: 5px 10px; border-radius: 18px; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+    .lottery-badge { background: #DC2626; color: #fff; font-size: 11px; padding: 1px 6px; border-radius: 10px; display: none; }
+    .lottery-badge.show { display: inline-block; }
+
+    .lottery-banner { display: none; background: linear-gradient(90deg, #FEF3C7, #FDE68A); border-bottom: 1px solid #F59E0B; padding: 10px 14px; }
+    .lottery-banner.show { display: block; }
+    .lottery-banner.urgent { background: linear-gradient(90deg, #FEE2E2, #FECACA); border-bottom-color: #EF4444; }
+    .lottery-banner.urgent .lottery-banner-inner { color: #991B1B; }
+    .lottery-banner-inner { max-width: 640px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 13px; color: #78350F; font-weight: 600; }
+
+    .pool-showcase { display: none; background: #FFFBEB; border-bottom: 1px solid #FDE68A; padding: 8px 12px; cursor: pointer; }
+    .pool-showcase.show { display: block; }
+    .pool-showcase-inner { max-width: 640px; margin: 0 auto; display: flex; align-items: center; gap: 8px; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+    .pool-showcase-inner::-webkit-scrollbar { display: none; }
+    .pool-label { font-size: 12px; font-weight: 800; color: #B45309; flex-shrink: 0; }
+    .pool-pill { display: inline-flex; align-items: center; gap: 4px; background: #fff; border: 1px solid #F59E0B; border-radius: 14px; padding: 3px 9px; font-size: 11.5px; font-weight: 700; color: #78350F; flex-shrink: 0; }
+    .pool-pill b { color: #DC2626; }
+
+    .dish-left { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+    .dish-thumb { width: 74px; height: 74px; border-radius: 10px; object-fit: cover; flex-shrink: 0; border: 1px solid #FDE68A; background: #FFFBEB; }
+    .hot-badge { display: inline-block; background: #DC2626; color: #fff; font-size: 10.5px; font-weight: 800; padding: 1px 6px; border-radius: 6px; margin-left: 4px; vertical-align: middle; }
+
+    .upsell-box { margin-top: 12px; background: #FFFBEB; border: 1px dashed #F59E0B; border-radius: 10px; padding: 10px; }
+    .upsell-title { font-size: 12.5px; font-weight: 700; color: #92400E; margin-bottom: 7px; }
+    .upsell-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    .upsell-chip { border: 1px solid #F59E0B; background: #fff; color: #B45309; border-radius: 16px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+
+    .takeaway-tip { margin-top: 8px; background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 8px; padding: 8px 10px; font-size: 12px; color: #1E40AF; line-height: 1.45; }
+    .arrival-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .arrival-chip { border: 1px solid #93C5FD; background: #fff; color: #1D4ED8; border-radius: 14px; padding: 4px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+
+    .spin-box { background: linear-gradient(135deg, #FEF3C7, #FDE68A); border: 2px solid #D97706; border-radius: 12px; padding: 16px 12px; text-align: center; }
+    .spin-reel { background: #fff; border: 2px dashed #DC2626; border-radius: 10px; padding: 12px; font-size: 18px; font-weight: 800; color: #B45309; margin: 8px 0; min-height: 50px; display: flex; align-items: center; justify-content: center; }
+
+    .store-footer-card { margin: 12px 12px 16px; background: #fff; border: 1px solid #FDE68A; border-radius: 14px; padding: 14px; box-shadow: 0 1px 4px rgba(180,83,9,0.08); }
+    .store-footer-card h3 { font-size: 15px; color: #B45309; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+    .store-info-lines { font-size: 13px; color: #334155; line-height: 1.75; }
+    .store-info-lines a { color: #B45309; font-weight: 700; text-decoration: none; }
+    .store-community-row { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #FEF3C7; flex-wrap: wrap; }
+    .wechat-qr-mini { width: 78px; height: 78px; border-radius: 8px; border: 1px solid #FDE68A; object-fit: contain; background: #fff; }
+    .btn-tg { display: inline-block; background: #0284C7; color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 12.5px; font-weight: 700; text-decoration: none; }
+
+    .fixed-store-strip { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 8px; background: #FEF3C7; border: 1px solid #FDE68A; font-size: 11.5px; color: #78350F; cursor: pointer; }
+    .fixed-store-strip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .fixed-store-strip-btn { background: #B45309; color: #fff; border: none; border-radius: 12px; padding: 3px 9px; font-size: 11px; font-weight: 700; white-space: nowrap; flex-shrink: 0; cursor: pointer; }
+    .store-qr-large { width: 200px; height: 200px; border-radius: 12px; border: 2px solid #FDE68A; object-fit: contain; background: #fff; margin: 10px auto; display: block; }
+
+    .preorder-opts { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+    .preorder-btn { text-align: left; padding: 8px 10px; border-radius: 8px; border: 1px solid #93C5FD; background: #fff; color: #1E3A8A; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+    .preorder-btn.active { background: #DBEAFE; border-color: #2563EB; color: #1D4ED8; }
+    .arrival-chip.active { background: #2563EB; color: #fff; border-color: #2563EB; }
+
+    .wheel-wrap { position: relative; width: 276px; height: 276px; margin: 10px auto; }
+    .wheel-pointer { position: absolute; top: -10px; left: 50%; transform: translateX(-50%); width: 0; height: 0; border-left: 13px solid transparent; border-right: 13px solid transparent; border-top: 24px solid #DC2626; z-index: 3; filter: drop-shadow(0 2px 3px rgba(0,0,0,0.25)); }
+    .wheel-canvas { width: 276px; height: 276px; display: block; border-radius: 50%; box-shadow: 0 4px 16px rgba(180,83,9,0.25); border: 4px solid #B45309; }
+
+    .pin-card { background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 10px; padding: 12px; margin: 12px 0; text-align: center; }
+    .pin-val { font-size: 26px; font-weight: 800; letter-spacing: 5px; color: #1D4ED8; margin: 4px 0; font-family: monospace; }
+    .lottery-status-box { background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 12px; padding: 14px; margin: 12px 0; text-align: center; }
+    .btn-draw { background: linear-gradient(135deg, #F59E0B, #DC2626); color: #fff; border: none; padding: 12px 24px; border-radius: 10px; font-size: 16px; font-weight: 700; cursor: pointer; box-shadow: 0 3px 10px rgba(220,38,38,0.28); }
+    .btn-draw:disabled { opacity: 0.6; cursor: wait; }
+
+    .coupon-card { background: #FFFBEB; border: 2px dashed #D97706; border-radius: 12px; padding: 14px; margin-bottom: 12px; text-align: center; }
+    .coupon-card.used, .coupon-card.expired { opacity: 0.65; border-color: #94A3B8; background: #F8FAFC; }
+    .coupon-prize { font-size: 18px; font-weight: 800; color: #B45309; margin-bottom: 6px; }
+    .coupon-qr-box { width: 176px; height: 176px; margin: 10px auto; background: #fff; padding: 8px; border-radius: 10px; border: 1px solid #FDE68A; display: flex; align-items: center; justify-content: center; }
+    .coupon-qr-box img { width: 100%; height: 100%; display: block; }
+    .coupon-code-pill { display: inline-block; background: #fff; border: 1px solid #F59E0B; border-radius: 8px; padding: 6px 12px; font-family: monospace; font-size: 13px; font-weight: 800; color: #1E293B; letter-spacing: 0.5px; margin: 4px 0 8px; word-break: break-all; max-width: 100%; }
+    .coupon-dates { font-size: 12px; color: #475569; line-height: 1.6; }
+    .coupon-rule { font-size: 11px; color: #92400E; margin-top: 6px; font-weight: 600; }
+    .coupon-save-tip { background: #FEF3C7; border: 1px solid #F59E0B; border-radius: 8px; padding: 8px 10px; font-size: 12px; color: #78350F; font-weight: 700; margin-top: 10px; line-height: 1.45; }
+    .coupon-actions { display: flex; gap: 8px; justify-content: center; margin-top: 10px; flex-wrap: wrap; }
+    .btn-save-coupon { background: #D97706; color: #fff; border: none; padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer; }
+    .btn-copy-coupon { background: #fff; color: #B45309; border: 1px solid #F59E0B; padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 700; cursor: pointer; }
+    .coupon-preview-slot { margin-top: 10px; }
+    .coupon-preview-slot img { max-width: 100%; width: 100%; border-radius: 10px; border: 1px solid #CBD5E1; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+    .status-pill { display: inline-block; padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: 700; margin-top: 6px; }
+    .status-pill.ready { background: #DCFCE7; color: #15803D; }
+    .status-pill.waiting { background: #FEF3C7; color: #B45309; }
+    .status-pill.used { background: #E2E8F0; color: #475569; }
+    .status-pill.lost { background: #F1F5F9; color: #64748B; }
+    .order-mini-card { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+    .recovery-box { background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 10px; padding: 12px; margin-top: 14px; }
+    .recovery-row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+    .recovery-row input { flex: 1; min-width: 120px; padding: 9px 10px; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 14px; }
+
+    .mode-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
+    .mode-tab { padding: 10px 6px; border-radius: 10px; border: 1.5px solid #CBD5E1; background: #fff; font-size: 13px; font-weight: 700; color: #334155; cursor: pointer; text-align: center; }
+    .mode-tab.active { background: #FEF3C7; border-color: #D97706; color: #B45309; }
+
+    .pin-mini-bar { background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 8px; padding: 7px 10px; font-size: 12.5px; color: #1E40AF; margin: 8px 0 12px; display: flex; justify-content: center; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .pin-mini-code { font-family: monospace; font-size: 16px; font-weight: 800; letter-spacing: 2px; color: #1D4ED8; }
+    .step-card { border: 1px solid #E2E8F0; border-radius: 12px; padding: 12px; margin-bottom: 10px; text-align: left; background: #fff; }
+    .step-card.highlight-pay { border: 2px solid #DC2626; background: #FEF2F2; }
+    .step-card.highlight-courier { border: 2px solid #2563EB; background: #EFF6FF; }
+    .step-card.highlight-lottery { border: 1.5px solid #F59E0B; background: #FFFBEB; text-align: center; }
+    .step-head { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; color: #1E293B; margin-bottom: 6px; }
+    .step-num { width: 22px; height: 22px; border-radius: 50%; background: #D97706; color: #fff; font-size: 12px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .step-card.highlight-pay .step-num { background: #DC2626; }
+    .step-card.highlight-courier .step-num { background: #2563EB; }
+
+    .dish-spice-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+    .spice-tag-pill { display: inline-block; background: #FEF2F2; border: 1px solid #FECACA; color: #B91C1C; border-radius: 10px; padding: 1px 7px; font-size: 11px; font-weight: 700; }
+    .spice-switch-btn { border: 1px solid #FECACA; background: #FEF2F2; color: #B91C1C; border-radius: 10px; padding: 2px 8px; font-size: 11.5px; font-weight: 700; cursor: pointer; margin-left: 4px; }
+    .spice-picker-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 12px 0; }
+    .spice-pick-btn { padding: 14px 10px; border-radius: 12px; border: 1.5px solid #F59E0B; background: #FFFBEB; color: #78350F; font-size: 15px; font-weight: 800; cursor: pointer; text-align: center; }
+    .spice-pick-btn.active { background: #D97706; color: #fff; border-color: #B45309; }
+
+    .pay-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0 10px; }
+    .pay-tab { padding: 8px 4px; border-radius: 9px; border: 1.5px solid #CBD5E1; background: #fff; font-size: 12px; font-weight: 700; color: #334155; cursor: pointer; text-align: center; }
+    .pay-tab.active { background: #FFFBEB; border-color: #D97706; color: #B45309; box-shadow: 0 1px 4px rgba(217,119,6,0.16); }
+    .pay-panel { background: #fff; border: 1px solid #E2E8F0; border-radius: 10px; padding: 10px; text-align: center; }
+    .pay-amt-bar { display: flex; justify-content: center; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; font-size: 14px; font-weight: 800; color: #B45309; }
+    .pay-copy-btn { border: 1px solid #FDE68A; background: #FEF3C7; color: #92400E; border-radius: 8px; padding: 4px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .pay-bank-box { background: #F8FAFC; border: 1px solid #CBD5E1; border-radius: 10px; padding: 12px 10px; margin: 6px 0; }
+    .pay-bank-phone { font-family: monospace; font-size: 19px; font-weight: 800; color: #0F172A; letter-spacing: 0.5px; margin: 4px 0 8px; word-break: break-all; }
+    .pay-alipay-jump { display: inline-block; width: 100%; background: #1677FF; color: #fff; text-decoration: none; padding: 10px 12px; border-radius: 10px; font-size: 14px; font-weight: 700; margin-bottom: 8px; }
   </style>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
 <body>
-<div class="app-container">
-  <div class="header">
-    <div class="logo-area">
-      <h1>杨铭宇黄焖鸡米饭</h1>
-      <div class="sub">莫斯科西南店 · Москва Юго-Запад</div>
-    </div>
-    <div class="lang-switch">
-      <button class="lang-btn active" data-lang="zh">中文</button>
-      <button class="lang-btn" data-lang="ru">Рус</button>
-    </div>
-  </div>
-
-  <div class="role-switch">
-    <button class="role-btn active" data-role="customer">用户端</button>
-    <button class="role-btn" data-role="merchant">商家端</button>
-  </div>
-
-  <div class="content" id="content">
-    <div id="customerView">
-      <div class="category-tabs" id="categoryTabs"></div>
-      <div class="dish-grid" id="dishGrid"></div>
-    </div>
-    <div id="merchantView" class="hidden">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-        <span style="font-weight:600; font-size:0.95rem;" id="merchantTitle">管理菜品</span>
-        <div class="sound-toggle" id="soundToggle">
-          <span>🔔</span> <span id="soundStatus">提示音开</span>
+  <header>
+    <div class="container header-inner">
+      <div class="brand-box">
+        <div class="mascot-wrap" id="mascotWrap">
+          <img id="headerMascotImg" src="mascot.png" alt="吉祥物小鸡" onerror="this.style.display='none'; document.getElementById('svgChick').style.display='block';" />
+          <svg id="svgChick" style="display:none;width:36px;height:36px;" viewBox="0 0 64 64">
+            <circle cx="32" cy="36" r="22" fill="#FACC15"/>
+            <path d="M26 14 Q32 4 38 14" fill="#EF4444"/>
+            <circle cx="24" cy="32" r="3" fill="#1E293B"/>
+            <circle cx="40" cy="32" r="3" fill="#1E293B"/>
+            <polygon points="32,35 27,41 37,41" fill="#F97316"/>
+            <circle cx="19" cy="38" r="3.5" fill="#FCA5A5" opacity="0.7"/>
+            <circle cx="45" cy="38" r="3.5" fill="#FCA5A5" opacity="0.7"/>
+          </svg>
+        </div>
+        <div>
+          <h1 id="shopTitle">杨铭宇黄焖鸡莫斯科西南店</h1>
+          <div class="table-badge" id="tableBadge"></div>
         </div>
       </div>
-      <div class="category-tabs" id="merchantCategoryTabs"></div>
-      <div class="dish-grid" id="merchantDishGrid"></div>
-      <div class="add-dish-form">
-        <input type="text" id="newDishName" placeholder="菜名 / Название" />
-        <input type="number" id="newDishPrice" placeholder="价格 / Цена" step="0.1" />
-        <button id="addDishBtn">添加</button>
+      <div class="header-actions">
+        <button class="btn-lottery-nav" id="btnLotteryNav" onclick="openLotteryModal()">
+          <span id="lotteryNavText">🎁 抽奖/券</span>
+          <span class="lottery-badge" id="lotteryBadge">0</span>
+        </button>
+        <div class="lang-switch">
+          <button class="lang-btn" id="btnRu" onclick="setLang('ru')">RU</button>
+          <button class="lang-btn" id="btnZh" onclick="setLang('zh')">中文</button>
+        </div>
       </div>
-      <div style="margin-top: 20px;">
-        <div style="font-weight:600; font-size:0.95rem; margin-bottom:8px;">📋 订单列表</div>
-        <div class="order-list" id="orderList"></div>
+    </div>
+  </header>
+
+  <div class="lottery-banner" id="lotteryBanner">
+    <div class="lottery-banner-inner">
+      <span id="lotteryBannerText"></span>
+      <button class="btn-mini" id="lotteryBannerBtn" onclick="openLotteryModal()"></button>
+    </div>
+  </div>
+
+  <div class="pool-showcase" id="poolShowcase" onclick="openLotteryModal()">
+    <div class="pool-showcase-inner" id="poolShowcaseInner"></div>
+  </div>
+
+  <div class="container main-layout">
+    <div class="categories" id="categories"></div>
+    <div class="menu-list" id="menuList">Загрузка... / 加载中...</div>
+  </div>
+
+  <div class="container">
+    <div class="store-footer-card" id="storeFooterCard"></div>
+  </div>
+
+  <div class="cart-bar">
+    <div class="cart-bar-inner">
+      <div class="fixed-store-strip" id="fixedStoreStrip" onclick="openStoreInfoModal()"></div>
+      <div class="cart-summary-row" onclick="openCartDrawer()">
+        <div class="cart-left">
+          <span>🛒</span>
+          <span id="cartViewText">查看购物车</span>
+          <span class="cart-badge" id="cartBadge">0</span>
+        </div>
+        <div class="cart-total">
+          <span id="totalPrice">0</span> ₽
+          <span class="rmb-sub" id="totalRmb">(≈ ¥0.00)</span>
+        </div>
+      </div>
+      <button class="btn-primary btn-checkout-center" id="openCartBtn" disabled onclick="openCheckoutModal()"></button>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="storeInfoModal">
+    <div class="modal">
+      <h2 id="storeModalTitle">📍 门店地址与福利社群</h2>
+      <div id="storeModalBody"></div>
+      <div class="modal-actions">
+        <button class="btn-secondary" id="btnCloseStoreModal" onclick="closeStoreInfoModal()">关闭</button>
       </div>
     </div>
   </div>
 
-  <div class="cart-bar" id="cartBar">
-    <div class="cart-info">
-      <span class="cart-count" id="cartCount">0 件</span>
-      <span class="cart-total" id="cartTotal">¥0.00</span>
+  <div class="modal-bg" id="cartDrawerModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h2 id="drawerTitle" style="margin:0;">购物车</h2>
+        <button class="btn-mini" id="btnClearCart" onclick="clearCart()">清空</button>
+      </div>
+      <div id="drawerItemsList"></div>
+      <div class="modal-actions">
+        <button class="btn-secondary" id="btnDrawerClose" onclick="closeCartDrawer()"></button>
+        <button class="btn-primary" style="flex:2" id="btnDrawerCheckout" onclick="closeCartDrawer(); openCheckoutModal();"></button>
+      </div>
     </div>
-    <button class="btn-order" id="orderBtn" disabled>去下单</button>
   </div>
-</div>
 
-<div id="modalContainer"></div>
+  <div class="modal-bg" id="spicePickerModal" style="z-index:40;">
+    <div class="modal">
+      <h2 id="spicePickerTitle">🌶️ 请选择辣度</h2>
+      <div id="spicePickerDishName" style="font-size:14px;color:#475569;font-weight:700;margin-bottom:4px;"></div>
+      <div class="spice-picker-grid" id="spicePickerGrid"></div>
+      <div class="modal-actions" style="margin-top:8px;">
+        <button class="btn-secondary" id="btnCloseSpicePicker" onclick="closeSpicePicker()">取消</button>
+      </div>
+    </div>
+  </div>
 
-<script>
-  // ==================== 商家端密码（可修改） ====================
-  const MERCHANT_PASSWORD = '8888';
+  <div class="modal-bg" id="cartModal">
+    <div class="modal" id="modalContent">
+      <div id="checkoutFormBox">
+        <h2 id="modalTitle"></h2>
+        <div id="cartItemsList"></div>
+        <div id="upsellBox" class="upsell-box" style="display:none;"></div>
 
-  // ==================== 数据 ====================
-  const CATEGORIES = [
-    { id: 'huangmen', nameZh: '黄焖系列', nameRu: 'Тушёная курица' },
-    { id: 'xiaochao', nameZh: '暖心小炒', nameRu: 'Горячие блюда' },
-    { id: 'luwei',    nameZh: '家乡卤味', nameRu: 'Маринованные закуски' },
-    { id: 'lingshi',  nameZh: '零食小吃', nameRu: 'Закуски' },
-    { id: 'hidden',   nameZh: '隐藏菜单', nameRu: 'Скрытое меню' },
-    { id: 'drink',    nameZh: '饮料',     nameRu: 'Напитки' },
-  ];
+        <div class="field">
+          <label id="labelTable"></label>
+          <div class="mode-tabs" id="diningModeTabs"></div>
+          <div id="tableSelectWrap">
+            <select id="tableSelect"></select>
+          </div>
+          <div class="takeaway-tip" id="takeawayHelperBox" style="display:none;"></div>
+        </div>
 
-  let dishes = [
-    { id: 'h1', cat: 'huangmen', nameZh: '黄焖鸡米饭(小)', nameRu: 'Курица с рисом (мал)', price: 25, descZh: '经典小份', descRu: 'Классическая порция', soldOut: false, img: '' },
-    { id: 'h2', cat: 'huangmen', nameZh: '黄焖鸡米饭(中)', nameRu: 'Курица с рисом (сред)', price: 30, descZh: '经典中份', descRu: 'Средняя порция', soldOut: false, img: '' },
-    { id: 'h3', cat: 'huangmen', nameZh: '黄焖鸡米饭(大)', nameRu: 'Курица с рисом (бол)', price: 36, descZh: '经典大份', descRu: 'Большая порция', soldOut: false, img: '' },
-    { id: 'h4', cat: 'huangmen', nameZh: '黄焖排骨饭', nameRu: 'Свиные рёбрышки с рисом', price: 38, descZh: '排骨软糯', descRu: 'Нежные рёбрышки', soldOut: false, img: '' },
-    { id: 'h5', cat: 'huangmen', nameZh: '黄焖牛肉饭', nameRu: 'Говядина с рисом', price: 42, descZh: '牛肉大块', descRu: 'Крупные куски говядины', soldOut: false, img: '' },
-    { id: 'h6', cat: 'huangmen', nameZh: '黄焖猪蹄饭', nameRu: 'Свиные ножки с рисом', price: 40, descZh: '胶原满满', descRu: 'Много коллагена', soldOut: false, img: '' },
-    { id: 'x1', cat: 'xiaochao', nameZh: '农家小炒肉', nameRu: 'Жареная свинина по-деревенски', price: 32, descZh: '香辣下饭', descRu: 'Остро и сытно', soldOut: false, img: '' },
-    { id: 'x2', cat: 'xiaochao', nameZh: '番茄炒蛋', nameRu: 'Яичница с помидорами', price: 22, descZh: '家常味道', descRu: 'Домашний вкус', soldOut: false, img: '' },
-    { id: 'x3', cat: 'xiaochao', nameZh: '酸辣土豆丝', nameRu: 'Картофель по-китайски', price: 18, descZh: '酸辣脆爽', descRu: 'Хрустящий и острый', soldOut: false, img: '' },
-    { id: 'x4', cat: 'xiaochao', nameZh: '干煸四季豆', nameRu: 'Стручковая фасоль', price: 26, descZh: '干香入味', descRu: 'Пряная фасоль', soldOut: false, img: '' },
-    { id: 'l1', cat: 'luwei', nameZh: '卤鸡腿', nameRu: 'Маринованная куриная ножка', price: 15, descZh: '秘制卤味', descRu: 'Фирменный маринад', soldOut: false, img: '' },
-    { id: 'l2', cat: 'luwei', nameZh: '卤豆干', nameRu: 'Маринованный тофу', price: 10, descZh: '五香豆干', descRu: 'Ароматный тофу', soldOut: false, img: '' },
-    { id: 'l3', cat: 'luwei', nameZh: '卤蛋', nameRu: 'Маринованное яйцо', price: 5, descZh: '入味卤蛋', descRu: 'Пряное яйцо', soldOut: false, img: '' },
-    { id: 'l4', cat: 'luwei', nameZh: '卤牛肉', nameRu: 'Маринованная говядина', price: 28, descZh: '切片牛肉', descRu: 'Ломтики говядины', soldOut: false, img: '' },
-    { id: 's1', cat: 'lingshi', nameZh: '炸鸡块', nameRu: 'Куриные наггетсы', price: 16, descZh: '香脆可口', descRu: 'Хрустящие', soldOut: false, img: '' },
-    { id: 's2', cat: 'lingshi', nameZh: '春卷', nameRu: 'Спринг-роллы', price: 12, descZh: '酥脆春卷', descRu: 'Хрустящие роллы', soldOut: false, img: '' },
-    { id: 's3', cat: 'lingshi', nameZh: '薯条', nameRu: 'Картофель фри', price: 14, descZh: '黄金薯条', descRu: 'Золотистый фри', soldOut: false, img: '' },
-    { id: 'm1', cat: 'hidden', nameZh: '主厨秘制黄焖鸡', nameRu: 'Шеф-курица', price: 55, descZh: '隐藏辣度', descRu: 'Секретная острота', soldOut: false, img: '' },
-    { id: 'm2', cat: 'hidden', nameZh: '麻辣黄焖鸡', nameRu: 'Острая курица', price: 45, descZh: '特辣', descRu: 'Очень остро', soldOut: false, img: '' },
-    { id: 'm3', cat: 'hidden', nameZh: '双拼饭', nameRu: 'Двойной рис', price: 48, descZh: '鸡+排骨', descRu: 'Курица + рёбрышки', soldOut: false, img: '' },
-    { id: 'd1', cat: 'drink', nameZh: '可乐', nameRu: 'Кола', price: 8, descZh: '330ml', descRu: '330мл', soldOut: false, img: '' },
-    { id: 'd2', cat: 'drink', nameZh: '雪碧', nameRu: 'Спрайт', price: 8, descZh: '330ml', descRu: '330мл', soldOut: false, img: '' },
-    { id: 'd3', cat: 'drink', nameZh: '王老吉', nameRu: 'Травяной чай', price: 10, descZh: '罐装', descRu: 'Баночный', soldOut: false, img: '' },
-    { id: 'd4', cat: 'drink', nameZh: '矿泉水', nameRu: 'Вода', price: 5, descZh: '500ml', descRu: '500мл', soldOut: false, img: '' },
-  ];
+        <div class="field">
+          <label id="labelNick"></label>
+          <div class="nick-row">
+            <input type="text" id="nickInput" maxlength="20" />
+            <button type="button" class="btn-mini" id="btnRandomNick" onclick="fillRandomNick()"></button>
+          </div>
+          <div class="hint-text" id="nickHint"></div>
+        </div>
 
-  // ==================== 状态 ====================
-  let currentLang = 'zh';
-  let currentRole = 'customer';
-  let currentCategory = 'huangmen';
-  let cart = [];
-  let orders = [];
-  let soundEnabled = true;
-  let audioCtx = null;
+        <div class="field">
+          <label id="labelNote"></label>
+          <textarea id="noteInput" rows="2"></textarea>
+        </div>
 
-  // ==================== 工具 ====================
-  function getTodayStr() {
-    const d = new Date();
-    return `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`;
-  }
-  function generateOrderNumber() {
-    const today = getTodayStr();
-    const storedDate = localStorage.getItem('ymy_order_date');
-    let counter = parseInt(localStorage.getItem('ymy_order_counter') || '0', 10);
-    if (storedDate !== today) counter = 0;
-    counter += 1;
-    localStorage.setItem('ymy_order_date', today);
-    localStorage.setItem('ymy_order_counter', counter.toString());
-    return today + '-' + String(counter).padStart(3, '0');
-  }
-  function playNotificationSound() {
-    if (!soundEnabled) return;
-    try {
-      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const msg = new SpeechSynthesisUtterance('您有新的订单，请及时查看');
-        msg.lang = 'zh-CN';
-        msg.rate = 0.9;
-        window.speechSynthesis.speak(msg);
-      } else {
-        const beep = (freq, delay) => {
-          setTimeout(() => {
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-            osc.connect(gain); gain.connect(audioCtx.destination);
-            osc.frequency.value = freq; gain.gain.value = 0.15;
-            osc.start(); osc.stop(audioCtx.currentTime + 0.15);
-          }, delay);
-        };
-        beep(880, 0); beep(1100, 200);
+        <div class="modal-actions">
+          <button class="btn-secondary" id="btnBack" onclick="closeModal()"></button>
+          <button class="btn-primary" style="flex:2" id="submitBtn" onclick="submitOrder()"></button>
+        </div>
+      </div>
+      <div id="orderSuccessBox" style="display:none;"></div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="lotteryModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h2 id="lotteryModalTitle" style="margin:0;">🎁 抽奖与优惠券</h2>
+        <button class="btn-mini" id="btnRefreshLottery" onclick="syncMyOrders(true)">🔄 刷新</button>
+      </div>
+      <div id="myOrdersList"></div>
+      <div class="recovery-box">
+        <div style="font-weight:700;font-size:14px;color:#1e293b;" id="recoveryTitle"></div>
+        <div class="hint-text" id="recoveryHint"></div>
+        <div class="recovery-row">
+          <input type="text" id="recOrderNo" placeholder="订单号" />
+          <input type="text" id="recPin" maxlength="6" inputmode="numeric" placeholder="6位口令" />
+          <button type="button" class="btn-primary" style="padding:9px 16px;font-size:14px;" id="btnRecoverOrder" onclick="recoverOrderLottery()"></button>
+        </div>
+        <div id="recoveryMsg" style="font-size:13px;margin-top:8px;"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn-secondary" id="btnCloseLottery" onclick="closeLotteryModal()"></button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ================= Supabase 配置（新项目 yangmingyu_lottery_version） =================
+    const SUPABASE_URL = "https://cknyzylkpravkntgqcgf.supabase.co/rest/v1";
+    const SUPABASE_KEY = "sb_publishable_doDI2rTQqOkngzzKMm08yw_mDWm_JWi";
+    const HEADERS = {
+      "apikey": SUPABASE_KEY,
+      "Content-Type": "application/json"
+    };
+    // =====================================================================================
+
+    const CUTE_NICKS = {
+      zh: [
+        "小馋猫", "干饭小能手", "开心小鸡", "软萌布丁", "元气满满", "吃货大王", "幸运小熊", "糯米团子", "甜甜圈", "快乐小鸭",
+        "黄焖鸡粉丝", "香菇滑鸡", "暴风吸入", "加饭狂魔", "脆皮小鸡", "暖心汤汁", "糖醋小排", "可乐加冰", "微辣小仙女", "干饭先锋",
+        "芝士奶盖", "芋泥波波", "珍珠奶茶", "草莓大福", "芒果布丁", "蜜桃乌龙", "椰果西米", "抹茶千层", "焦糖玛奇朵", "杨枝甘露",
+        "小笼汤包", "鲜肉锅贴", "葱油拌面", "红烧牛肉", "土豆泥泥", "烤冷面君", "煎饼果子", "麻辣烫王", "酸菜鱼鱼", "蛋炒饭王",
+        "熊猫滚滚", "胖橘大王", "柴犬旺财", "柯基短腿", "布偶猫猫", "垂耳兔兔", "小仓鼠球", "海獭抱抱", "企鹅摇摆", "卡皮巴拉",
+        "羊驼噗噗", "小刺猬刺", "考拉抱树", "梅花小鹿", "狐狸尾巴", "哈士奇奇", "金毛暖暖", "萨摩耶笑", "小鲸鱼喷", "海豚跃跃",
+        "太阳花开", "向日葵笑", "小幸运星", "彩虹糖果", "棉花糖云", "星星点灯", "月亮弯弯", "流星许愿", "晴天娃娃", "微风拂面",
+        "莫斯科小风", "西南店常客", "红场散步", "雪花飘飘", "暖冬热汤", "小太阳暖", "晨光微露", "晚霞漫天", "星河闪闪", "极光之梦",
+        "暴富小能手", "锦鲤附体", "欧皇本皇", "一发入魂", "好运连连", "天天开心", "财源滚滚", "心想事成", "万事顺意", "大吉大利",
+        "吃饱不困", "快乐肥宅", "熬夜冠军", "早睡早起", "学霸附体", "考试全过", "论文顺利", "加薪升职", "周末愉快", "假期快乐",
+        "豆沙月饼", "冰糖葫芦", "桂花年糕", "红豆沙冰", "芝麻汤圆", "花生酥糖", "核桃露露", "杏仁豆腐", "双皮奶冻", "龟苓膏君",
+        "小土豆子", "番茄炒蛋", "青椒肉丝", "鱼香肉丝", "宫保鸡丁", "麻婆豆腐", "水煮肉片", "回锅肉肉", "糖醋里脊", "口水鸡鸡",
+        "蒜蓉西兰花", "香辣鸡翅", "奥尔良烤", "照烧鸡腿", "黑椒牛柳", "孜然羊肉", "脆骨串串", "铁板鱿鱼", "章鱼小丸", "关东煮煮",
+        "小黄人笑", "海绵宝宝", "派大星憨", "蜡笔小新", "哆啦A梦", "皮卡丘电", "可达鸭懵", "杰尼龟水", "胖丁唱歌", "卡比兽睡",
+        "樱桃小丸", "龙猫撑伞", "千寻勇敢", "魔女琪琪", "波妞喜欢", "奥特曼光", "孙悟空酷", "哪吒闹海", "葫芦娃娃", "黑猫警长",
+        "甜橙汽水", "柠檬气泡", "西瓜汁汁", "葡萄多多", "荔枝冰饮", "菠萝啤啤", "苹果派派", "蓝莓酱酱", "樱花冻冻", "百香果茶",
+        "早安问候", "午安干饭", "晚安好梦", "能量满满", "元气少女", "阳光少年", "温柔小主", "潇洒大侠", "佛系青年", "乐观派派",
+        "小懒虫睡", "机灵鬼鬼", "淘气宝宝", "乖巧豆豆", "可爱多甜", "萌萌哒哒", "呆呆鸟飞", "糊涂虫虫", "乐天派派", "好奇宝宝",
+        "春风十里", "夏夜蝉鸣", "秋高气爽", "冬日暖阳", "青青草地", "绿绿森林", "蓝蓝大海", "白白雪山", "金黄麦田", "粉粉花海",
+        "香香米饭", "热腾腾锅", "鲜美汤汁", "美味不可", "再来一碗", "光盘行动", "绝绝子鸭", "真香警告", "幸福滋味", "百吃不厌"
+      ],
+      ru: [
+        "Котик", "Пандочка", "Зайчик", "Солнышко", "Пончик", "Медвежонок", "Цыплёнок", "Лапочка", "Пудинг", "Счастливчик",
+        "Гурман", "Обжорка", "Пельмешка", "Булочка", "Кексик", "Пирожок", "Блинчик", "Вареник", "Сырник", "Круассан",
+        "Зефирка", "Мармеладка", "Карамелька", "Шоколадка", "Вафелька", "Печенька", "Пряничек", "Эскимо", "Пломбир", "Тирамису",
+        "Капибара", "Лисичка", "Енотик", "Белочка", "Ёжик", "Хомячок", "Щенок", "Котёнок", "Утёнок", "Пингвинчик",
+        "Совёнок", "Фламинго", "Дельфин", "Китёнок", "Коала", "Альпака", "Корги", "Мопсик", "Шпиц", "Хаски",
+        "Тюлень", "Выдра", "Бобёр", "Сурикат", "Кролик", "Оленёнок", "Тигрёнок", "Львёнок", "Лемур", "Попугай",
+        "Везунчик", "Чемпион", "Сюрприз", "Удача", "Радость", "Улыбка", "Искорка", "Звёздочка", "Комета", "Радуга",
+        "Облачко", "Снежинка", "Капелька", "Ветерок", "Лучик", "Рассвет", "Закат", "Огонёк", "Тепло", "Уют",
+        "Чайник", "Матча", "Латте", "Капучино", "Эспрессо", "Раф", "Какао", "Лимонад", "Мохито", "Смузи",
+        "Апельсин", "Мандарин", "Персик", "Клубничка", "Малинка", "Вишенка", "Черешня", "Черника", "Ежевика", "Брусника",
+        "Арбузик", "Дынька", "Бананчик", "Ананас", "Манго", "Киви", "Кокосик", "Авокадо", "Виноград", "Гранат",
+        "Студент", "Отличник", "Магистр", "Профессор", "Мечтатель", "Романтик", "Философ", "Путешеств.", "Исследоват.", "Художник",
+        "Музыкант", "Пилот", "Капитан", "Космонавт", "Волшебник", "Рыцарь", "Принцесса", "Король", "Королева", "Богатырь",
+        "Смешарик", "Чебурашка", "Крош", "Нюша", "Ёжик-друг", "Лосяш", "Пин", "Кар-Карыч", "Копатыч", "Бараш",
+        "Пикачу", "Тоторо", "Покемон", "Марио", "Соник", "Микки", "Винни", "Пятачок", "Тигруля", "Ослик",
+        "Суши-мастер", "Рамен-босс", "Лапша", "Рисик", "Курочка", "Грибочек", "Перчик", "Соус-шеф", "Бульончик", "Огонёк-чили",
+        "Вкусняшка", "Аппетит", "Сытый-кот", "Добавка", "Обед-тайм", "Ужин-топ", "Перекус", "Завтрак", "Пикник", "Банкет",
+        "Москвич", "Юго-Запад", "Снежок", "Морозец", "Тёплый-чай", "Пледик", "Книголюб", "Киноман", "Геймер", "Блогер",
+        "Непоседа", "Тихоня", "Болтушка", "Умничка", "Добряк", "Скромняга", "Весельчак", "Оптимист", "Энерджайзер", "Позитив",
+        "Золотце", "Жемчужинка", "Бриллиант", "Сапфир", "Изумруд", "Янтарик", "Талисман", "Магнитик", "Фонарик", "Победитель"
+      ]
+    };
+
+    const SPICE_OPTIONS = [
+      { key: "不辣", zh: "🌿 不辣", ru: "🌿 Не острое" },
+      { key: "微辣", zh: "🌶️ 微辣", ru: "🌶️ Слабо острое" },
+      { key: "中辣", zh: "🌶️🌶️ 中辣", ru: "🌶️🌶️ Средне острое" },
+      { key: "重辣", zh: "🌶️🌶️🌶️ 重辣", ru: "🌶️🌶️🌶️ Очень острое" }
+    ];
+
+    const I18N = {
+      ru: {
+        shopTitle: "杨铭宇黄焖鸡莫斯科西南店",
+        chooseDish: "Выберите блюда из меню",
+        tablePrefix: "Стол № ",
+        all: "Все",
+        soldOut: "Нет в наличии",
+        viewCart: "Корзина",
+        clearCart: "Очистить",
+        cartEmpty: "Корзина пуста",
+        checkout: "Оформить заказ",
+        yourOrder: "Подтверждение заказа",
+        total: "Итого",
+        labelTable: "Выберите стол или «С собой»:",
+        tableOption: (n) => `Стол №${n}`,
+        takeaway: "С собой (打包)",
+        labelNick: "Ваш никнейм (昵称):",
+        randomNick: "🎲 Другой",
+        nickHint: "Сгенерирован милый никнейм, можно изменить на свой",
+        labelNote: "Комментарий к заказу (необязательно):",
+        phNote: "Без лука, приборы на двоих...",
+        back: "Назад",
+        submit: "Подтвердить заказ",
+        sending: "Отправка...",
+        cooldown: (s) => `Подождите ${s} сек. перед следующим заказом`,
+        netErr: "Ошибка сети. Попробуйте ещё раз.",
+        okTitle: (no) => `Заказ №${no} принят!`,
+        okSum: (p, rmb) => `Сумма: <b>${p} ₽</b> <span style="color:#64748b;">(≈ ¥${rmb})</span>`,
+        payAsk: "Оплатить онлайн сейчас, чтобы кухня начала готовить быстрее?",
+        payTip: "Отсканируйте QR-код ниже для онлайн-оплаты:",
+        payQrPlaceholder: "Поместите файл pay_qr.png в папку сайта",
+        paidBtn: "Я оплатил(а) / 继续点单",
+        laterBtn: "Оплачу позже / 稍后付款",
+        lotteryNav: "🎁 Розыгрыш",
+        lotteryModalTitle: "🎁 Розыгрыш и купоны",
+        refreshBtn: "🔄 Обновить",
+        closeBtn: "Закрыть",
+        bannerDraw: (n) => `🎉 У вас есть ${n} оплач. заказ(а) для розыгрыша!`,
+        bannerCoupon: (n) => `🎫 У вас есть ${n} активный купон(а) на следующий визит`,
+        bannerBtn: "Открыть",
+        pinTitle: "🔑 6-значный код для розыгрыша и восстановления:",
+        pinHint: "Сохранено на этом устройстве. Если смените телефон/браузер, введите № заказа + этот 6-значный код (рекомендуем сделать скриншот).",
+        waitPayText: "⏳ Ожидается подтверждение оплаты от кассира — после этого откроется розыгрыш (страницу можно закрыть, заказ сохранён).",
+        readyDrawText: "🎉 Оплата подтверждена! Нажмите кнопку, чтобы испытать удачу:",
+        drawBtn: "🎁 Крутить розыгрыш!",
+        drawing: "Крутим...",
+        wonTitle: "🎊 Поздравляем! Вы выиграли:",
+        lostTitle: "😊 Спасибо за заказ! В этот раз не повезло — повезёт в следующий раз!",
+        couponRule: "Только для следующего заказа · 1 купон за раз",
+        validFromLabel: "Действует с",
+        expiresLabel: "Истекает",
+        statusActive: "🎫 Готов к использованию (покажите QR на кассе)",
+        statusNotYet: "⏳ Будет активен со следующего дня",
+        statusUsed: (t) => `✅ Использован (${t})`,
+        statusExpired: "⌛ Срок действия истёк",
+        statusWaitingPay: "⏳ Ожидает подтверждения оплаты",
+        statusCancelled: "Заказ отменён",
+        noLocalOrders: "Пока нет сохранённых заказов на этом устройстве.",
+        recoveryTitle: "Восстановить заказ / розыгрыш",
+        recoveryHint: "Введите номер заказа и 6-значный код из чека заказа:",
+        phOrderNo: "№ заказа (напр. 261201001)",
+        phPin: "6-значный код",
+        recoverBtn: "Найти",
+        errNotFound: "Заказ не найден",
+        errInvalidPin: "Неверный 6-значный код",
+        errDisabled: "Розыгрыш сейчас отключён",
+        errNotPaid: "Оплата ещё не подтверждена",
+        errGeneric: "Ошибка запроса, попробуйте позже",
+        orderNoLabel: "Заказ №",
+        pinLabel: "Код",
+        saveCouponTip: "📌 Обязательно сохраните этот купон (нажмите кнопку ниже или сделайте скриншот) и покажите его при следующем заказе!",
+        saveCouponBtn: "💾 Сохранить картинку купона",
+        copyCodeBtn: "📋 Копировать код",
+        copiedBtn: "✓ Скопировано!",
+        savedPreviewHint: "✅ Картинка готова! Если не скачалась автоматически — зажмите картинку и сохраните в галерею.",
+        poolTitle: "🎁 Призы сейчас:",
+        poolLeft: (n) => `ост. ${n}`,
+        bannerExpiring: (name, days) => `⏰ Купон «${name}» истекает через ${days} дн.! Приходите вкусно поесть`,
+        hotBadge: "🔥 Хит",
+        upsellTitle: "🥢 Добавить гарнир или напиток к заказу?",
+        takeawayPreorderTip: "🚀 Спешите? Можно заказать и оплатить заранее по пути — заберёте без очереди!",
+        arrivalLabel: "Время визита (необязательно):",
+        arrivalOpts: ["Сейчас", "Через 10 мин", "Через 20 мин", "Через 30 мин"],
+        arrivalPrefix: "Самовывоз:",
+        storeCardTitle: "📍 О кафе / Контакты",
+        storeAddress: "Адрес: Москва, проспект Вернадского, 105, корп. 4",
+        storeMetro: "Метро: Юго-Западная (выход №8)",
+        storeHoursLabel: "Часы работы:",
+        storePhoneLabel: "Телефон:",
+        storeCommunityTip: "Подписывайтесь, чтобы первыми узнавать об акциях и двойных призах!",
+        storeTgBtn: "✈️ Наш Telegram",
+        spinTitle: "🎡 Крутим колесо удачи...",
+        fixedStripText: (hrs) => `📍 м. Юго-Западная (вых.8) · ${hrs} · +79111341696`,
+        fixedStripBtn: "👆 Нажмите: адрес / WeChat ›",
+        hostQrTitle: "💬 WeChat владельца / 扫码加店主微信",
+        hostQrHint: "Покажите или сохраните, чтобы вступить в группу акций",
+        preorderOnlineOpt: "💳 Оплатить онлайн сейчас (приготовим заранее — без очереди!)",
+        preorderOfflineOpt: "🏪 Оплачу на месте (начнём готовить после вашего прихода)",
+        preorderOnlineSuccessWarn: "⚠️ Важно: для предзаказа «без очереди» оплатите по QR-коду прямо сейчас — кухня начнёт готовить сразу после подтверждения оплаты!",
+        preorderPaidBtn: "✅ Я уже оплатил(а) онлайн",
+        wheelLoseLabel: "Спасибо за участие",
+        courierOption: "🚚 Яндекс Доставка (速递自叫快递)",
+        courierTip: "🚚 Вы сами вызываете курьера Яндекс Доставки до кафе. Обязательно оплатите заказ онлайн по QR ниже — кухня начнёт готовить сразу после подтверждения оплаты!",
+        courierCopyBtn: "📋 Скопировать адрес кафе",
+        courierCopied: "✓ Адрес скопирован!",
+        courierGoBtn: "🚚 Скопировать адрес и открыть Яндекс Доставку",
+        courierPickupBoxTitle: "📦 Данные для вызова курьера Яндекс Доставки:",
+        courierSuccessWarn: "⚠️ Важно для доставки: сначала оплатите заказ по QR-коду, затем вызовите курьера по кнопке ниже (адрес кафе будет скопирован для вставки).",
+        spicePickerTitle: "🌶️ Выберите остроту блюда",
+        spicePickerChange: "🌶️ Изменить остроту",
+        spiceSelectableTag: "🌶️ Можно выбрать остроту",
+        spiceCancel: "Отмена",
+        payTabWechat: "💬 WeChat Pay",
+        payTabAlipay: "💙 Alipay",
+        payTabBank: "🏦 Карта (СБП)",
+        payCopyAmt: "📋 Копировать сумму",
+        payCopyPhone: "📋 Копировать номер",
+        payCopied: "✓ Скопировано!",
+        payWechatHint: "В WeChat нажмите и удерживайте QR-код. В браузере — сохраните фото и откройте «Сканировать» в WeChat.",
+        payAlipayJumpBtn: "💙 Открыть Alipay для оплаты",
+        payAlipayHint: "В браузере телефона кнопка выше откроет Alipay (или отсканируйте QR-код ниже). Внутри WeChat откройте страницу в браузере.",
+        payAlipayMissing: "QR-код Alipay пока не добавлен — используйте перевод по номеру (СБП), WeChat Pay или оплату на кассе.",
+        payBankTitle: "Перевод по номеру телефона (СБП):",
+        payBankHint: "Скопируйте номер выше, откройте приложение вашего банка → «Перевод по номеру телефона (СБП)».",
+        modeDinein: "🍽️ В зале",
+        modeTakeaway: "🥡 С собой",
+        modeCourier: "🚚 Доставка",
+        labelDiningMode: "Способ получения (堂食 / 打包 / 速递):",
+        pinCompactLine: (pin) => `🔑 Код заказа: <span class="pin-mini-code">${pin}</span> (сохранён, можно сделать скрин)`,
+        stepPayStrictTitle: "Оплатите заказ по QR-коду",
+        stepPayNormalTitle: "Оплата заказа (онлайн или на кассе)",
+        stepPaySubStrict: "Кухня начнёт готовить сразу после подтверждения оплаты.",
+        stepCourierTitle: "Вызовите курьера Яндекс Доставки",
+        stepLotteryTitle: "Розыгрыш приза (откроется после оплаты)",
+        stepLotteryWait: "⏳ После подтверждения оплаты кассиром здесь появится колесо удачи.",
+        closeSuccessKeepOrder: "Вернуться в меню (розыгрыш останется в «🎁 Розыгрыш»)"
+      },
+      zh: {
+        shopTitle: "杨铭宇黄焖鸡莫斯科西南店",
+        chooseDish: "请选择您喜欢的菜品",
+        tablePrefix: "当前桌号：",
+        all: "全部",
+        soldOut: "已售罄",
+        viewCart: "查看购物车",
+        clearCart: "清空",
+        cartEmpty: "购物车为空",
+        checkout: "去下单",
+        yourOrder: "确认订单",
+        total: "合计",
+        labelTable: "选择桌号（1-10号桌 或 打包）：",
+        tableOption: (n) => `${n}号桌`,
+        takeaway: "打包带走",
+        labelNick: "您的昵称：",
+        randomNick: "🎲 换一个",
+        nickHint: "系统已随机生成可爱昵称，您也可以输入自己喜欢的昵称",
+        labelNote: "订单备注（选填）：",
+        phNote: "不要香菜、多加汤、两双筷子...",
+        back: "返回",
+        submit: "确认提交",
+        sending: "提交中...",
+        cooldown: (s) => `下单太频繁，请等待 ${s} 秒`,
+        netErr: "网络错误，请重试",
+        okTitle: (no) => `下单成功！订单号：${no}`,
+        okSum: (p, rmb) => `订单金额：<b>${p} ₽</b> <span style="color:#64748b;">(≈ ¥${rmb})</span>`,
+        payAsk: "是否线上支付，让店家尽快制作？",
+        payTip: "如选择线上支付，请扫描下方二维码付款：",
+        payQrPlaceholder: "请将收款二维码命名为 pay_qr.png 放在同目录",
+        paidBtn: "已完成扫码支付 / 继续点单",
+        laterBtn: "稍后线下支付",
+        lotteryNav: "🎁 抽奖/券",
+        lotteryModalTitle: "🎁 抽奖与我的优惠券",
+        refreshBtn: "🔄 刷新",
+        closeBtn: "关闭",
+        bannerDraw: (n) => `🎉 您有 ${n} 笔已收款订单可以立即抽奖！`,
+        bannerCoupon: (n) => `🎫 您有 ${n} 张待使用的优惠券（点击出示二维码）`,
+        bannerBtn: "去查看",
+        pinTitle: "🔑 6位抽奖 / 找回口令：",
+        pinHint: "本机已自动记住订单；若换手机或换浏览器，输入【订单号 + 此6位口令】即可抽奖或找回优惠券，建议截图保存。",
+        waitPayText: "⏳ 等待商家确认收款后即可解锁抽奖（可先关闭本页面，之后再打开会自动提醒）。",
+        readyDrawText: "🎉 商家已确认收款，抽奖已解锁！点击立即抽奖：",
+        drawBtn: "🎁 立即抽奖！",
+        drawing: "正在开奖...",
+        wonTitle: "🎊 恭喜中奖！获得优惠券：",
+        lostTitle: "😊 谢谢参与！本次未中奖，祝您用餐愉快！",
+        couponRule: "仅供下次消费使用 · 每次限用一张",
+        validFromLabel: "生效时间",
+        expiresLabel: "失效时间",
+        statusActive: "🎫 当前有效（下次结账出示给商家扫码）",
+        statusNotYet: "⏳ 次日起生效（暂未到生效期）",
+        statusUsed: (t) => `✅ 已核销（${t}）`,
+        statusExpired: "⌛ 已过期失效",
+        statusWaitingPay: "⏳ 等待商家确认收款",
+        statusCancelled: "订单已取消",
+        noLocalOrders: "本机暂无已记录的订单，如有历史订单可在下方输入订单号和6位口令找回。",
+        recoveryTitle: "跨手机 / 找回订单抽奖与优惠券",
+        recoveryHint: "输入下单时的订单号与 6 位数字口令：",
+        phOrderNo: "订单号（如 261201001）",
+        phPin: "6位口令",
+        recoverBtn: "找回",
+        errNotFound: "未找到该订单号",
+        errInvalidPin: "6位口令不正确",
+        errDisabled: "当前抽奖活动暂未开启",
+        errNotPaid: "商家尚未确认该订单收款",
+        errGeneric: "请求失败，请稍后重试",
+        orderNoLabel: "订单号",
+        pinLabel: "口令",
+        saveCouponTip: "📌 请务必保存此优惠券（点击下方按钮保存图片或直接截图），下次到店消费时出示核销！",
+        saveCouponBtn: "💾 保存优惠券图片",
+        copyCodeBtn: "📋 复制券码",
+        copiedBtn: "✓ 已复制",
+        savedPreviewHint: "✅ 已生成优惠券图片！若手机未自动下载，请长按上方图片保存到相册。",
+        poolTitle: "🎁 消费即抽：",
+        poolLeft: (n) => `余${n}张`,
+        bannerExpiring: (name, days) => `⏰ 您的「${name}」还有 ${days} 天过期，今天刚好来吃！`,
+        hotBadge: "🔥 招牌",
+        upsellTitle: "🥢 加点配菜 / 饮料，吃得更满足？",
+        takeawayPreorderTip: "🚀 赶时间？可在下课/路上提前手机下单付款，到店免排队直接取餐！",
+        arrivalLabel: "预计到店自提时间（选填）：",
+        arrivalOpts: ["马上取", "10分钟后", "20分钟后", "30分钟后"],
+        arrivalPrefix: "预计到店：",
+        storeCardTitle: "📍 门店地址与福利社群",
+        storeAddress: "门店地址：Москва, проспект Вернадского, 105, корп. 4",
+        storeMetro: "地铁站：Юго-Западная（西南地铁站 8 号出口）",
+        storeHoursLabel: "营业时间：",
+        storePhoneLabel: "联系电话：",
+        storeCommunityTip: "扫码加店主微信 / 关注频道，第一时间获取周末双倍抽奖与学生专属福利！",
+        storeTgBtn: "✈️ 加入 Telegram 福利频道",
+        spinTitle: "🎡 幸运大转盘开奖中...",
+        fixedStripText: (hrs) => `📍 西南地铁8号口 · ${hrs} · 📞 +79111341696`,
+        fixedStripBtn: "👆 点击查看地址/微信 ›",
+        hostQrTitle: "💬 店主微信二维码（扫码加好友/进福利群）",
+        hostQrHint: "若无法长按识别，可截图在微信内扫一扫添加",
+        preorderOnlineOpt: "💳 立即在线扫码付款（商家确认后提前制作，到店免排队！）",
+        preorderOfflineOpt: "🏪 到店后再付款（到店后现场开始制作，需正常排队）",
+        preorderOnlineSuccessWarn: "⚠️ 重要提示：您选择了「提前备餐免排队」，请立即扫下方收款码完成线上付款，商家确认收款后才会开始提前制作！",
+        preorderPaidBtn: "✅ 我已完成线上扫码付款",
+        wheelLoseLabel: "谢谢参与",
+        courierOption: "🚚 Yandex 速递配送（自叫快递取餐）",
+        courierTip: "🚚 请先完成线上扫码付款（商家确认收款后出餐），下单成功后可直接一键复制取餐地址并跳转 Yandex Go 叫快递员到店取餐！",
+        courierCopyBtn: "📋 复制取餐地址",
+        courierCopied: "✓ 已复制地址！",
+        courierGoBtn: "🚚 复制地址并打开 Yandex 速递",
+        courierPickupBoxTitle: "📦 叫 Yandex 快递员取餐信息：",
+        courierSuccessWarn: "⚠️ 速递重要提示：请先扫下方二维码完成菜品付款，再点击按钮复制取餐地址并打开 Yandex 速递页面！",
+        spicePickerTitle: "🌶️ 请选择该菜品辣度",
+        spicePickerChange: "🌶️ 修改该菜品辣度",
+        spiceSelectableTag: "🌶️ 可选辣度",
+        spiceCancel: "取消",
+        payTabWechat: "💬 微信支付",
+        payTabAlipay: "💙 支付宝",
+        payTabBank: "🏦 俄卡转账(СБП)",
+        payCopyAmt: "📋 复制金额",
+        payCopyPhone: "📋 复制手机号",
+        payCopied: "✓ 已复制！",
+        payWechatHint: "微信内长按图片即可识别；手机浏览器可截屏/保存图片后打开微信「扫一扫」。",
+        payAlipayJumpBtn: "💙 一键打开支付宝付款",
+        payAlipayHint: "手机浏览器可点击上方按钮直接拉起支付宝，或保存二维码扫码（微信内请用外部浏览器打开）。",
+        payAlipayMissing: "暂未上传支付宝收款码，请使用微信支付、俄卡手机号转账或到店付款。",
+        payBankTitle: "手机号转账（СБП / 俄卡）：",
+        payBankHint: "复制上方手机号 → 打开银行 App（Сбер / Т-Банк 等）→ 选「按手机号转账 (СБП)」粘贴即可。",
+        modeDinein: "🍽️ 堂食",
+        modeTakeaway: "🥡 打包自提",
+        modeCourier: "🚚 Yandex 速递",
+        labelDiningMode: "用餐 / 取餐方式：",
+        pinCompactLine: (pin) => `🔑 找回口令：<span class="pin-mini-code">${pin}</span>（本机已自动保存）`,
+        stepPayStrictTitle: "请先扫码支付餐费（收款后才备餐）",
+        stepPayNormalTitle: "支付餐费（可线上扫码或线下付款）",
+        stepPaySubStrict: "商家确认收款后立即按您的选择提前备餐 / 等候快递。",
+        stepCourierTitle: "呼叫 Yandex 快递员到店取餐",
+        stepLotteryTitle: "确认收款后旋转幸运大转盘",
+        stepLotteryWait: "⏳ 商家确认收款后，这里会自动变成转盘抽奖按钮。",
+        closeSuccessKeepOrder: "先返回菜单（订单已保存，稍后可点顶部「🎁 抽奖/券」）"
       }
-    } catch (e) {}
-  }
-  function getDishName(d) { return currentLang === 'zh' ? d.nameZh : d.nameRu; }
-  function getDishDesc(d) { return currentLang === 'zh' ? d.descZh : d.descRu; }
-  function getCategoryName(c) { return currentLang === 'zh' ? c.nameZh : c.nameRu; }
-  function t(zh, ru) { return currentLang === 'zh' ? zh : ru; }
+    };
 
-  // ==================== 渲染 ====================
-  function renderAll() {
-    renderCategoryTabs();
-    if (currentRole === 'customer') {
-      document.getElementById('customerView').classList.remove('hidden');
-      document.getElementById('merchantView').classList.add('hidden');
-      document.getElementById('cartBar').classList.remove('hidden');
-      renderCustomerDishGrid();
-      renderCartBar();
-    } else {
-      document.getElementById('customerView').classList.add('hidden');
-      document.getElementById('merchantView').classList.remove('hidden');
-      document.getElementById('cartBar').classList.add('hidden');
-      renderMerchantDishGrid();
-      renderOrders();
+    const SHOP_PICKUP_ADDR = "Москва, проспект Вернадского, 105, корп. 4";
+    const SHOP_PICKUP_LAT = "55.663639";
+    const SHOP_PICKUP_LON = "37.486679";
+    const SHOP_PICKUP_PHONE = "+79111341696";
+
+    let lang = localStorage.getItem("lang") || "zh";
+    let menuData = [];
+    let cart = {};
+    let activeCatKey = "ALL";
+    let spicePickerTarget = null;
+    let cnyToRubRate = 13.5; // 默认 1 人民币 = 13.5 卢布，启动时从数据库同步
+    let shopHours = "10:30 - 22:00";
+    let telegramUrl = "";
+    let lotteryEnabled = true;
+    let poolSummary = [];
+    let diningMode = "dinein";
+    let preorderMode = "online";
+    let selectedArrival = "";
+    let mascotUrl = "mascot.png";
+    let hostQrUrl = "host.png";
+    let wechatPayQrUrl = "pay_qr.png";
+    let alipayQrUrl = "";
+    let alipayJumpUrl = "";
+    let bankPhone = SHOP_PICKUP_PHONE;
+    let bankTransferInfo = "Т-Банк / Сбербанк · +79111341696";
+    let bankQrUrl = "";
+    let activePayTab = lang === "ru" ? "bank" : "wechat";
+
+    const urlParams = new URLSearchParams(window.location.search);
+    const urlTable = urlParams.get("table");
+
+    function toRmb(rub) {
+      if (!cnyToRubRate || cnyToRubRate <= 0) return "0.00";
+      return (rub / cnyToRubRate).toFixed(2);
     }
-    document.querySelectorAll('.role-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.role === currentRole));
-    document.querySelectorAll('.lang-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.lang === currentLang));
-    if (currentRole === 'merchant') {
-      document.getElementById('merchantTitle').innerText = t('管理菜品', 'Управление меню');
-      document.getElementById('soundStatus').innerText = soundEnabled ? t('提示音开', 'Звук вкл') : t('提示音关', 'Звук выкл');
+
+    function getField(item, field) {
+      if (lang === "zh") return item[field + "_zh"] || item[field] || "";
+      return item[field] || item[field + "_zh"] || "";
     }
-    document.getElementById('newDishName').placeholder = t('菜名', 'Название');
-    document.getElementById('newDishPrice').placeholder = t('价格', 'Цена');
-    document.getElementById('addDishBtn').innerText = t('添加', 'Добавить');
-  }
 
-  function renderCategoryTabs() {
-    const container = currentRole === 'customer' ? document.getElementById('categoryTabs') : document.getElementById('merchantCategoryTabs');
-    if (!container) return;
-    container.innerHTML = CATEGORIES.map(cat => {
-      const active = cat.id === currentCategory ? 'active' : '';
-      return `<button class="cat-tab ${active}" data-cat="${cat.id}">${getCategoryName(cat)}</button>`;
-    }).join('');
-    container.querySelectorAll('.cat-tab').forEach(btn => {
-      btn.addEventListener('click', (e) => { currentCategory = e.currentTarget.dataset.cat; renderAll(); });
-    });
-  }
-
-  function renderCustomerDishGrid() {
-    const grid = document.getElementById('dishGrid');
-    const filtered = dishes.filter(d => d.cat === currentCategory && !d.soldOut);
-    if (filtered.length === 0) {
-      grid.innerHTML = `<div class="empty-tip">${t('暂无菜品', 'Блюда отсутствуют')}</div>`;
-      return;
-    }
-    grid.innerHTML = filtered.map(dish => {
-      const imgContent = dish.img ? `<img src="${dish.img}" alt="${getDishName(dish)}" />` : '📷';
-      return `
-        <div class="dish-card">
-          <div class="dish-img">${imgContent}</div>
-          <div class="dish-info">
-            <div class="dish-name">${getDishName(dish)}</div>
-            <div class="dish-desc">${getDishDesc(dish)}</div>
-            <div class="dish-price">¥${dish.price.toFixed(2)}</div>
-            <div class="dish-actions">
-              <button class="btn-add" data-id="${dish.id}">+ ${t('加入', 'Добавить')}</button>
-            </div>
-          </div>
-        </div>`;
-    }).join('');
-    grid.querySelectorAll('.btn-add').forEach(btn => {
-      btn.addEventListener('click', (e) => addToCart(e.currentTarget.dataset.id));
-    });
-  }
-
-  function renderMerchantDishGrid() {
-    const grid = document.getElementById('merchantDishGrid');
-    const filtered = dishes.filter(d => d.cat === currentCategory);
-    if (filtered.length === 0) {
-      grid.innerHTML = `<div class="empty-tip">${t('暂无菜品，请添加', 'Нет блюд, добавьте')}</div>`;
-      return;
-    }
-    grid.innerHTML = filtered.map(dish => {
-      const imgContent = dish.img ? `<img src="${dish.img}" alt="${getDishName(dish)}" />` : '📷';
-      const soldOutBtn = dish.soldOut
-        ? `<button class="btn-unsoldout" data-id="${dish.id}">${t('取消沽清', 'Вернуть')}</button>`
-        : `<button class="btn-soldout" data-id="${dish.id}">${t('沽清', 'Стоп-лист')}</button>`;
-      return `
-        <div class="dish-card">
-          <div class="dish-img">${imgContent}</div>
-          <div class="dish-info">
-            <div class="dish-name">${getDishName(dish)} ${dish.soldOut ? `<span class="soldout-badge">${t('沽清','Нет')}</span>` : ''}</div>
-            <div class="dish-desc">${getDishDesc(dish)}</div>
-            <div class="dish-price">¥${dish.price.toFixed(2)}</div>
-            <div class="dish-actions">
-              ${soldOutBtn}
-              <button class="btn-delete" data-id="${dish.id}">${t('删除', 'Удалить')}</button>
-            </div>
-          </div>
-        </div>`;
-    }).join('');
-    grid.querySelectorAll('.btn-soldout').forEach(btn => btn.addEventListener('click', (e) => toggleSoldOut(e.currentTarget.dataset.id, true)));
-    grid.querySelectorAll('.btn-unsoldout').forEach(btn => btn.addEventListener('click', (e) => toggleSoldOut(e.currentTarget.dataset.id, false)));
-    grid.querySelectorAll('.btn-delete').forEach(btn => btn.addEventListener('click', (e) => deleteDish(e.currentTarget.dataset.id)));
-  }
-
-  function renderOrders() {
-    const list = document.getElementById('orderList');
-    if (orders.length === 0) {
-      list.innerHTML = `<div class="empty-tip">${t('暂无订单', 'Заказов нет')}</div>`;
-      return;
-    }
-    list.innerHTML = orders.slice().reverse().map(order => {
-      const tableLabel = order.table === 'takeaway' ? t('外送', 'Доставка')
-        : order.table === 'notarrived' ? t('尚未到店', 'Ещё не пришёл')
-        : t(`${order.table}号桌`, `Стол ${order.table}`);
-      const itemsText = order.items.map(it => {
-        const d = dishes.find(x => x.id === it.dishId);
-        return d ? `${getDishName(d)} ×${it.qty}` : '';
-      }).join('、');
-      return `
-        <div class="order-card">
-          <div class="order-header">
-            <span class="order-id">#${order.orderNo}</span>
-            <span class="order-table">${tableLabel}</span>
-          </div>
-          <div class="order-items">${itemsText}</div>
-          <div class="order-footer">
-            <span>${order.time}</span>
-            <span style="font-weight:700; color:#c73e1d;">¥${order.total.toFixed(2)}</span>
-          </div>
-        </div>`;
-    }).join('');
-  }
-
-  function renderCartBar() {
-    const count = cart.reduce((s, c) => s + c.qty, 0);
-    const total = cart.reduce((s, c) => {
-      const d = dishes.find(x => x.id === c.dishId);
-      return s + (d ? d.price * c.qty : 0);
-    }, 0);
-    document.getElementById('cartCount').innerText = currentLang === 'zh' ? `${count} 件` : `${count} шт`;
-    document.getElementById('cartTotal').innerText = `¥${total.toFixed(2)}`;
-    const btn = document.getElementById('orderBtn');
-    btn.disabled = count === 0;
-    btn.innerText = t('去下单', 'Заказать');
-  }
-
-  // ==================== 操作 ====================
-  function addToCart(dishId) {
-    const item = cart.find(c => c.dishId === dishId);
-    if (item) item.qty += 1;
-    else cart.push({ dishId, qty: 1 });
-    renderCustomerDishGrid();
-    renderCartBar();
-  }
-  function toggleSoldOut(id, value) {
-    const dish = dishes.find(d => d.id === id);
-    if (!dish) return;
-    dish.soldOut = value;
-    renderAll();
-  }
-  function deleteDish(id) {
-    if (!confirm(t('确定删除该菜品吗？', 'Удалить это блюдо?'))) return;
-    dishes = dishes.filter(d => d.id !== id);
-    cart = cart.filter(c => c.dishId !== id);
-    renderAll();
-  }
-  function addNewDish() {
-    const name = document.getElementById('newDishName').value.trim();
-    const priceStr = document.getElementById('newDishPrice').value.trim();
-    if (!name) { alert(t('请输入菜名', 'Введите название')); return; }
-    const price = parseFloat(priceStr);
-    if (isNaN(price) || price <= 0) { alert(t('请输入有效价格', 'Введите корректную цену')); return; }
-    dishes.push({
-      id: 'new_' + Date.now(), cat: currentCategory,
-      nameZh: name, nameRu: name, price, descZh: '', descRu: '', soldOut: false, img: ''
-    });
-    document.getElementById('newDishName').value = '';
-    document.getElementById('newDishPrice').value = '';
-    renderAll();
-  }
-
-  // ==================== 下单 ====================
-  function openOrderModal() {
-    if (cart.length === 0) return;
-    const total = cart.reduce((s, c) => {
-      const d = dishes.find(x => x.id === c.dishId);
-      return s + (d ? d.price * c.qty : 0);
-    }, 0);
-    document.getElementById('modalContainer').innerHTML = `
-      <div class="modal-overlay" id="orderModal">
-        <div class="modal">
-          <h2>${t('确认下单', 'Подтвердите заказ')}</h2>
-          <div style="font-size:0.9rem; color:#666; margin-bottom:16px;">
-            ${cart.map(c => {
-              const d = dishes.find(x => x.id === c.dishId);
-              return d ? `<div>${getDishName(d)} ×${c.qty} — ¥${(d.price*c.qty).toFixed(2)}</div>` : '';
-            }).join('')}
-            <div style="margin-top:10px; font-weight:700; color:#c73e1d; font-size:1.05rem;">${t('合计','Итого')}: ¥${total.toFixed(2)}</div>
-          </div>
-          <div class="field">
-            <label>${t('选择就餐方式', 'Выберите способ')}</label>
-            <select id="orderTableSelect">
-              <option value="takeaway">${t('外送', 'Доставка')}</option>
-              <option value="1">${t('1号桌', 'Стол 1')}</option>
-              <option value="2">${t('2号桌', 'Стол 2')}</option>
-              <option value="3">${t('3号桌', 'Стол 3')}</option>
-              <option value="4">${t('4号桌', 'Стол 4')}</option>
-              <option value="5">${t('5号桌', 'Стол 5')}</option>
-              <option value="6">${t('6号桌', 'Стол 6')}</option>
-              <option value="7">${t('7号桌', 'Стол 7')}</option>
-              <option value="8">${t('8号桌', 'Стол 8')}</option>
-              <option value="9">${t('9号桌', 'Стол 9')}</option>
-              <option value="notarrived">${t('尚未到店', 'Ещё не пришёл')}</option>
-            </select>
-          </div>
-          <div class="modal-actions">
-            <button class="btn-cancel" id="cancelOrder">${t('取消', 'Отмена')}</button>
-            <button class="btn-confirm" id="confirmOrder">${t('确认下单', 'Подтвердить')}</button>
-          </div>
-        </div>
-      </div>`;
-    document.getElementById('cancelOrder').addEventListener('click', closeModal);
-    document.getElementById('confirmOrder').addEventListener('click', () => {
-      placeOrder(document.getElementById('orderTableSelect').value);
-    });
-  }
-  function closeModal() { document.getElementById('modalContainer').innerHTML = ''; }
-
-  function placeOrder(table) {
-    const orderNo = generateOrderNumber();
-    const total = cart.reduce((s, c) => {
-      const d = dishes.find(x => x.id === c.dishId);
-      return s + (d ? d.price * c.qty : 0);
-    }, 0);
-    const now = new Date();
-    const timeStr = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
-    orders.push({ orderNo, table, items: cart.map(c => ({ dishId: c.dishId, qty: c.qty })), total, time: timeStr });
-    playNotificationSound();
-    cart = [];
-    document.getElementById('modalContainer').innerHTML = `
-      <div class="modal-overlay" id="successModal">
-        <div class="modal">
-          <div class="success-box">
-            <div class="big-icon">✅</div>
-            <div style="font-size:1.1rem; font-weight:600; color:#222;">${t('下单成功', 'Заказ оформлен')}</div>
-            <div style="font-size:0.8rem; color:#888; margin-top:4px;">${t('您的订单号', 'Ваш номер заказа')}</div>
-            <div class="order-number">${orderNo}</div>
-            <div style="font-size:0.85rem; color:#666; margin-bottom:20px;">${t('请凭订单号取餐', 'Покажите номер для получения')}</div>
-            <button class="btn-confirm" style="width:100%;" id="closeSuccess">${t('好的', 'Хорошо')}</button>
-          </div>
-        </div>
-      </div>`;
-    document.getElementById('closeSuccess').addEventListener('click', () => { closeModal(); renderAll(); });
-    renderAll();
-  }
-
-  // ==================== 商家端密码弹窗 ====================
-  function showPasswordModal(onSuccess) {
-    document.getElementById('modalContainer').innerHTML = `
-      <div class="modal-overlay" id="pwdModal">
-        <div class="modal">
-          <h2>${t('商家端登录', 'Вход для персонала')}</h2>
-          <div class="field">
-            <label>${t('请输入密码', 'Введите пароль')}</label>
-            <input type="password" id="merchantPwdInput" placeholder="${t('密码', 'Пароль')}" autocomplete="off" />
-          </div>
-          <div style="font-size:0.8rem; color:#c73e1d; min-height:20px; margin-bottom:8px;" id="pwdError"></div>
-          <div class="modal-actions">
-            <button class="btn-cancel" id="pwdCancel">${t('取消', 'Отмена')}</button>
-            <button class="btn-confirm" id="pwdConfirm">${t('登录', 'Войти')}</button>
-          </div>
-        </div>
-      </div>`;
-    const input = document.getElementById('merchantPwdInput');
-    const errorDiv = document.getElementById('pwdError');
-    setTimeout(() => input.focus(), 100);
-
-    function tryLogin() {
-      if (input.value === MERCHANT_PASSWORD) {
-        closeModal();
-        onSuccess();
-      } else {
-        errorDiv.innerText = t('密码错误，请重试', 'Неверный пароль');
-        input.value = '';
-        input.focus();
+    function setLang(newLang) {
+      lang = newLang;
+      localStorage.setItem("lang", lang);
+      applyStaticText();
+      renderCategories();
+      renderMenu();
+      updateCartBar();
+      renderPoolShowcase();
+      renderStoreFooterCard();
+      renderLotteryBanner();
+      if (document.getElementById("lotteryModal").classList.contains("open")) {
+        renderMyOrdersList();
+      }
+      if (activeSuccessOrder) {
+        refreshSuccessLotteryBox();
+        if (document.getElementById("orderSuccessBox").style.display !== "none") {
+          renderPaymentMethodBox(activeSuccessOrder.total_price || 0);
+        }
       }
     }
-    document.getElementById('pwdCancel').addEventListener('click', closeModal);
-    document.getElementById('pwdConfirm').addEventListener('click', tryLogin);
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryLogin(); });
-  }
 
-  // ==================== 事件 ====================
-  function initEvents() {
-    document.querySelectorAll('.lang-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => { currentLang = e.currentTarget.dataset.lang; renderAll(); });
-    });
+    function applyStaticText() {
+      const t = I18N[lang];
+      document.getElementById("btnRu").classList.toggle("active", lang === "ru");
+      document.getElementById("btnZh").classList.toggle("active", lang === "zh");
+      document.getElementById("shopTitle").textContent = t.shopTitle;
+      document.getElementById("tableBadge").textContent = urlTable ? (t.tablePrefix + urlTable) : t.chooseDish;
+      document.getElementById("cartViewText").textContent = t.viewCart;
+      document.getElementById("drawerTitle").textContent = t.viewCart;
+      document.getElementById("btnClearCart").textContent = t.clearCart;
+      document.getElementById("btnDrawerClose").textContent = t.back;
+      document.getElementById("btnDrawerCheckout").textContent = t.checkout;
+      document.getElementById("openCartBtn").textContent = t.checkout;
+      document.getElementById("modalTitle").textContent = t.yourOrder;
+      document.getElementById("labelTable").textContent = t.labelDiningMode;
+      document.getElementById("labelNick").textContent = t.labelNick;
+      document.getElementById("btnRandomNick").textContent = t.randomNick;
+      document.getElementById("nickHint").textContent = t.nickHint;
+      document.getElementById("labelNote").textContent = t.labelNote;
+      document.getElementById("noteInput").placeholder = t.phNote;
+      document.getElementById("btnBack").textContent = t.back;
+      document.getElementById("submitBtn").textContent = t.submit;
+      document.getElementById("lotteryNavText").textContent = t.lotteryNav;
+      document.getElementById("lotteryBannerBtn").textContent = t.bannerBtn;
+      document.getElementById("lotteryModalTitle").textContent = t.lotteryModalTitle;
+      document.getElementById("btnRefreshLottery").textContent = t.refreshBtn;
+      document.getElementById("recoveryTitle").textContent = t.recoveryTitle;
+      document.getElementById("recoveryHint").textContent = t.recoveryHint;
+      document.getElementById("recOrderNo").placeholder = t.phOrderNo;
+      document.getElementById("recPin").placeholder = t.phPin;
+      document.getElementById("btnRecoverOrder").textContent = t.recoverBtn;
+      document.getElementById("btnCloseLottery").textContent = t.closeBtn;
+      renderTableSelect();
+      renderDiningModeTabs();
+      onTableSelectChange();
+      renderStoreFooterCard();
+      renderFixedStoreStrip();
+      document.getElementById("storeModalTitle").textContent = t.storeCardTitle;
+      document.getElementById("btnCloseStoreModal").textContent = t.closeBtn;
+      const btnCloseSpice = document.getElementById("btnCloseSpicePicker");
+      if (btnCloseSpice) btnCloseSpice.textContent = t.spiceCancel;
+      if (document.getElementById("cartDrawerModal").classList.contains("open")) {
+        renderCartDrawer();
+      }
+      if (document.getElementById("cartModal").classList.contains("open") &&
+          document.getElementById("checkoutFormBox").style.display !== "none") {
+        renderCheckoutSummary();
+      }
+    }
 
-    document.querySelectorAll('.role-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        const role = e.currentTarget.dataset.role;
-        if (role === 'merchant' && currentRole !== 'merchant') {
-          // 需要密码
-          showPasswordModal(() => { currentRole = 'merchant'; renderAll(); });
-        } else if (role === 'customer') {
-          currentRole = 'customer';
-          renderAll();
+    function renderTableSelect() {
+      const t = I18N[lang];
+      const sel = document.getElementById("tableSelect");
+      const prevVal = sel.value;
+      let html = "";
+      for (let i = 1; i <= 10; i++) {
+        html += `<option value="${i}号桌">${t.tableOption(i)}</option>`;
+      }
+      sel.innerHTML = html;
+      if (prevVal && prevVal.endsWith("号桌")) {
+        sel.value = prevVal;
+      } else if (urlTable && Number(urlTable) >= 1 && Number(urlTable) <= 10) {
+        sel.value = `${urlTable}号桌`;
+      }
+    }
+
+    function renderDiningModeTabs() {
+      const el = document.getElementById("diningModeTabs");
+      if (!el) return;
+      const t = I18N[lang];
+      const modes = [
+        { id: "dinein", label: t.modeDinein },
+        { id: "takeaway", label: t.modeTakeaway },
+        { id: "courier", label: t.modeCourier }
+      ];
+      el.innerHTML = modes.map(m =>
+        `<button type="button" class="mode-tab ${diningMode === m.id ? 'active' : ''}" onclick="setDiningMode('${m.id}')">${m.label}</button>`
+      ).join("");
+    }
+
+    function setDiningMode(mode) {
+      diningMode = mode;
+      renderDiningModeTabs();
+      onTableSelectChange();
+    }
+
+    function dishAllowsSpice(item) {
+      if (!item) return false;
+      if (item.has_spice === true) return true;
+      if (item.has_spice === false) return false;
+      return /黄焖|Тушён/i.test(`${item.category_zh || ""} ${item.category || ""}`);
+    }
+
+    function getSpiceLabel(spiceKey) {
+      if (!spiceKey) return "";
+      const opt = SPICE_OPTIONS.find(o => o.key === spiceKey);
+      if (!opt) return spiceKey;
+      return lang === "zh" ? opt.zh : opt.ru;
+    }
+
+    function getCartKey(id, spice = "") {
+      return spice ? `${id}__${spice}` : String(id);
+    }
+
+    function getItemEntries(id) {
+      return Object.entries(cart).filter(([, e]) => e && e.id == id && e.qty > 0);
+    }
+
+    function getItemTotalQty(id) {
+      return getItemEntries(id).reduce((sum, [, e]) => sum + (e.qty || 0), 0);
+    }
+
+    function refreshCartViews() {
+      renderMenu();
+      updateCartBar();
+      if (document.getElementById("cartDrawerModal").classList.contains("open")) {
+        renderCartDrawer();
+      }
+      if (document.getElementById("cartModal").classList.contains("open") &&
+          document.getElementById("checkoutFormBox").style.display !== "none") {
+        renderCheckoutSummary();
+      }
+    }
+
+    function openSpicePicker(id, existingKey = null) {
+      const item = menuData.find(i => i.id == id);
+      if (!item) return;
+      spicePickerTarget = { id: item.id, existingKey };
+      const t = I18N[lang];
+      document.getElementById("spicePickerTitle").textContent = existingKey ? t.spicePickerChange : t.spicePickerTitle;
+      document.getElementById("spicePickerDishName").textContent = getField(item, "name");
+      document.getElementById("btnCloseSpicePicker").textContent = t.spiceCancel;
+      const currentSpice = existingKey && cart[existingKey] ? cart[existingKey].spice : "";
+      document.getElementById("spicePickerGrid").innerHTML = SPICE_OPTIONS.map(opt => `
+        <button type="button" class="spice-pick-btn ${currentSpice === opt.key ? 'active' : ''}" onclick="pickDishSpice('${opt.key}')">
+          ${lang === "zh" ? opt.zh : opt.ru}
+        </button>
+      `).join("");
+      document.getElementById("spicePickerModal").classList.add("open");
+    }
+
+    function closeSpicePicker() {
+      spicePickerTarget = null;
+      document.getElementById("spicePickerModal").classList.remove("open");
+    }
+
+    function pickDishSpice(spiceKey) {
+      if (!spicePickerTarget) return;
+      const { id, existingKey } = spicePickerTarget;
+      const newKey = getCartKey(id, spiceKey);
+      if (existingKey && cart[existingKey]) {
+        const moveQty = cart[existingKey].qty;
+        if (existingKey !== newKey) {
+          delete cart[existingKey];
+          if (!cart[newKey]) cart[newKey] = { id, spice: spiceKey, qty: 0 };
+          cart[newKey].qty += moveQty;
+        }
+      } else {
+        if (!cart[newKey]) cart[newKey] = { id, spice: spiceKey, qty: 0 };
+        cart[newKey].qty += 1;
+      }
+      closeSpicePicker();
+      refreshCartViews();
+    }
+
+    function fillRandomNick() {
+      const pool = CUTE_NICKS[lang] || CUTE_NICKS.zh;
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      document.getElementById("nickInput").value = pick;
+    }
+
+    function applyBrandAssets() {
+      const mUrl = mascotUrl || "mascot.png";
+      const hImg = document.getElementById("headerMascotImg");
+      const svgChick = document.getElementById("svgChick");
+      if (hImg) {
+        hImg.style.display = "";
+        hImg.src = mUrl;
+        if (svgChick) svgChick.style.display = "none";
+      }
+      document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]').forEach(el => {
+        el.href = mUrl;
+      });
+    }
+
+    async function loadRate() {
+      try {
+        const res = await fetch(`${SUPABASE_URL}/settings?select=key,value`, { headers: HEADERS });
+        if (res.ok) {
+          const rows = await res.json();
+          rows.forEach(r => {
+            if (r.key === "cny_to_rub" && parseFloat(r.value) > 0) cnyToRubRate = parseFloat(r.value);
+            if (r.key === "shop_hours" && r.value) shopHours = r.value;
+            if (r.key === "telegram_url") telegramUrl = r.value || "";
+            if (r.key === "lottery_enabled") lotteryEnabled = r.value === "true";
+            if (r.key === "mascot_url") mascotUrl = r.value || "mascot.png";
+            if (r.key === "host_qr_url") hostQrUrl = r.value || "host.png";
+            if (r.key === "wechat_pay_qr_url") wechatPayQrUrl = r.value || "pay_qr.png";
+            if (r.key === "alipay_qr_url") alipayQrUrl = r.value || "";
+            if (r.key === "alipay_url") alipayJumpUrl = r.value || "";
+            if (r.key === "bank_phone" && r.value) bankPhone = r.value;
+            if (r.key === "bank_transfer_info" && r.value !== undefined) bankTransferInfo = r.value;
+            if (r.key === "bank_qr_url") bankQrUrl = r.value || "";
+          });
+          applyBrandAssets();
+          renderStoreFooterCard();
+          if (document.getElementById("storeInfoModal").classList.contains("open")) {
+            document.getElementById("storeModalBody").innerHTML = buildStoreDetailsHtml(true);
+          }
+          if (activeSuccessOrder && document.getElementById("orderSuccessBox").style.display !== "none") {
+            renderPaymentMethodBox(activeSuccessOrder.total_price || 0);
+          }
+        }
+      } catch (e) {}
+    }
+
+    async function loadPoolShowcase() {
+      try {
+        const res = await fetch(`${SUPABASE_URL}/rpc/get_lottery_pool_summary`, {
+          method: "POST",
+          headers: HEADERS,
+          body: "{}"
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            poolSummary = data;
+            renderPoolShowcase();
+            return;
+          }
+        }
+      } catch (e) {}
+      // 若尚未执行 v2 升级脚本，降级读取启用奖项名称
+      try {
+        const res2 = await fetch(`${SUPABASE_URL}/lottery_prizes?select=id,name_zh,name_ru,probability,active&active=eq.true&order=id.asc`, { headers: HEADERS });
+        if (res2.ok) {
+          const rows = await res2.json();
+          poolSummary = rows.filter(r => parseFloat(r.probability) > 0).map(r => ({ ...r, remaining_count: null }));
+          renderPoolShowcase();
+        }
+      } catch (e) {}
+    }
+
+    function renderPoolShowcase() {
+      const box = document.getElementById("poolShowcase");
+      const inner = document.getElementById("poolShowcaseInner");
+      if (!lotteryEnabled || !poolSummary || poolSummary.length === 0) {
+        box.classList.remove("show");
+        return;
+      }
+      const t = I18N[lang];
+      const availablePrizes = poolSummary.filter(p => p.remaining_count === null || p.remaining_count > 0);
+      if (availablePrizes.length === 0) {
+        box.classList.remove("show");
+        return;
+      }
+      inner.innerHTML = `<span class="pool-label">${t.poolTitle}</span>` + availablePrizes.map(p => {
+        const name = lang === "zh" ? (p.name_zh || p.name_ru) : (p.name_ru || p.name_zh);
+        const rem = p.remaining_count !== null ? ` <b>(${t.poolLeft(p.remaining_count)})</b>` : "";
+        return `<span class="pool-pill">${name}${rem}</span>`;
+      }).join("");
+      box.classList.add("show");
+    }
+
+    function buildStoreDetailsHtml(largeQr) {
+      const t = I18N[lang];
+      const qrClass = largeQr ? "store-qr-large" : "wechat-qr-mini";
+      return `
+        <div class="store-info-lines">
+          <div>${t.storeAddress}</div>
+          <div>${t.storeMetro}</div>
+          <div>${t.storeHoursLabel} <b>${shopHours}</b></div>
+          <div>${t.storePhoneLabel} <a href="tel:+79111341696">+79111341696</a></div>
+        </div>
+        <div class="store-community-row" style="${largeQr ? 'flex-direction:column;text-align:center;' : ''}">
+          <div style="text-align:center;">
+            <div style="font-size:12px;font-weight:700;color:#B45309;margin-bottom:4px;">${t.hostQrTitle}</div>
+            <img src="${hostQrUrl || 'host.png'}" alt="店主微信二维码" class="${qrClass}" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" />
+            <div style="display:none;font-size:11px;color:#94a3b8;padding:6px;">(可在后台「🖼️ 图片与收款」上传店主微信二维码)</div>
+          </div>
+          <div style="flex:1;min-width:180px;">
+            <div style="font-size:12px;color:#64748b;margin-bottom:6px;">${largeQr ? t.hostQrHint : t.storeCommunityTip}</div>
+            ${telegramUrl ? `<a href="${telegramUrl}" target="_blank" rel="noopener" class="btn-tg">${t.storeTgBtn}</a>` : ""}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderStoreFooterCard() {
+      const el = document.getElementById("storeFooterCard");
+      if (!el) return;
+      const t = I18N[lang];
+      el.innerHTML = `<h3>${t.storeCardTitle}</h3>` + buildStoreDetailsHtml(false);
+    }
+
+    function renderFixedStoreStrip() {
+      const el = document.getElementById("fixedStoreStrip");
+      if (!el) return;
+      const t = I18N[lang];
+      el.innerHTML = `
+        <span class="fixed-store-strip-text">${t.fixedStripText(shopHours)}</span>
+        <button type="button" class="fixed-store-strip-btn">${t.fixedStripBtn}</button>
+      `;
+    }
+
+    function openStoreInfoModal() {
+      const t = I18N[lang];
+      document.getElementById("storeModalTitle").textContent = t.storeCardTitle;
+      document.getElementById("storeModalBody").innerHTML = buildStoreDetailsHtml(true);
+      document.getElementById("btnCloseStoreModal").textContent = t.closeBtn;
+      document.getElementById("storeInfoModal").classList.add("open");
+    }
+
+    function closeStoreInfoModal() {
+      document.getElementById("storeInfoModal").classList.remove("open");
+    }
+
+    let activeSuccessOrder = null;
+    let successPollTimer = null;
+    let syncedOrders = [];
+
+    function getSavedOrders() {
+      try {
+        const raw = localStorage.getItem("hmj_my_orders");
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr : [];
+      } catch (e) { return []; }
+    }
+
+    function saveOrderToLocal(entry) {
+      const list = getSavedOrders().filter(x => x.order_no !== entry.order_no);
+      list.unshift(entry);
+      localStorage.setItem("hmj_my_orders", JSON.stringify(list.slice(0, 15)));
+    }
+
+    function formatMoscowDate(isoStr) {
+      if (!isoStr) return "";
+      try {
+        return new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Europe/Moscow",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit"
+        }).format(new Date(isoStr));
+      } catch (e) { return isoStr.slice(0, 10); }
+    }
+
+    function formatMoscowDateTime(isoStr) {
+      if (!isoStr) return "";
+      try {
+        return new Date(isoStr).toLocaleString(lang === "zh" ? "zh-CN" : "ru-RU", {
+          timeZone: "Europe/Moscow",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit"
+        });
+      } catch (e) { return isoStr; }
+    }
+
+    async function callRpc(fnName, params) {
+      const res = await fetch(`${SUPABASE_URL}/rpc/${fnName}`, {
+        method: "POST",
+        headers: HEADERS,
+        body: JSON.stringify(params)
+      });
+      if (!res.ok) throw new Error("RPC failed");
+      return await res.json();
+    }
+
+    const _couponCache = {};
+
+    function makeQrObject(payloadStr) {
+      if (typeof qrcode === "undefined") return null;
+      if (qrcode.stringToBytesFuncs && qrcode.stringToBytesFuncs["UTF-8"]) {
+        qrcode.stringToBytes = qrcode.stringToBytesFuncs["UTF-8"];
+      }
+      const qr = qrcode(0, "M");
+      qr.addData(payloadStr, "Byte");
+      qr.make();
+      return qr;
+    }
+
+    function buildQrImgHtml(payloadStr) {
+      try {
+        const qr = makeQrObject(payloadStr);
+        return qr ? qr.createImgTag(5, 8) : "";
+      } catch (e) { return ""; }
+    }
+
+    function getCouponState(coupon) {
+      if (!coupon) return "missing";
+      if (coupon.status === "used") return "used";
+      const now = Date.now();
+      if (coupon.valid_from && now < new Date(coupon.valid_from).getTime()) return "not_yet";
+      if (coupon.expires_at && now > new Date(coupon.expires_at).getTime()) return "expired";
+      return "active";
+    }
+
+    function renderCouponCardHtml(coupon) {
+      const t = I18N[lang];
+      const prizeLabel = lang === "zh" ? (coupon.prize_name_zh || coupon.prize_name_ru) : (coupon.prize_name_ru || coupon.prize_name_zh);
+      const state = getCouponState(coupon);
+      const vfDate = formatMoscowDate(coupon.valid_from);
+      const exDate = formatMoscowDate(coupon.expires_at);
+      const qrPayload = JSON.stringify({
+        c: coupon.code,
+        p: coupon.prize_name_zh || prizeLabel,
+        o: coupon.order_no,
+        vf: vfDate,
+        ex: exDate
+      });
+      _couponCache[coupon.code] = { coupon, prizeLabel, qrPayload };
+      const qrImg = buildQrImgHtml(qrPayload);
+
+      let statusBadge = `<span class="status-pill ready">${t.statusActive}</span>`;
+      if (state === "not_yet") statusBadge = `<span class="status-pill waiting">${t.statusNotYet}</span>`;
+      if (state === "used") statusBadge = `<span class="status-pill used">${t.statusUsed(formatMoscowDateTime(coupon.used_at))}</span>`;
+      if (state === "expired") statusBadge = `<span class="status-pill lost">${t.statusExpired}</span>`;
+
+      const showSaveActions = state === "active" || state === "not_yet";
+
+      return `
+        <div class="coupon-card ${state === 'used' || state === 'expired' ? state : ''}">
+          <div class="coupon-prize">🎫 ${prizeLabel}</div>
+          ${qrImg ? `<div class="coupon-qr-box">${qrImg}</div>` : ""}
+          <div class="coupon-code-pill">${coupon.code}</div>
+          <div class="coupon-dates">
+            <div>${t.orderNoLabel} ${coupon.order_no}</div>
+            <div>${t.validFromLabel}: <b>${formatMoscowDateTime(coupon.valid_from)}</b> (MSK)</div>
+            <div>${t.expiresLabel}: <b>${formatMoscowDateTime(coupon.expires_at)}</b> (MSK)</div>
+          </div>
+          <div class="coupon-rule">${t.couponRule}</div>
+          <div>${statusBadge}</div>
+          ${showSaveActions ? `
+            <div class="coupon-save-tip">${t.saveCouponTip}</div>
+            <div class="coupon-actions">
+              <button type="button" class="btn-save-coupon" onclick="saveCouponCardImage('${coupon.code}', this)">${t.saveCouponBtn}</button>
+              <button type="button" class="btn-copy-coupon" onclick="copyCouponCode('${coupon.code}', this)">${t.copyCodeBtn}</button>
+            </div>
+            <div class="coupon-preview-slot"></div>
+          ` : ""}
+        </div>
+      `;
+    }
+
+    function copyCouponCode(code, btnEl) {
+      const t = I18N[lang];
+      const done = () => {
+        if (btnEl) {
+          btnEl.textContent = t.copiedBtn;
+          setTimeout(() => btnEl.textContent = t.copyCodeBtn, 2000);
+        }
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(code).then(done).catch(() => {
+          prompt(t.copyCodeBtn, code);
+        });
+      } else {
+        prompt(t.copyCodeBtn, code);
+      }
+    }
+
+    function measureWrappedLines(ctx, text, maxWidth) {
+      const lines = [];
+      let line = "";
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        const testLine = line + ch;
+        if (ctx.measureText(testLine).width > maxWidth && line.length > 0) {
+          const lastSpace = line.lastIndexOf(" ");
+          if (lastSpace > line.length * 0.45 && /[A-Za-zА-Яа-яЁё0-9]/.test(ch)) {
+            lines.push(line.slice(0, lastSpace));
+            line = line.slice(lastSpace + 1) + ch;
+          } else {
+            lines.push(line);
+            line = ch === " " ? "" : ch;
+          }
+        } else {
+          line = testLine;
+        }
+      }
+      if (line) lines.push(line);
+      return lines;
+    }
+
+    function loadCanvasImage(src) {
+      return new Promise(resolve => {
+        if (location.protocol === "file:") { resolve(null); return; }
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        const timer = setTimeout(() => resolve(null), 3000);
+        img.onload = () => { clearTimeout(timer); resolve(img); };
+        img.onerror = () => { clearTimeout(timer); resolve(null); };
+        img.src = src;
+      });
+    }
+
+    function drawMascotBadge(ctx, cx, cy, r, mascotImg) {
+      ctx.save();
+      // 外圆底与描边
+      ctx.fillStyle = "#FEF3C7";
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#B45309";
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, r - 3, 0, Math.PI * 2);
+      ctx.clip();
+
+      if (mascotImg) {
+        const iw = mascotImg.naturalWidth || mascotImg.width;
+        const ih = mascotImg.naturalHeight || mascotImg.height;
+        const size = r * 2;
+        const scale = Math.max(size / iw, size / ih);
+        const dw = iw * scale;
+        const dh = ih * scale;
+        ctx.drawImage(mascotImg, cx - dw / 2, cy - dh / 2, dw, dh);
+      } else {
+        // 参考 mascot.png 的胖嘟嘟白小鸡兜底造型
+        // 黄色小脚
+        ctx.fillStyle = "#EAB308";
+        ctx.fillRect(cx - 14, cy + 24, 9, 12);
+        ctx.fillRect(cx + 5, cy + 24, 9, 12);
+        // 举起的小翅膀
+        ctx.fillStyle = "#FFFFFF";
+        ctx.beginPath();
+        ctx.ellipse(cx - 28, cy + 4, 9, 17, -0.45, 0, Math.PI * 2);
+        ctx.fill();
+        // 胖胖白色水滴身体
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 22);
+        ctx.bezierCurveTo(cx + 28, cy - 6, cx + 34, cy + 26, cx, cy + 28);
+        ctx.bezierCurveTo(cx - 34, cy + 26, cx - 28, cy - 6, cx, cy - 22);
+        ctx.closePath();
+        ctx.fill();
+        // 红色鸡冠
+        ctx.fillStyle = "#DC2626";
+        ctx.beginPath();
+        ctx.ellipse(cx, cy - 28, 10, 14, -0.1, 0, Math.PI * 2);
+        ctx.fill();
+        // 红色大肉髯
+        ctx.beginPath();
+        ctx.ellipse(cx, cy + 8, 9, 14, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // 小眼睛与黄嘴巴
+        ctx.fillStyle = "#1E293B";
+        ctx.beginPath();
+        ctx.arc(cx - 6, cy - 11, 2.2, 0, Math.PI * 2);
+        ctx.arc(cx + 6, cy - 11, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#F59E0B";
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 9);
+        ctx.lineTo(cx - 5, cy - 3);
+        ctx.lineTo(cx + 5, cy - 3);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawRoundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    }
+
+    async function saveCouponCardImage(code, btnEl) {
+      const entry = _couponCache[code];
+      if (!entry) return;
+      const t = I18N[lang];
+      const { coupon, qrPayload } = entry;
+
+      const mascotImg = await loadCanvasImage(mascotUrl || "mascot.png");
+
+      const canvas = document.createElement("canvas");
+      canvas.width = 900;
+      const ctx = canvas.getContext("2d");
+
+      // 先计算注意事项换行后的精确高度，避免底部出现大片空白
+      const rules = [
+        "① Этот купон не обменивается на наличные, не выдается сдача, не подлежит перепродаже, поврежденный, исправленный или скопированный купон недействителен, потерянный не восстанавливается（本券不兑换现金、不找零、不可转售，破损、涂改、影印无效，遗失不补）",
+        "② Каждый стол и каждый заказ допускают использование только одной карты, использование вместе с другими акциями запрещено, нельзя комбинировать с другими скидками кафе（每桌每单限用1张，不可叠加使用，不与店内其他优惠同享）",
+        "③ Окончательное право толкования этой акции принадлежит нашему кафе（本活动的最终解释权归本店所有）"
+      ];
+      ctx.font = "16px sans-serif";
+      const ruleBlocks = rules.map(r => measureWrappedLines(ctx, r, 804));
+      const lineH = 22;
+      const ruleGap = 7;
+      let rulesTotalH = 0;
+      ruleBlocks.forEach(lines => { rulesTotalH += lines.length * lineH + ruleGap; });
+
+      const rulesStartY = 604;
+      const tableY = rulesStartY + rulesTotalH + 6;
+      const rowH = 48;
+      const storeRows = [
+        "Применимо кафе (适用门店)：Магазин на юго-западе Москвы, Россия (俄罗斯莫斯科西南店)",
+        "Адрес (门店地址)：Москва, проспект Вернадского, 105, корп. 4",
+        "метро (地铁)：Юго-Западная (西南地铁站8号出口)",
+        "телефон (电话)：+79111341696"
+      ];
+      const footerY = tableY + storeRows.length * rowH + 28;
+      canvas.height = footerY + 26;
+
+      // 羊皮纸质感渐变底色
+      const bgGrad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+      bgGrad.addColorStop(0, "#F5E9D3");
+      bgGrad.addColorStop(1, "#E9D5B3");
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // 极淡底纹水印
+      ctx.save();
+      ctx.globalAlpha = 0.06;
+      ctx.fillStyle = "#7C5B36";
+      ctx.font = "bold 28px sans-serif";
+      ctx.translate(450, canvas.height / 2);
+      ctx.rotate(-Math.PI / 8);
+      for (let wy = -700; wy <= 700; wy += 120) {
+        for (let wx = -700; wx <= 700; wx += 260) {
+          ctx.fillText("YANGMINGYU", wx, wy);
+        }
+      }
+      ctx.restore();
+
+      // 双层边框
+      ctx.strokeStyle = "#8B6B43";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(16, 16, canvas.width - 32, canvas.height - 32);
+      ctx.strokeStyle = "#C89B54";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(24, 24, canvas.width - 48, canvas.height - 48);
+
+      // 顶部品牌区（使用 mascot.png 圆形徽章）
+      drawMascotBadge(ctx, 94, 102, 48, mascotImg);
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#2C1B10";
+      ctx.font = "bold 35px sans-serif";
+      ctx.fillText("YANGMINGYU", 158, 84);
+
+      ctx.fillStyle = "#4A2E1B";
+      ctx.font = "bold 19px sans-serif";
+      ctx.fillText("CHICKEN RICE · 杨铭宇黄焖鸡", 158, 113);
+
+      ctx.fillStyle = "#6B4C35";
+      ctx.font = "12.5px sans-serif";
+      ctx.fillText("THE AUTHENTIC BRAISED CHICKEN — CHOOSE YANGMINGYU.", 158, 136);
+
+      ctx.fillStyle = "#B91C1C";
+      ctx.font = "bold 16px sans-serif";
+      ctx.fillText("正宗黄焖鸡 · 就选杨铭宇", 158, 160);
+
+      // 右上角礼券徽章
+      ctx.fillStyle = "#B91C1C";
+      drawRoundRect(ctx, 654, 48, 200, 74, 12);
+      ctx.fill();
+      ctx.strokeStyle = "#FDE68A";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "bold 22px sans-serif";
+      ctx.fillText("VIP 幸运礼券", 754, 81);
+      ctx.fillStyle = "#FDE68A";
+      ctx.font = "bold 13px sans-serif";
+      ctx.fillText("ПОДАРОЧНЫЙ КУПОН", 754, 106);
+
+      // 核心奖券框（紧凑布局）
+      ctx.fillStyle = "#FFFBF2";
+      ctx.fillRect(44, 182, 812, 342);
+      ctx.strokeStyle = "#B45309";
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([10, 6]);
+      ctx.strokeRect(44, 182, 812, 342);
+      ctx.setLineDash([]);
+
+      // 左侧奖项、有效期、编码
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#B91C1C";
+      ctx.font = "bold 36px sans-serif";
+      ctx.fillText(coupon.prize_name_zh || "幸运优惠券", 68, 236, 480);
+
+      ctx.fillStyle = "#5C3D24";
+      ctx.font = "bold 22px sans-serif";
+      ctx.fillText(coupon.prize_name_ru || "", 68, 270, 480);
+
+      ctx.fillStyle = "#3E2718";
+      ctx.font = "17.5px sans-serif";
+      ctx.fillText(`生效 / Действует с:  ${formatMoscowDateTime(coupon.valid_from)} (MSK)`, 68, 314, 485);
+      ctx.fillText(`失效 / Истекает:      ${formatMoscowDateTime(coupon.expires_at)} (MSK)`, 68, 344, 485);
+      ctx.fillText(`来源订单 / Заказ №: ${coupon.order_no || "-"}`, 68, 374, 485);
+
+      // 24位编码框
+      ctx.fillStyle = "#FEF3C7";
+      ctx.fillRect(68, 398, 484, 102);
+      ctx.strokeStyle = "#D97706";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(68, 398, 484, 102);
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#92400E";
+      ctx.font = "bold 15px sans-serif";
+      ctx.fillText("优惠券编码 / Код купона", 310, 423);
+
+      ctx.fillStyle = "#1E293B";
+      ctx.font = "bold 23px monospace";
+      ctx.fillText(coupon.code, 310, 458, 460);
+
+      ctx.fillStyle = "#78350F";
+      ctx.font = "13px sans-serif";
+      ctx.fillText("到店结账出示二维码或此编码核销 / Покажите на кассе", 310, 485, 460);
+
+      // 右侧二维码
+      const qrSize = 220;
+      const qrX = 602;
+      const qrY = 212;
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(qrX - 12, qrY - 12, qrSize + 24, qrSize + 24);
+      ctx.strokeStyle = "#D6B78B";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(qrX - 12, qrY - 12, qrSize + 24, qrSize + 24);
+
+      const qr = makeQrObject(qrPayload);
+      if (qr) {
+        const count = qr.getModuleCount();
+        const cell = qrSize / count;
+        ctx.fillStyle = "#1E120A";
+        for (let r = 0; r < count; r++) {
+          for (let c = 0; c < count; c++) {
+            if (qr.isDark(r, c)) {
+              ctx.fillRect(qrX + c * cell, qrY + r * cell, Math.ceil(cell), Math.ceil(cell));
+            }
+          }
+        }
+      }
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#5C3D24";
+      ctx.font = "bold 14px sans-serif";
+      ctx.fillText("扫码核销 · Сканируйте на кассе", qrX + qrSize / 2, 474);
+      ctx.font = "12.5px sans-serif";
+      ctx.fillText("内含奖项及有效期信息", qrX + qrSize / 2, 496);
+
+      // 注意事项胶囊标题
+      ctx.fillStyle = "#F7ECD7";
+      drawRoundRect(ctx, 44, 542, 374, 36, 18);
+      ctx.fill();
+      ctx.strokeStyle = "#3E2718";
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#2C1B10";
+      ctx.font = "bold 17px sans-serif";
+      ctx.fillText("Меры предосторожности  注意事项", 231, 566);
+
+      // 中俄双语声明明细（紧接其下）
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#3E2718";
+      ctx.font = "16px sans-serif";
+      let curY = rulesStartY;
+      ruleBlocks.forEach(lines => {
+        lines.forEach(l => {
+          ctx.fillText(l, 48, curY);
+          curY += lineH;
+        });
+        curY += ruleGap;
+      });
+
+      // 门店信息表格（紧贴注意事项下方）
+      storeRows.forEach((rowText, idx) => {
+        const ry = tableY + idx * rowH;
+        ctx.fillStyle = idx % 2 === 0 ? "rgba(255,251,242,0.72)" : "rgba(255,251,242,0.45)";
+        ctx.fillRect(44, ry, 812, rowH);
+        ctx.strokeStyle = "#8B6B43";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(44, ry, 812, rowH);
+
+        ctx.fillStyle = "#2C1B10";
+        ctx.font = "bold 16px sans-serif";
+        ctx.fillText(rowText, 58, ry + 30, 784);
+      });
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#6B4C35";
+      ctx.font = "14px sans-serif";
+      ctx.fillText("杨铭宇黄焖鸡莫斯科西南店 · 正宗黄焖鸡 就选杨铭宇 · Ждём вас снова!", 450, footerY);
+
+      let dataUrl = "";
+      try {
+        dataUrl = canvas.toDataURL("image/png");
+      } catch (e) {
+        if (mascotImg) {
+          drawMascotBadge(ctx, 94, 102, 48, null);
+          dataUrl = canvas.toDataURL("image/png");
+        }
+      }
+      if (!dataUrl) return;
+
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = `yangmingyu-coupon-${coupon.code}.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+
+      const cardEl = btnEl && btnEl.closest(".coupon-card");
+      const slot = cardEl && cardEl.querySelector(".coupon-preview-slot");
+      if (slot) {
+        slot.innerHTML = `
+          <img src="${dataUrl}" alt="${coupon.code}" />
+          <div style="font-size:12px;color:#15803D;font-weight:700;margin-top:6px;">${t.savedPreviewHint}</div>
+        `;
+      }
+    }
+
+    async function loadMenu() {
+      await Promise.all([loadRate(), loadPoolShowcase()]);
+      try {
+        const res = await fetch(`${SUPABASE_URL}/menu?select=*&order=id.asc`, { headers: HEADERS });
+        if (!res.ok) {
+          const errBody = await res.text().catch(() => "");
+          throw new Error(`HTTP ${res.status} ${errBody}`);
+        }
+        menuData = await res.json();
+        applyStaticText();
+        renderCategories();
+        renderMenu();
+        updateCartBar();
+        syncMyOrders();
+      } catch (e) {
+        console.error("loadMenu error:", e);
+        document.getElementById("menuList").textContent =
+          `Ошибка загрузки меню / 菜单加载失败（${e.message || "请检查网络或 Supabase 配置"}）`;
+      }
+    }
+
+    function renderCategories() {
+      const catMap = new Map();
+      menuData.forEach(i => {
+        const catKey = String(i.category || "Другое");
+        if (!catMap.has(catKey)) {
+          catMap.set(catKey, lang === "zh" ? (i.category_zh || catKey) : catKey);
         }
       });
-    });
-
-    document.getElementById('soundToggle').addEventListener('click', () => { soundEnabled = !soundEnabled; renderAll(); });
-    document.getElementById('addDishBtn').addEventListener('click', addNewDish);
-    document.getElementById('orderBtn').addEventListener('click', openOrderModal);
-  }
-
-  // ==================== 启动 ====================
-  function init() {
-    const today = getTodayStr();
-    if (localStorage.getItem('ymy_order_date') !== today) {
-      localStorage.setItem('ymy_order_date', today);
-      localStorage.setItem('ymy_order_counter', '0');
+      const el = document.getElementById("categories");
+      let html = `<button class="cat-btn ${activeCatKey === 'ALL' ? 'active' : ''}" onclick="setCat('ALL')">${I18N[lang].all}</button>`;
+      for (const [key, label] of catMap.entries()) {
+        html += `<button class="cat-btn ${activeCatKey === key ? 'active' : ''}" onclick="setCat('${key.replace(/'/g, "\\'")}')">${label}</button>`;
+      }
+      el.innerHTML = html;
     }
-    initEvents();
-    renderAll();
-  }
-  init();
-</script>
+
+    function setCat(key) {
+      activeCatKey = key;
+      renderCategories();
+      renderMenu();
+    }
+
+    function renderMenu() {
+      const list = activeCatKey === "ALL" ? menuData : menuData.filter(i => String(i.category || "Другое") === activeCatKey);
+      const el = document.getElementById("menuList");
+      if (list.length === 0) {
+        el.innerHTML = `<div style="padding:20px;text-align:center;color:#64748b;font-size:14px;">
+          ${lang === "zh"
+            ? "暂无菜品数据（若 Supabase 中已有菜品，请确认 menu 表已关闭 RLS 并执行了 supabase_lottery.sql）"
+            : "Меню пока пусто (проверьте таблицу menu и настройки RLS в Supabase)"}
+        </div>`;
+        return;
+      }
+      el.innerHTML = list.map(item => {
+        const entries = getItemEntries(item.id);
+        const qty = entries.reduce((s, [, e]) => s + e.qty, 0);
+        const soldOut = !item.available;
+        const allowsSpice = dishAllowsSpice(item);
+        const name = getField(item, "name");
+        const desc = getField(item, "description");
+        const imgHtml = item.image_url
+          ? `<img class="dish-thumb" src="${item.image_url}" alt="" onerror="this.style.display='none'" />`
+          : "";
+        const hotHtml = item.is_hot
+          ? `<span class="hot-badge">${I18N[lang].hotBadge}</span>`
+          : "";
+        let spiceTagsHtml = "";
+        if (allowsSpice) {
+          if (qty > 0) {
+            spiceTagsHtml = `<div class="dish-spice-tags">${entries.map(([k, e]) => {
+              const safeK = String(k).replace(/'/g, "\\'");
+              return `<span class="spice-tag-pill" style="cursor:pointer;" onclick="openSpicePicker(${item.id}, '${safeK}')">${getSpiceLabel(e.spice)}${entries.length > 1 || e.qty > 1 ? ` ×${e.qty}` : ""} ✎</span>`;
+            }).join("")}</div>`;
+          } else if (!soldOut) {
+            spiceTagsHtml = `<div class="dish-spice-tags"><span class="spice-tag-pill">${I18N[lang].spiceSelectableTag}</span></div>`;
+          }
+        }
+        return `
+          <div class="card ${soldOut ? 'sold-out' : ''}">
+            <div class="dish-left">
+              ${imgHtml}
+              <div class="card-info">
+                <h3>${name}${hotHtml}</h3>
+                ${desc ? `<div class="card-desc">${desc}</div>` : ''}
+                <div class="card-price">${item.price} ₽</div>
+                ${spiceTagsHtml}
+              </div>
+            </div>
+            <div>
+              ${soldOut ? `<span class="sold-tag">${I18N[lang].soldOut}</span>` : `
+                <div class="qty-ctrl">
+                  ${qty > 0 ? `<button class="qty-btn" onclick="onMenuMinusClick(${item.id})">−</button><span class="qty-num">${qty}</span>` : ''}
+                  <button class="qty-btn add" onclick="onMenuPlusClick(${item.id})">+</button>
+                </div>
+              `}
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function onMenuPlusClick(id) {
+      const item = menuData.find(i => i.id == id);
+      if (!item || !item.available) return;
+      if (dishAllowsSpice(item)) {
+        openSpicePicker(item.id, null);
+        return;
+      }
+      const key = getCartKey(item.id, "");
+      if (!cart[key]) cart[key] = { id: item.id, spice: "", qty: 0 };
+      cart[key].qty += 1;
+      refreshCartViews();
+    }
+
+    function onMenuMinusClick(id) {
+      const entries = getItemEntries(id);
+      if (entries.length === 0) return;
+      const [lastKey] = entries[entries.length - 1];
+      changeCartEntry(lastKey, -1);
+    }
+
+    function changeCartEntry(cartKey, delta) {
+      const entry = cart[cartKey];
+      if (!entry) return;
+      entry.qty += delta;
+      if (entry.qty <= 0) delete cart[cartKey];
+      refreshCartViews();
+    }
+
+    function clearCart() {
+      cart = {};
+      renderMenu();
+      updateCartBar();
+      closeCartDrawer();
+    }
+
+    function updateCartBar() {
+      let total = 0, count = 0;
+      for (const entry of Object.values(cart)) {
+        if (!entry || !entry.qty) continue;
+        const item = menuData.find(i => i.id == entry.id);
+        if (item) { total += item.price * entry.qty; count += entry.qty; }
+      }
+      document.getElementById("totalPrice").textContent = total;
+      document.getElementById("totalRmb").textContent = `(≈ ¥${toRmb(total)})`;
+      document.getElementById("cartBadge").textContent = count;
+      document.getElementById("openCartBtn").disabled = count === 0;
+    }
+
+    function openCartDrawer() {
+      renderCartDrawer();
+      document.getElementById("cartDrawerModal").classList.add("open");
+    }
+
+    function closeCartDrawer() {
+      document.getElementById("cartDrawerModal").classList.remove("open");
+    }
+
+    function renderCartDrawer() {
+      const listEl = document.getElementById("drawerItemsList");
+      const entries = Object.entries(cart).filter(([, e]) => e && e.qty > 0);
+      if (entries.length === 0) {
+        listEl.innerHTML = `<p style="color:#64748b;padding:16px 0;text-align:center;">${I18N[lang].cartEmpty}</p>`;
+        document.getElementById("btnDrawerCheckout").disabled = true;
+        return;
+      }
+      document.getElementById("btnDrawerCheckout").disabled = false;
+      let html = "", total = 0;
+      for (const [cartKey, entry] of entries) {
+        const item = menuData.find(i => i.id == entry.id);
+        if (!item) continue;
+        const qty = entry.qty;
+        const safeK = String(cartKey).replace(/'/g, "\\'");
+        const spiceBtn = dishAllowsSpice(item)
+          ? `<button type="button" class="spice-switch-btn" onclick="openSpicePicker(${item.id}, '${safeK}')">${getSpiceLabel(entry.spice) || I18N[lang].spiceSelectableTag} ✎</button>`
+          : "";
+        total += item.price * qty;
+        html += `
+          <div class="order-item-row">
+            <div>
+              <div style="font-weight:600;">${getField(item, "name")} ${spiceBtn}</div>
+              <div style="font-size:12px;color:#B45309;">${item.price * qty} ₽</div>
+            </div>
+            <div class="qty-ctrl">
+              <button class="qty-btn" onclick="changeCartEntry('${safeK}', -1)">−</button>
+              <span class="qty-num">${qty}</span>
+              <button class="qty-btn add" onclick="changeCartEntry('${safeK}', 1)">+</button>
+            </div>
+          </div>
+        `;
+      }
+      html += `<div class="order-item-row" style="font-size:16px;border-bottom:none;"><b>${I18N[lang].total}</b><b style="color:#B45309;">${total} ₽ <span class="rmb-sub">(≈ ¥${toRmb(total)})</span></b></div>`;
+      listEl.innerHTML = html;
+    }
+
+    function renderCheckoutSummary() {
+      const listEl = document.getElementById("cartItemsList");
+      let html = "", total = 0;
+      for (const [cartKey, entry] of Object.entries(cart)) {
+        if (!entry || !entry.qty) continue;
+        const item = menuData.find(i => i.id == entry.id);
+        if (!item) continue;
+        const qty = entry.qty;
+        const safeK = String(cartKey).replace(/'/g, "\\'");
+        const spiceBtn = dishAllowsSpice(item)
+          ? `<button type="button" class="spice-switch-btn" onclick="openSpicePicker(${item.id}, '${safeK}')">${getSpiceLabel(entry.spice) || I18N[lang].spiceSelectableTag} ✎</button>`
+          : "";
+        total += item.price * qty;
+        html += `<div class="order-item-row"><span>${getField(item, "name")} × ${qty} ${spiceBtn}</span><b>${item.price * qty} ₽</b></div>`;
+      }
+      html += `<div class="order-item-row" style="font-size:16px"><b>${I18N[lang].total}</b><b style="color:#B45309;">${total} ₽ <span class="rmb-sub">(≈ ¥${toRmb(total)})</span></b></div>`;
+      listEl.innerHTML = html;
+      renderUpsellChips();
+    }
+
+    function renderUpsellChips() {
+      const box = document.getElementById("upsellBox");
+      if (!box) return;
+      const availableUnpicked = menuData.filter(i => i.available && getItemTotalQty(i.id) === 0);
+      const hasExplicitAddons = menuData.some(i => i.is_addon === true);
+
+      let picks = [];
+      if (hasExplicitAddons) {
+        // 商家已在后台明确标记「设为加购推荐」的菜品，严格只推荐这些
+        picks = availableUnpicked.filter(i => i.is_addon === true);
+      } else {
+        // 兜底逻辑（尚未手动勾选加购项时）：仅匹配饮料/米饭/配菜类关键词
+        const addonRegex = /配菜|加料|饮料|饮品|米饭|小菜|汤|гарнир|напит|добавк|рис|чай|кола|соус/i;
+        picks = availableUnpicked.filter(i =>
+          addonRegex.test(`${i.category || ""} ${i.category_zh || ""} ${i.name || ""} ${i.name_zh || ""}`)
+        );
+      }
+
+      picks = picks.slice(0, 6);
+      if (picks.length === 0) {
+        box.style.display = "none";
+        return;
+      }
+      box.style.display = "block";
+      box.innerHTML = `
+        <div class="upsell-title">${I18N[lang].upsellTitle}</div>
+        <div class="upsell-list">
+          ${picks.map(i => `<button type="button" class="upsell-chip" onclick="addUpsellItem(${i.id})">+ ${getField(i, "name")} (${i.price} ₽)</button>`).join("")}
+        </div>
+      `;
+    }
+
+    function addUpsellItem(id) {
+      const item = menuData.find(i => i.id == id);
+      if (!item || !item.available) return;
+      if (dishAllowsSpice(item)) {
+        openSpicePicker(item.id, null);
+        return;
+      }
+      const key = getCartKey(item.id, "");
+      if (!cart[key]) cart[key] = { id: item.id, spice: "", qty: 0 };
+      cart[key].qty += 1;
+      refreshCartViews();
+    }
+
+    function setPreorderMode(mode) {
+      preorderMode = mode;
+      onTableSelectChange();
+    }
+
+    function selectArrivalOpt(opt) {
+      selectedArrival = opt;
+      onTableSelectChange();
+    }
+
+    function copyShopPickupAddress(btnEl, orderNo) {
+      const t = I18N[lang];
+      const textToCopy = SHOP_PICKUP_ADDR;
+      const done = () => {
+        if (btnEl) {
+          btnEl.textContent = t.courierCopied;
+          setTimeout(() => btnEl.textContent = t.courierCopyBtn, 2500);
+        }
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(textToCopy).then(done).catch(() => {});
+      }
+    }
+
+    function openYandexDelivery(btnEl, orderNo) {
+      copyShopPickupAddress(btnEl, orderNo);
+      window.open("https://dostavka.yandex.ru/", "_blank", "noopener");
+    }
+
+    function onTableSelectChange() {
+      const box = document.getElementById("takeawayHelperBox");
+      const wrap = document.getElementById("tableSelectWrap");
+      if (!box || !wrap) return;
+      const t = I18N[lang];
+
+      if (diningMode === "dinein") {
+        wrap.style.display = "block";
+        box.style.display = "none";
+        return;
+      }
+
+      wrap.style.display = "none";
+      box.style.display = "block";
+
+      if (diningMode === "courier") {
+        box.innerHTML = `
+          <div style="font-weight:700;color:#9A3412;">${t.courierTip}</div>
+          <div style="margin-top:6px;font-size:12px;color:#334155;">
+            <div>📍 ${SHOP_PICKUP_ADDR} · 📞 ${SHOP_PICKUP_PHONE}</div>
+          </div>
+        `;
+        return;
+      }
+
+      if (!selectedArrival) selectedArrival = t.arrivalOpts[1] || t.arrivalOpts[0];
+      box.innerHTML = `
+        <div class="preorder-opts">
+          <button type="button" class="preorder-btn ${preorderMode === 'online' ? 'active' : ''}" onclick="setPreorderMode('online')">${t.preorderOnlineOpt}</button>
+          <button type="button" class="preorder-btn ${preorderMode === 'offline' ? 'active' : ''}" onclick="setPreorderMode('offline')">${t.preorderOfflineOpt}</button>
+        </div>
+        ${preorderMode === "online" ? `
+          <div style="margin-top:8px;font-weight:700;">${t.arrivalLabel}</div>
+          <div class="arrival-chips">
+            ${t.arrivalOpts.map(opt => `<button type="button" class="arrival-chip ${selectedArrival === opt ? 'active' : ''}" onclick="selectArrivalOpt('${opt.replace(/'/g, "\\'")}')">${opt}</button>`).join("")}
+          </div>
+        ` : ""}
+      `;
+    }
+
+    function openCheckoutModal() {
+      renderCheckoutSummary();
+      renderDiningModeTabs();
+      onTableSelectChange();
+      if (!document.getElementById("nickInput").value.trim()) {
+        fillRandomNick();
+      }
+      document.getElementById("checkoutFormBox").style.display = "block";
+      document.getElementById("orderSuccessBox").style.display = "none";
+      document.getElementById("cartModal").classList.add("open");
+    }
+
+    function closeModal() {
+      document.getElementById("cartModal").classList.remove("open");
+    }
+
+    function closeSuccessModal() {
+      if (successPollTimer) { clearInterval(successPollTimer); successPollTimer = null; }
+      activeSuccessOrder = null;
+      document.getElementById("orderSuccessBox").style.display = "none";
+      document.getElementById("checkoutFormBox").style.display = "block";
+      const btn = document.getElementById("submitBtn");
+      btn.disabled = false;
+      btn.textContent = I18N[lang].submit;
+      document.getElementById("noteInput").value = "";
+      closeModal();
+      syncMyOrders();
+    }
+
+    async function generateOrderNo() {
+      const now = new Date();
+      const yy = String(now.getFullYear()).slice(-2);
+      const mm = String(now.getMonth() + 1).padStart(2, "0");
+      const dd = String(now.getDate()).padStart(2, "0");
+      const prefix = `${yy}${mm}${dd}`;
+
+      const res = await fetch(`${SUPABASE_URL}/orders?select=order_no&order_no=like.${prefix}*&order=order_no.desc&limit=1`, { headers: HEADERS });
+      let seq = 1;
+      if (res.ok) {
+        const rows = await res.json();
+        if (rows.length > 0 && rows[0].order_no) {
+          const lastSeq = parseInt(rows[0].order_no.slice(6), 10);
+          if (!isNaN(lastSeq)) seq = lastSeq + 1;
+        }
+      }
+      return prefix + String(seq).padStart(3, "0");
+    }
+
+    async function submitOrder() {
+      const t = I18N[lang];
+      const lastTs = Number(localStorage.getItem("last_order_ts") || 0);
+      const diff = Math.floor((Date.now() - lastTs) / 1000);
+      if (diff < 20) { alert(t.cooldown(20 - diff)); return; }
+
+      const tableNum = diningMode === "dinein"
+        ? document.getElementById("tableSelect").value
+        : (diningMode === "courier" ? "速递" : "打包");
+      const nickname = document.getElementById("nickInput").value.trim().slice(0, 20) || CUTE_NICKS.zh[0];
+      const rawNote = document.getElementById("noteInput").value.trim().slice(0, 140);
+      const isCourier = diningMode === "courier";
+      const isStrictPreorder = diningMode === "takeaway" && preorderMode === "online";
+      const isStrictOnlinePay = isCourier || isStrictPreorder;
+      const preorderTag = isCourier
+        ? `[Yandex速递自叫·需线上付款]`
+        : (isStrictPreorder ? `[提前自提·已选线上预付${selectedArrival ? "｜" + selectedArrival : ""}]` : "");
+      const note = [preorderTag, rawNote].filter(Boolean).join(" ").slice(0, 200);
+
+      const orderItems = [];
+      let totalPrice = 0;
+      const spiceSet = [];
+      for (const entry of Object.values(cart)) {
+        if (!entry || !entry.qty) continue;
+        const item = menuData.find(i => i.id == entry.id);
+        if (!item || !item.available) continue;
+        totalPrice += item.price * entry.qty;
+        const itemSpice = entry.spice || "";
+        if (itemSpice && !spiceSet.includes(itemSpice)) spiceSet.push(itemSpice);
+        orderItems.push({
+          id: item.id,
+          name: item.name,
+          name_zh: item.name_zh,
+          price: item.price,
+          qty: entry.qty,
+          spice: itemSpice
+        });
+      }
+      if (orderItems.length === 0) return;
+      const spiceSummary = spiceSet.join(" / ");
+
+      const btn = document.getElementById("submitBtn");
+      btn.disabled = true;
+      btn.textContent = t.sending;
+
+      try {
+        const orderNo = await generateOrderNo();
+        const claimPin = String(Math.floor(100000 + Math.random() * 900000));
+        const res = await fetch(`${SUPABASE_URL}/orders`, {
+          method: "POST",
+          headers: { ...HEADERS, "Prefer": "return=representation" },
+          body: JSON.stringify({
+            order_no: orderNo,
+            table_num: tableNum,
+            spice: spiceSummary,
+            nickname: nickname,
+            items: orderItems,
+            total_price: totalPrice,
+            note: note,
+            status: "new",
+            claim_pin: claimPin,
+            is_paid: false,
+            lottery_status: "unclaimed"
+          })
+        });
+        if (!res.ok) throw new Error("Submit failed");
+
+        localStorage.setItem("last_order_ts", String(Date.now()));
+        saveOrderToLocal({
+          order_no: orderNo,
+          claim_pin: claimPin,
+          nickname: nickname,
+          total_price: totalPrice,
+          created_at: new Date().toISOString()
+        });
+
+        cart = {};
+        updateCartBar();
+        renderMenu();
+
+        activeSuccessOrder = { order_no: orderNo, claim_pin: claimPin, total_price: totalPrice, lotteryStep: isCourier ? 3 : 2 };
+        activePayTab = lang === "ru" ? "bank" : "wechat";
+        document.getElementById("checkoutFormBox").style.display = "none";
+        const succBox = document.getElementById("orderSuccessBox");
+        succBox.style.display = "block";
+        succBox.innerHTML = `
+          <div class="success-box">
+            <h2>${t.okTitle(orderNo)}</h2>
+            <p style="margin-bottom:4px;color:#475569;font-size:13px;">${nickname} · ${tableNum}${spiceSummary ? ` · ${spiceSummary}` : ""}</p>
+            <p style="margin-bottom:4px;">${t.okSum(totalPrice, toRmb(totalPrice))}</p>
+
+            <div class="pin-mini-bar">${t.pinCompactLine(claimPin)}</div>
+
+            <!-- 第 1 步：付款（微信 / 支付宝 / 俄卡转账三合一） -->
+            <div class="step-card ${isStrictOnlinePay ? 'highlight-pay' : ''}">
+              <div class="step-head">
+                <span class="step-num">1</span>
+                <span>${isStrictOnlinePay ? t.stepPayStrictTitle : t.stepPayNormalTitle}</span>
+              </div>
+              <div style="font-size:12px;color:#64748b;margin-bottom:6px;">
+                ${isStrictOnlinePay ? t.stepPaySubStrict : t.payTip}
+              </div>
+              <div id="payMethodTabs" class="pay-tabs"></div>
+              <div id="payMethodBody" class="pay-panel"></div>
+            </div>
+
+            <!-- 第 2 步（仅速递订单显示）：呼叫 Yandex 快递 -->
+            ${isCourier ? `
+              <div class="step-card highlight-courier">
+                <div class="step-head">
+                  <span class="step-num">2</span>
+                  <span>${t.stepCourierTitle}</span>
+                </div>
+                <div style="font-size:12.5px;color:#1E293B;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span>📍 <b>${SHOP_PICKUP_ADDR}</b></span>
+                  <button type="button" class="btn-mini" style="padding:3px 8px;font-size:11.5px;" onclick="copyShopPickupAddress(this, '${orderNo}')">${t.courierCopyBtn}</button>
+                </div>
+                <button type="button" class="btn-primary" style="background:#EAB308;color:#1E293B;width:100%;padding:10px;font-size:14px;" onclick="openYandexDelivery(this, '${orderNo}')">${t.courierGoBtn}</button>
+              </div>
+            ` : ""}
+
+            <!-- 第 2 / 3 步：收款后大转盘抽奖 -->
+            <div class="step-card highlight-lottery" id="successLotteryBox"></div>
+
+            <div class="modal-actions" style="margin-top:10px;">
+              <button class="btn-secondary" onclick="closeSuccessModal()">${t.closeSuccessKeepOrder}</button>
+            </div>
+          </div>
+        `;
+        renderPaymentMethodBox(totalPrice);
+        refreshSuccessLotteryBox();
+        if (successPollTimer) clearInterval(successPollTimer);
+        successPollTimer = setInterval(refreshSuccessLotteryBox, 3500);
+        syncMyOrders();
+      } catch (e) {
+        alert(t.netErr);
+        btn.disabled = false;
+        btn.textContent = t.submit;
+      }
+    }
+
+    function escHtml(s) {
+      return String(s || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function copyPayText(btnEl, text, originalLabel) {
+      const t = I18N[lang];
+      const done = () => {
+        if (!btnEl) return;
+        btnEl.textContent = t.payCopied;
+        setTimeout(() => { btnEl.textContent = originalLabel; }, 2200);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(String(text)).then(done).catch(() => {});
+      }
+    }
+
+    function setPaymentMethodTab(tab) {
+      activePayTab = tab;
+      renderPaymentMethodBox(activeSuccessOrder ? (activeSuccessOrder.total_price || 0) : 0);
+    }
+
+    function renderPaymentMethodBox(totalPrice) {
+      const tabsEl = document.getElementById("payMethodTabs");
+      const bodyEl = document.getElementById("payMethodBody");
+      if (!tabsEl || !bodyEl) return;
+      const t = I18N[lang];
+      const rmbVal = toRmb(totalPrice);
+      const tabs = [
+        { id: "wechat", label: t.payTabWechat },
+        { id: "alipay", label: t.payTabAlipay },
+        { id: "bank", label: t.payTabBank }
+      ];
+      tabsEl.innerHTML = tabs.map(tb =>
+        `<button type="button" class="pay-tab ${activePayTab === tb.id ? 'active' : ''}" onclick="setPaymentMethodTab('${tb.id}')">${tb.label}</button>`
+      ).join("");
+
+      if (activePayTab === "wechat") {
+        const qrSrc = escHtml(wechatPayQrUrl || "pay_qr.png");
+        bodyEl.innerHTML = `
+          <div class="pay-amt-bar">
+            <span>¥${rmbVal}</span>
+            <button type="button" class="pay-copy-btn" onclick="copyPayText(this, '${rmbVal}', '${escHtml(t.payCopyAmt)}')">${t.payCopyAmt}</button>
+          </div>
+          <div class="pay-qr" style="margin:6px auto;">
+            <img src="${qrSrc}" alt="微信收款码" onerror="this.style.display='none'; this.parentNode.innerHTML='<span style=font-size:12px;color:#92400e;padding:12px;>${escHtml(t.payQrPlaceholder)}</span>';" />
+          </div>
+          <div style="font-size:11.5px;color:#64748b;line-height:1.45;margin-top:4px;">${t.payWechatHint}</div>
+        `;
+      } else if (activePayTab === "alipay") {
+        const hasQr = !!alipayQrUrl;
+        const hasJump = !!alipayJumpUrl;
+        bodyEl.innerHTML = `
+          <div class="pay-amt-bar">
+            <span>¥${rmbVal}</span>
+            <button type="button" class="pay-copy-btn" onclick="copyPayText(this, '${rmbVal}', '${escHtml(t.payCopyAmt)}')">${t.payCopyAmt}</button>
+          </div>
+          ${hasJump ? `<a href="${escHtml(alipayJumpUrl)}" target="_blank" rel="noopener" class="pay-alipay-jump">${t.payAlipayJumpBtn}</a>` : ""}
+          ${hasQr ? `
+            <div class="pay-qr" style="margin:6px auto;">
+              <img src="${escHtml(alipayQrUrl)}" alt="支付宝收款码" onerror="this.style.display='none';" />
+            </div>
+          ` : (!hasJump ? `<div style="font-size:12.5px;color:#64748b;padding:14px 8px;">${t.payAlipayMissing}</div>` : "")}
+          ${(hasQr || hasJump) ? `<div style="font-size:11.5px;color:#64748b;line-height:1.45;margin-top:4px;">${t.payAlipayHint}</div>` : ""}
+        `;
+      } else {
+        const phoneStr = bankPhone || SHOP_PICKUP_PHONE;
+        const infoStr = bankTransferInfo || "";
+        bodyEl.innerHTML = `
+          <div class="pay-amt-bar">
+            <span>${totalPrice} ₽</span>
+            <button type="button" class="pay-copy-btn" onclick="copyPayText(this, '${totalPrice}', '${escHtml(t.payCopyAmt)}')">${t.payCopyAmt}</button>
+          </div>
+          <div class="pay-bank-box">
+            <div style="font-size:12px;color:#475569;font-weight:700;">${t.payBankTitle}</div>
+            <div class="pay-bank-phone">${escHtml(phoneStr)}</div>
+            <button type="button" class="pay-copy-btn" style="padding:6px 14px;font-size:13px;" onclick="copyPayText(this, '${escHtml(phoneStr)}', '${escHtml(t.payCopyPhone)}')">${t.payCopyPhone}</button>
+            ${infoStr ? `<div style="font-size:12px;color:#334155;margin-top:8px;font-weight:600;">${escHtml(infoStr)}</div>` : ""}
+          </div>
+          ${bankQrUrl ? `
+            <div class="pay-qr" style="margin:8px auto 4px;">
+              <img src="${escHtml(bankQrUrl)}" alt="银行转账二维码" onerror="this.style.display='none';" />
+            </div>
+          ` : ""}
+          <div style="font-size:11.5px;color:#64748b;line-height:1.45;margin-top:4px;">${t.payBankHint}</div>
+        `;
+      }
+    }
+
+    let isDrawing = false;
+
+    async function refreshSuccessLotteryBox() {
+      if (!activeSuccessOrder || isDrawing) return;
+      const box = document.getElementById("successLotteryBox");
+      if (!box) return;
+      const t = I18N[lang];
+      try {
+        const res = await callRpc("lookup_order_lottery", {
+          p_order_no: activeSuccessOrder.order_no,
+          p_pin: activeSuccessOrder.claim_pin
+        });
+        if (!res || !res.ok) return;
+        const ord = res.order;
+        if (ord.status === "cancelled") {
+          box.innerHTML = `<span class="status-pill lost">${t.statusCancelled}</span>`;
+          if (successPollTimer) { clearInterval(successPollTimer); successPollTimer = null; }
+          return;
+        }
+        if (ord.lottery_status === "won" && res.coupon) {
+          if (successPollTimer) { clearInterval(successPollTimer); successPollTimer = null; }
+          box.innerHTML = `<div style="font-weight:700;color:#16a34a;margin-bottom:8px;">${t.wonTitle}</div>` + renderCouponCardHtml(res.coupon);
+          return;
+        }
+        if (ord.lottery_status === "lost") {
+          if (successPollTimer) { clearInterval(successPollTimer); successPollTimer = null; }
+          box.innerHTML = `<div style="font-weight:600;color:#475569;">${t.lostTitle}</div>`;
+          return;
+        }
+        const stepNo = activeSuccessOrder.lotteryStep || 2;
+        if (ord.is_paid) {
+          box.innerHTML = `
+            <div class="step-head" style="justify-content:center;">
+              <span class="step-num">${stepNo}</span>
+              <span>${t.readyDrawText}</span>
+            </div>
+            <button type="button" class="btn-draw" style="width:100%;margin-top:6px;" onclick="triggerDraw('${ord.order_no}', '${activeSuccessOrder.claim_pin}', this, true)">${t.drawBtn}</button>
+          `;
+        } else {
+          box.innerHTML = `
+            <div class="step-head" style="justify-content:center;">
+              <span class="step-num">${stepNo}</span>
+              <span>${t.stepLotteryTitle}</span>
+            </div>
+            <div style="font-size:12.5px;color:#78350F;margin-bottom:8px;">${t.stepLotteryWait}</div>
+            <button type="button" class="btn-mini" style="padding:5px 12px;" onclick="refreshSuccessLotteryBox()">${t.refreshBtn}</button>
+          `;
+        }
+      } catch (e) {}
+    }
+
+    async function syncMyOrders(showSpinner) {
+      const saved = getSavedOrders();
+      if (saved.length === 0) {
+        syncedOrders = [];
+        renderLotteryBanner();
+        if (document.getElementById("lotteryModal").classList.contains("open")) renderMyOrdersList();
+        return;
+      }
+      if (showSpinner) {
+        document.getElementById("myOrdersList").innerHTML = `<p style="color:#64748b;text-align:center;padding:12px;">...</p>`;
+      }
+      const results = [];
+      for (const item of saved.slice(0, 10)) {
+        try {
+          const res = await callRpc("lookup_order_lottery", {
+            p_order_no: item.order_no,
+            p_pin: item.claim_pin
+          });
+          if (res && res.ok) {
+            results.push({ ...item, remote: res });
+          }
+        } catch (e) {}
+      }
+      syncedOrders = results;
+      renderLotteryBanner();
+      if (document.getElementById("lotteryModal").classList.contains("open")) {
+        renderMyOrdersList();
+      }
+    }
+
+    function renderLotteryBanner() {
+      const t = I18N[lang];
+      let readyCount = 0;
+      let activeCouponCount = 0;
+      let expiringCoupon = null;
+      let minDaysLeft = Infinity;
+      const nowMs = Date.now();
+
+      syncedOrders.forEach(item => {
+        const ord = item.remote.order;
+        const coupon = item.remote.coupon;
+        if (ord.status !== "cancelled" && ord.is_paid && ord.lottery_status === "unclaimed") {
+          readyCount += 1;
+        }
+        if (coupon) {
+          const st = getCouponState(coupon);
+          if (st === "active" || st === "not_yet") {
+            activeCouponCount += 1;
+            if (coupon.expires_at) {
+              const diffMs = new Date(coupon.expires_at).getTime() - nowMs;
+              const daysLeft = Math.ceil(diffMs / 86400000);
+              if (diffMs > 0 && daysLeft <= 3 && daysLeft < minDaysLeft) {
+                minDaysLeft = daysLeft;
+                expiringCoupon = coupon;
+              }
+            }
+          }
+        }
+      });
+
+      const badge = document.getElementById("lotteryBadge");
+      const totalAttention = readyCount + activeCouponCount;
+      badge.textContent = totalAttention;
+      badge.classList.toggle("show", totalAttention > 0);
+
+      const banner = document.getElementById("lotteryBanner");
+      const bannerText = document.getElementById("lotteryBannerText");
+      banner.classList.remove("urgent");
+      if (readyCount > 0) {
+        bannerText.textContent = t.bannerDraw(readyCount);
+        banner.classList.add("show");
+      } else if (expiringCoupon) {
+        const prizeName = lang === "zh" ? (expiringCoupon.prize_name_zh || expiringCoupon.prize_name_ru) : (expiringCoupon.prize_name_ru || expiringCoupon.prize_name_zh);
+        bannerText.textContent = t.bannerExpiring(prizeName, minDaysLeft);
+        banner.classList.add("show", "urgent");
+      } else if (activeCouponCount > 0) {
+        bannerText.textContent = t.bannerCoupon(activeCouponCount);
+        banner.classList.add("show");
+      } else {
+        banner.classList.remove("show");
+      }
+    }
+
+    function openLotteryModal() {
+      document.getElementById("recoveryMsg").textContent = "";
+      document.getElementById("lotteryModal").classList.add("open");
+      renderMyOrdersList();
+      syncMyOrders();
+    }
+
+    function closeLotteryModal() {
+      document.getElementById("lotteryModal").classList.remove("open");
+    }
+
+    function renderMyOrdersList() {
+      const t = I18N[lang];
+      const listEl = document.getElementById("myOrdersList");
+      if (syncedOrders.length === 0) {
+        listEl.innerHTML = `<p style="color:#64748b;font-size:13px;text-align:center;padding:10px 0;">${t.noLocalOrders}</p>`;
+        return;
+      }
+      listEl.innerHTML = syncedOrders.map(item => {
+        const ord = item.remote.order;
+        const coupon = item.remote.coupon;
+        if (ord.lottery_status === "won" && coupon) {
+          return renderCouponCardHtml(coupon);
+        }
+        if (ord.status === "cancelled") {
+          return `
+            <div class="order-mini-card">
+              <div style="display:flex;justify-content:space-between;font-weight:700;">
+                <span>${t.orderNoLabel} ${ord.order_no} (${ord.nickname})</span>
+                <span>${ord.total_price} ₽</span>
+              </div>
+              <span class="status-pill lost">${t.statusCancelled}</span>
+            </div>
+          `;
+        }
+        if (ord.lottery_status === "lost") {
+          return `
+            <div class="order-mini-card">
+              <div style="display:flex;justify-content:space-between;font-weight:700;">
+                <span>${t.orderNoLabel} ${ord.order_no} (${ord.nickname})</span>
+                <span>${ord.total_price} ₽</span>
+              </div>
+              <span class="status-pill lost">${t.lostTitle}</span>
+            </div>
+          `;
+        }
+        if (ord.is_paid) {
+          return `
+            <div class="order-mini-card" style="background:#FFFBEB;border-color:#F59E0B;">
+              <div style="display:flex;justify-content:space-between;font-weight:700;margin-bottom:6px;">
+                <span>${t.orderNoLabel} ${ord.order_no} (${ord.nickname})</span>
+                <span>${ord.total_price} ₽</span>
+              </div>
+              <div style="font-size:13px;color:#B45309;margin-bottom:8px;">${t.readyDrawText}</div>
+              <button type="button" class="btn-draw" style="width:100%;" onclick="triggerDraw('${ord.order_no}', '${item.claim_pin}', this, false)">${t.drawBtn}</button>
+            </div>
+          `;
+        }
+        return `
+          <div class="order-mini-card">
+            <div style="display:flex;justify-content:space-between;font-weight:700;">
+              <span>${t.orderNoLabel} ${ord.order_no} (${ord.nickname})</span>
+              <span>${ord.total_price} ₽</span>
+            </div>
+            <div style="font-size:12px;color:#475569;margin-top:4px;">${t.pinLabel}: <b style="font-family:monospace;">${item.claim_pin}</b></div>
+            <span class="status-pill waiting">${t.statusWaitingPay}</span>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function buildWheelSlices() {
+      const t = I18N[lang];
+      const colors = ["#FDE68A", "#FDBA74", "#FECACA", "#BFDBFE", "#BBF7D0", "#DDD6FE"];
+      const raw = [];
+      let probSum = 0;
+      (poolSummary || []).forEach(p => {
+        const prob = parseFloat(p.probability || 0);
+        if (prob > 0) probSum += prob;
+        raw.push({
+          key: p.name_zh || "",
+          label: lang === "zh" ? (p.name_zh || p.name_ru) : (p.name_ru || p.name_zh)
+        });
+      });
+      if (raw.length === 0) {
+        raw.push({ key: "__DEMO1__", label: "100 ₽" }, { key: "__DEMO2__", label: "95%" });
+      }
+      if (probSum < 99.9) {
+        raw.push({ key: "__LOSE__", label: t.wheelLoseLabel });
+      }
+      let slices = [];
+      if (raw.length < 4) {
+        while (slices.length < 6) {
+          slices = slices.concat(raw);
+        }
+      } else {
+        slices = raw;
+      }
+      return slices.map((s, idx) => ({ ...s, color: colors[idx % colors.length] }));
+    }
+
+    function drawWheelCanvas(canvas, slices, rotRad) {
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      const size = canvas.width;
+      const cx = size / 2;
+      const cy = size / 2;
+      const r = size / 2 - 4;
+      const n = slices.length;
+      const step = (Math.PI * 2) / n;
+
+      ctx.clearRect(0, 0, size, size);
+      for (let i = 0; i < n; i++) {
+        const a0 = rotRad + i * step;
+        const a1 = a0 + step;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, r, a0, a1);
+        ctx.closePath();
+        ctx.fillStyle = slices[i].color;
+        ctx.fill();
+        ctx.strokeStyle = "#FFFFFF";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(a0 + step / 2);
+        ctx.textAlign = "right";
+        ctx.fillStyle = "#3E2718";
+        ctx.font = n >= 8 ? "bold 12px sans-serif" : "bold 14px sans-serif";
+        const lbl = slices[i].label.length > 12 ? slices[i].label.slice(0, 11) + "…" : slices[i].label;
+        ctx.fillText(lbl, r - 14, 5, r - 42);
+        ctx.restore();
+      }
+
+      // 中心圆钮
+      ctx.beginPath();
+      ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+      ctx.fillStyle = "#DC2626";
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#FEF3C7";
+      ctx.stroke();
+      ctx.fillStyle = "#FFFFFF";
+      ctx.font = "bold 13px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("GO", cx, cy + 5);
+    }
+
+    async function triggerDraw(orderNo, pin, btnEl, inSuccessBox) {
+      if (isDrawing) return;
+      isDrawing = true;
+      const t = I18N[lang];
+      const parentBox = btnEl ? btnEl.parentElement : null;
+      const slices = buildWheelSlices();
+
+      if (parentBox) {
+        parentBox.innerHTML = `
+          <div class="spin-box">
+            <div style="font-size:14px;font-weight:800;color:#B45309;margin-bottom:4px;">${t.spinTitle}</div>
+            <div class="wheel-wrap">
+              <div class="wheel-pointer"></div>
+              <canvas id="activeWheelCanvas" class="wheel-canvas" width="276" height="276"></canvas>
+            </div>
+          </div>
+        `;
+      } else if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = t.drawing;
+      }
+
+      const canvas = document.getElementById("activeWheelCanvas");
+      let curRot = 0;
+      let animRaf = null;
+      let spinningFree = true;
+
+      const freeLoop = () => {
+        if (!spinningFree) return;
+        curRot += 0.24;
+        drawWheelCanvas(canvas, slices, curRot);
+        animRaf = requestAnimationFrame(freeLoop);
+      };
+      if (canvas) freeLoop();
+
+      try {
+        const [res] = await Promise.all([
+          callRpc("draw_lottery", { p_order_no: orderNo, p_pin: pin }),
+          new Promise(r => setTimeout(r, 900))
+        ]);
+
+        spinningFree = false;
+        if (animRaf) cancelAnimationFrame(animRaf);
+
+        if (!res || !res.ok) {
+          let msg = t.errGeneric;
+          if (res && res.error === "LOTTERY_DISABLED") msg = t.errDisabled;
+          if (res && res.error === "NOT_PAID") msg = t.errNotPaid;
+          if (res && res.error === "INVALID_PIN") msg = t.errInvalidPin;
+          alert(msg);
+          isDrawing = false;
+          await syncMyOrders();
+          if (inSuccessBox) await refreshSuccessLotteryBox();
+          return;
+        }
+
+        if (canvas) {
+          const targetKey = (res.lottery_status === "won" && res.coupon) ? res.coupon.prize_name_zh : "__LOSE__";
+          let targetIdx = slices.findIndex(s => s.key === targetKey);
+          if (targetIdx < 0) targetIdx = 0;
+
+          const step = (Math.PI * 2) / slices.length;
+          const targetBase = -Math.PI / 2 - (targetIdx + 0.5) * step;
+          const delta = ((targetBase - curRot) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+          const jitter = (Math.random() - 0.5) * step * 0.45;
+          const startRot = curRot;
+          const endRot = startRot + Math.PI * 2 * 4 + delta + jitter;
+
+          await new Promise(resolve => {
+            const startTs = performance.now();
+            const dur = 2400;
+            const stepFn = (now) => {
+              const p = Math.min(1, (now - startTs) / dur);
+              const ease = 1 - Math.pow(1 - p, 3);
+              drawWheelCanvas(canvas, slices, startRot + (endRot - startRot) * ease);
+              if (p < 1) requestAnimationFrame(stepFn);
+              else resolve();
+            };
+            requestAnimationFrame(stepFn);
+          });
+          await new Promise(r => setTimeout(r, 550));
+        }
+
+        isDrawing = false;
+        await Promise.all([syncMyOrders(), loadPoolShowcase()]);
+        if (inSuccessBox) {
+          await refreshSuccessLotteryBox();
+        }
+      } catch (e) {
+        spinningFree = false;
+        if (animRaf) cancelAnimationFrame(animRaf);
+        isDrawing = false;
+        alert(t.netErr);
+        await syncMyOrders();
+        if (inSuccessBox) await refreshSuccessLotteryBox();
+      }
+    }
+
+    async function recoverOrderLottery() {
+      const t = I18N[lang];
+      const orderNo = document.getElementById("recOrderNo").value.trim();
+      const pin = document.getElementById("recPin").value.trim();
+      const msgEl = document.getElementById("recoveryMsg");
+      if (!orderNo || !pin) return;
+
+      msgEl.style.color = "#475569";
+      msgEl.textContent = "...";
+      try {
+        const res = await callRpc("lookup_order_lottery", { p_order_no: orderNo, p_pin: pin });
+        if (!res || !res.ok) {
+          msgEl.style.color = "#DC2626";
+          msgEl.textContent = (res && res.error === "INVALID_PIN") ? t.errInvalidPin : t.errNotFound;
+          return;
+        }
+        saveOrderToLocal({
+          order_no: res.order.order_no,
+          claim_pin: pin,
+          nickname: res.order.nickname,
+          total_price: res.order.total_price,
+          created_at: res.order.created_at
+        });
+        document.getElementById("recOrderNo").value = "";
+        document.getElementById("recPin").value = "";
+        msgEl.style.color = "#16A34A";
+        msgEl.textContent = "✓";
+        await syncMyOrders();
+      } catch (e) {
+        msgEl.style.color = "#DC2626";
+        msgEl.textContent = t.netErr;
+      }
+    }
+
+    applyStaticText();
+    loadMenu();
+  </script>
 </body>
 </html>
