@@ -94,14 +94,18 @@
 <body>
   <div id="loginView" class="login-box" style="display:none;">
     <h2>Вход / 商家登录</h2>
-    <input type="password" id="pwdInput" placeholder="请输入密码 / Пароль" />
-    <button class="btn btn-blue" style="width:100%" onclick="doLogin()">Войти / 登录</button>
+    <p style="font-size:12.5px;color:#64748b;margin-top:6px;">请使用在 Supabase Authentication 创建的店长账号登录</p>
+    <input type="email" id="loginEmail" autocomplete="username" placeholder="管理员邮箱 / Email" style="margin-bottom:8px;" onkeydown="if(event.key==='Enter') document.getElementById('loginPwd').focus()" />
+    <input type="password" id="loginPwd" autocomplete="current-password" placeholder="密码 / Пароль" style="margin-top:0;" onkeydown="if(event.key==='Enter') doLogin()" />
+    <div id="loginError" style="color:#dc2626;font-size:13px;min-height:18px;margin-bottom:8px;text-align:left;"></div>
+    <button class="btn btn-blue" id="btnLogin" style="width:100%" onclick="doLogin()">Войти / 登录</button>
   </div>
 
   <div id="appView" style="display:none;">
     <header>
       <h3>杨铭宇黄焖鸡莫斯科西南店 · 接单后台</h3>
       <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <span id="adminUserEmail" style="font-size:12px;color:#94a3b8;"></span>
         <button class="btn btn-amber" onclick="switchTab('scan')">📷 扫码核销</button>
         <button class="btn btn-green" id="soundBtn" onclick="enableSound()">🔔 开启语音提示</button>
         <button class="btn btn-gray" onclick="logout()">退出</button>
@@ -519,19 +523,21 @@
   </div>
 
   <script>
-    // ================= Supabase 与后台密码配置（新项目 yangmingyu_lottery_version） =================
+    // ================= Supabase Auth 与后台配置（新项目 yangmingyu_lottery_version） =================
     const SUPABASE_ORIGIN = "https://cknyzylkpravkntgqcgf.supabase.co";
     const SUPABASE_URL = `${SUPABASE_ORIGIN}/rest/v1`;
     const SUPABASE_STORAGE_BUCKET = "shop-assets";
     const SUPABASE_KEY = "sb_publishable_doDI2rTQqOkngzzKMm08yw_mDWm_JWi";
-    const ADMIN_PASSWORD = "8888";
     const HEADERS = {
       "apikey": SUPABASE_KEY,
       "Content-Type": "application/json"
     };
+    const AUTH_SESSION_KEY = "ymg_admin_session";
+    const AUTH_EMAIL_KEY = "ymg_admin_email";
     // =================================================================================================
 
-    let loggedIn = localStorage.getItem("admin_ok") === ADMIN_PASSWORD;
+    let authSession = null;
+    let refreshPromise = null;
     let voiceEnabled = false;
     let lastMaxOrderId = 0;
     let pollTimer = null;
@@ -547,47 +553,204 @@
       return `${y}-${m}-${day}`;
     }
 
-    function init() {
-      if (!loggedIn) {
+    function loadStoredSession() {
+      try {
+        const raw = localStorage.getItem(AUTH_SESSION_KEY);
+        if (!raw) return null;
+        const s = JSON.parse(raw);
+        if (s && s.access_token && s.refresh_token) return s;
+      } catch (e) {}
+      return null;
+    }
+
+    function saveAuthSession(data, fallbackEmail = "") {
+      const expiresIn = Number(data.expires_in) || 3600;
+      const email = (data.user && data.user.email) || fallbackEmail || (authSession && authSession.email) || "";
+      authSession = {
+        access_token: data.access_token,
+        refresh_token: data.refresh_token,
+        expires_at: Date.now() + expiresIn * 1000,
+        email
+      };
+      localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(authSession));
+      if (email) localStorage.setItem(AUTH_EMAIL_KEY, email);
+      return authSession;
+    }
+
+    function clearAuthSession() {
+      authSession = null;
+      localStorage.removeItem(AUTH_SESSION_KEY);
+      localStorage.removeItem("admin_ok");
+    }
+
+    async function refreshAuthSession() {
+      if (!authSession || !authSession.refresh_token) return null;
+      if (refreshPromise) return refreshPromise;
+      refreshPromise = (async () => {
+        try {
+          const res = await fetch(`${SUPABASE_ORIGIN}/auth/v1/token?grant_type=refresh_token`, {
+            method: "POST",
+            headers: HEADERS,
+            body: JSON.stringify({ refresh_token: authSession.refresh_token })
+          });
+          if (!res.ok) return null;
+          const data = await res.json();
+          if (!data || !data.access_token) return null;
+          saveAuthSession(data);
+          return authSession.access_token;
+        } catch (e) {
+          return null;
+        } finally {
+          refreshPromise = null;
+        }
+      })();
+      return refreshPromise;
+    }
+
+    async function ensureValidAccessToken(forceRefresh = false) {
+      if (!authSession) return null;
+      if (!forceRefresh && authSession.expires_at && Date.now() < authSession.expires_at - 90000) {
+        return authSession.access_token;
+      }
+      return await refreshAuthSession();
+    }
+
+    function stopAdminTimers() {
+      clearInterval(pollTimer);
+      clearInterval(rateTimer);
+      pollTimer = null;
+      rateTimer = null;
+      stopQrScanner();
+    }
+
+    function handleSessionExpired(msg = "登录状态已过期，请重新登录") {
+      const hadSession = !!authSession;
+      clearAuthSession();
+      stopAdminTimers();
+      document.getElementById("appView").style.display = "none";
+      document.getElementById("loginView").style.display = "block";
+      const errEl = document.getElementById("loginError");
+      if (errEl && hadSession) errEl.textContent = msg;
+    }
+
+    async function authFetch(url, options = {}) {
+      let token = await ensureValidAccessToken(false);
+      if (!token) {
+        handleSessionExpired();
+        throw new Error("登录已过期，请重新登录");
+      }
+      const makeHeaders = (tk) => {
+        const hdrs = { ...(options.headers || {}) };
+        hdrs["apikey"] = SUPABASE_KEY;
+        hdrs["Authorization"] = `Bearer ${tk}`;
+        if (!hdrs["Content-Type"] && typeof options.body === "string") {
+          hdrs["Content-Type"] = "application/json";
+        }
+        return hdrs;
+      };
+      let res = await fetch(url, { ...options, headers: makeHeaders(token) });
+      if (res.status === 401) {
+        const newToken = await ensureValidAccessToken(true);
+        if (!newToken) {
+          handleSessionExpired();
+          return res;
+        }
+        res = await fetch(url, { ...options, headers: makeHeaders(newToken) });
+      }
+      return res;
+    }
+
+    async function init() {
+      if (!authSession) {
+        authSession = loadStoredSession();
+      }
+      if (!authSession) {
         document.getElementById("loginView").style.display = "block";
         document.getElementById("appView").style.display = "none";
-      } else {
-        document.getElementById("loginView").style.display = "none";
-        document.getElementById("appView").style.display = "block";
-        fetchRate();
-        archiveAndCleanupOldOrders();
-        fetchOrders();
-        if (!pollTimer) pollTimer = setInterval(fetchOrders, 4000);
-        if (!rateTimer) rateTimer = setInterval(checkMoscowRateReminder, 20000);
-        scheduleMidnightRefresh();
+        const emailEl = document.getElementById("loginEmail");
+        const savedEmail = localStorage.getItem(AUTH_EMAIL_KEY) || "";
+        if (emailEl && !emailEl.value && savedEmail) emailEl.value = savedEmail;
+        return;
       }
+
+      const token = await ensureValidAccessToken(false);
+      if (!token) {
+        handleSessionExpired("登录已失效，请重新登录");
+        return;
+      }
+
+      document.getElementById("loginView").style.display = "none";
+      document.getElementById("appView").style.display = "block";
+      const badgeEl = document.getElementById("adminUserEmail");
+      if (badgeEl) badgeEl.textContent = authSession.email || "";
+
+      fetchRate();
+      archiveAndCleanupOldOrders();
+      fetchOrders();
+      if (!pollTimer) pollTimer = setInterval(fetchOrders, 4000);
+      if (!rateTimer) rateTimer = setInterval(checkMoscowRateReminder, 20000);
+      scheduleMidnightRefresh();
     }
 
     function scheduleMidnightRefresh() {
       const now = new Date();
       const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 5);
       setTimeout(() => {
+        if (!authSession) return;
         archiveAndCleanupOldOrders().then(fetchOrders);
         scheduleMidnightRefresh();
       }, nextMidnight - now);
     }
 
-    function doLogin() {
-      const val = document.getElementById("pwdInput").value.trim();
-      if (val !== ADMIN_PASSWORD) { alert("密码错误"); return; }
-      localStorage.setItem("admin_ok", val);
-      loggedIn = true;
-      init();
+    async function doLogin() {
+      const email = document.getElementById("loginEmail").value.trim();
+      const password = document.getElementById("loginPwd").value;
+      const errEl = document.getElementById("loginError");
+      const btn = document.getElementById("btnLogin");
+      errEl.textContent = "";
+
+      if (!email || !password) {
+        errEl.textContent = "请输入管理员邮箱和密码";
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "登录中...";
+      try {
+        const res = await fetch(`${SUPABASE_ORIGIN}/auth/v1/token?grant_type=password`, {
+          method: "POST",
+          headers: HEADERS,
+          body: JSON.stringify({ email, password })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.access_token) {
+          errEl.textContent = data.error_description || data.msg || "账号或密码错误，请检查 Supabase 用户设置";
+          return;
+        }
+        saveAuthSession(data, email);
+        document.getElementById("loginPwd").value = "";
+        await init();
+      } catch (e) {
+        errEl.textContent = "网络错误，无法连接 Supabase 登录服务";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Войти / 登录";
+      }
     }
 
-    function logout() {
-      localStorage.removeItem("admin_ok");
-      loggedIn = false;
-      clearInterval(pollTimer);
-      clearInterval(rateTimer);
-      pollTimer = null;
-      rateTimer = null;
-      init();
+    async function logout() {
+      const token = authSession && authSession.access_token;
+      clearAuthSession();
+      stopAdminTimers();
+      document.getElementById("loginError").textContent = "";
+      document.getElementById("appView").style.display = "none";
+      document.getElementById("loginView").style.display = "block";
+      if (token) {
+        fetch(`${SUPABASE_ORIGIN}/auth/v1/logout`, {
+          method: "POST",
+          headers: { "apikey": SUPABASE_KEY, "Authorization": `Bearer ${token}` }
+        }).catch(() => {});
+      }
     }
 
     function enableSound() {
@@ -630,7 +793,7 @@
 
     async function fetchRate() {
       try {
-        const res = await fetch(`${SUPABASE_URL}/settings?key=eq.cny_to_rub`, { headers: HEADERS });
+        const res = await authFetch(`${SUPABASE_URL}/settings?key=eq.cny_to_rub`, { headers: HEADERS });
         if (res.ok) {
           const rows = await res.json();
           if (rows.length > 0) {
@@ -643,7 +806,7 @@
     async function saveRate() {
       const val = parseFloat(document.getElementById("rateInput").value);
       if (!val || val <= 0) { alert("请输入有效的汇率数字"); return; }
-      const res = await fetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
+      const res = await authFetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
         method: "POST",
         headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
         body: JSON.stringify({ key: "cny_to_rub", value: String(val) })
@@ -673,7 +836,7 @@
 
     async function archiveAndCleanupOldOrders() {
       try {
-        const res = await fetch(`${SUPABASE_URL}/orders?select=id,created_at,total_price,status&order=id.desc&limit=1000`, { headers: HEADERS });
+        const res = await authFetch(`${SUPABASE_URL}/orders?select=id,created_at,total_price,status&order=id.desc&limit=1000`, { headers: HEADERS });
         if (!res.ok) return;
         const orders = await res.json();
         const cutoff = new Date();
@@ -701,7 +864,7 @@
           total_amount: val.total_amount
         }));
         if (rows.length > 0) {
-          await fetch(`${SUPABASE_URL}/daily_stats?on_conflict=stat_date`, {
+          await authFetch(`${SUPABASE_URL}/daily_stats?on_conflict=stat_date`, {
             method: "POST",
             headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
             body: JSON.stringify(rows)
@@ -709,7 +872,7 @@
         }
 
         for (const id of idsToDelete) {
-          await fetch(`${SUPABASE_URL}/orders?id=eq.${id}`, { method: "DELETE", headers: HEADERS });
+          await authFetch(`${SUPABASE_URL}/orders?id=eq.${id}`, { method: "DELETE", headers: HEADERS });
         }
       } catch (e) {}
     }
@@ -777,7 +940,7 @@
 
     async function fetchOrders() {
       try {
-        const res = await fetch(`${SUPABASE_URL}/orders?select=*&order=id.desc&limit=300`, { headers: HEADERS });
+        const res = await authFetch(`${SUPABASE_URL}/orders?select=*&order=id.desc&limit=300`, { headers: HEADERS });
         if (!res.ok) return;
         const orders = await res.json();
 
@@ -823,7 +986,7 @@
 
     async function fetchDailyStats() {
       await archiveAndCleanupOldOrders();
-      const res = await fetch(`${SUPABASE_URL}/daily_stats?select=*&order=stat_date.desc`, { headers: HEADERS });
+      const res = await authFetch(`${SUPABASE_URL}/daily_stats?select=*&order=stat_date.desc`, { headers: HEADERS });
       if (!res.ok) return;
       const rows = await res.json();
       const tbody = document.getElementById("dailyStatsBody");
@@ -841,7 +1004,7 @@
     }
 
     async function setOrderStatus(id, status) {
-      await fetch(`${SUPABASE_URL}/orders?id=eq.${id}`, {
+      await authFetch(`${SUPABASE_URL}/orders?id=eq.${id}`, {
         method: "PATCH",
         headers: HEADERS,
         body: JSON.stringify({ status })
@@ -946,7 +1109,7 @@
 
       const targetItems = adminMenuItems.filter(i => String(i.category || "Другое") === renamingCatRu);
       for (const item of targetItems) {
-        await fetch(`${SUPABASE_URL}/menu?id=eq.${item.id}`, {
+        await authFetch(`${SUPABASE_URL}/menu?id=eq.${item.id}`, {
           method: "PATCH",
           headers: HEADERS,
           body: JSON.stringify({
@@ -978,13 +1141,13 @@
     }
 
     async function fetchAdminMenu() {
-      const res = await fetch(`${SUPABASE_URL}/menu?select=*&order=id.asc`, { headers: HEADERS });
+      const res = await authFetch(`${SUPABASE_URL}/menu?select=*&order=id.asc`, { headers: HEADERS });
       adminMenuItems = await res.json();
       renderAdminMenuList();
     }
 
     async function toggleMenuField(id, field, val) {
-      const res = await fetch(`${SUPABASE_URL}/menu?id=eq.${id}`, {
+      const res = await authFetch(`${SUPABASE_URL}/menu?id=eq.${id}`, {
         method: "PATCH",
         headers: HEADERS,
         body: JSON.stringify({ [field]: val })
@@ -1056,7 +1219,7 @@
       const has_spice = document.getElementById("eHasSpice").checked;
       if (!name || !price || price <= 0) { alert("请至少填写俄文菜名和有效价格"); return; }
 
-      const res = await fetch(`${SUPABASE_URL}/menu?id=eq.${editingMenuId}`, {
+      const res = await authFetch(`${SUPABASE_URL}/menu?id=eq.${editingMenuId}`, {
         method: "PATCH",
         headers: HEADERS,
         body: JSON.stringify({ name, name_zh, category, category_zh, price, description, description_zh, image_url, is_hot, is_addon, has_spice })
@@ -1083,7 +1246,7 @@
       const has_spice = document.getElementById("mHasSpice").checked;
       if (!name || !price || price <= 0) { alert("请至少填写俄文菜名和有效价格"); return; }
 
-      const res = await fetch(`${SUPABASE_URL}/menu`, {
+      const res = await authFetch(`${SUPABASE_URL}/menu`, {
         method: "POST",
         headers: HEADERS,
         body: JSON.stringify({ name, name_zh, category, category_zh, price, description, description_zh, image_url, is_hot, is_addon, has_spice, available: true })
@@ -1102,7 +1265,7 @@
     }
 
     async function toggleMenu(id, newAvailable) {
-      await fetch(`${SUPABASE_URL}/menu?id=eq.${id}`, {
+      await authFetch(`${SUPABASE_URL}/menu?id=eq.${id}`, {
         method: "PATCH",
         headers: HEADERS,
         body: JSON.stringify({ available: newAvailable })
@@ -1112,7 +1275,7 @@
 
     async function deleteMenu(id) {
       if (!confirm("确定删除这道菜吗？")) return;
-      await fetch(`${SUPABASE_URL}/menu?id=eq.${id}`, {
+      await authFetch(`${SUPABASE_URL}/menu?id=eq.${id}`, {
         method: "DELETE",
         headers: HEADERS
       });
@@ -1121,7 +1284,7 @@
 
     // ================= 收款解锁与扫码核销 =================
     async function confirmOrderPaid(id) {
-      const res = await fetch(`${SUPABASE_URL}/orders?id=eq.${id}`, {
+      const res = await authFetch(`${SUPABASE_URL}/orders?id=eq.${id}`, {
         method: "PATCH",
         headers: HEADERS,
         body: JSON.stringify({ is_paid: true, paid_at: new Date().toISOString() })
@@ -1220,7 +1383,7 @@
       box.innerHTML = "<p>正在向数据库核验券码...</p>";
 
       try {
-        const res = await fetch(`${SUPABASE_URL}/coupons?code=eq.${encodeURIComponent(code)}&limit=1`, { headers: HEADERS });
+        const res = await authFetch(`${SUPABASE_URL}/coupons?code=eq.${encodeURIComponent(code)}&limit=1`, { headers: HEADERS });
         if (!res.ok) throw new Error("Query failed");
         const rows = await res.json();
 
@@ -1333,7 +1496,7 @@
     async function confirmRedeemCoupon(code) {
       if (!confirm(`确定核销优惠券 ${code} 吗？核销后立即作废。`)) return;
       try {
-        const res = await fetch(`${SUPABASE_URL}/rpc/redeem_coupon`, {
+        const res = await authFetch(`${SUPABASE_URL}/rpc/redeem_coupon`, {
           method: "POST",
           headers: HEADERS,
           body: JSON.stringify({ p_code: code })
@@ -1361,9 +1524,9 @@
     async function loadLotteryAdmin() {
       try {
         const [setRes, prizeRes, couponRes] = await Promise.all([
-          fetch(`${SUPABASE_URL}/settings?select=key,value`, { headers: HEADERS }),
-          fetch(`${SUPABASE_URL}/lottery_prizes?select=*&order=id.asc`, { headers: HEADERS }),
-          fetch(`${SUPABASE_URL}/coupons?select=*&order=id.desc&limit=500`, { headers: HEADERS })
+          authFetch(`${SUPABASE_URL}/settings?select=key,value`, { headers: HEADERS }),
+          authFetch(`${SUPABASE_URL}/lottery_prizes?select=*&order=id.asc`, { headers: HEADERS }),
+          authFetch(`${SUPABASE_URL}/coupons?select=*&order=id.desc&limit=500`, { headers: HEADERS })
         ]);
         if (setRes.ok) {
           const rows = await setRes.json();
@@ -1386,7 +1549,7 @@
     async function saveShopPromoSettings() {
       const hours = document.getElementById("shopHoursInput").value.trim() || "10:30 - 22:00";
       const tg = document.getElementById("telegramUrlInput").value.trim();
-      const res = await fetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
+      const res = await authFetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
         method: "POST",
         headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
         body: JSON.stringify([
@@ -1419,7 +1582,7 @@
 
     async function toggleLotteryEnabled() {
       const nextVal = !lotteryEnabled;
-      const res = await fetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
+      const res = await authFetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
         method: "POST",
         headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
         body: JSON.stringify({ key: "lottery_enabled", value: String(nextVal) })
@@ -1491,7 +1654,7 @@
         alert(`所有启用奖项的总概率不能超过 100%（其余奖项已占 ${otherSum.toFixed(1)}%）`);
         return;
       }
-      await fetch(`${SUPABASE_URL}/lottery_prizes?id=eq.${id}`, {
+      await authFetch(`${SUPABASE_URL}/lottery_prizes?id=eq.${id}`, {
         method: "PATCH",
         headers: HEADERS,
         body: JSON.stringify({ probability: prob })
@@ -1508,7 +1671,7 @@
           return;
         }
       }
-      await fetch(`${SUPABASE_URL}/lottery_prizes?id=eq.${id}`, {
+      await authFetch(`${SUPABASE_URL}/lottery_prizes?id=eq.${id}`, {
         method: "PATCH",
         headers: HEADERS,
         body: JSON.stringify({ active })
@@ -1531,7 +1694,7 @@
         alert(`启用奖项总概率不能超过 100%（当前已占 ${currentSum.toFixed(1)}%）`);
         return;
       }
-      await fetch(`${SUPABASE_URL}/lottery_prizes`, {
+      await authFetch(`${SUPABASE_URL}/lottery_prizes`, {
         method: "POST",
         headers: HEADERS,
         body: JSON.stringify({ name_zh, name_ru, prize_type, prize_value, probability, active: true })
@@ -1542,7 +1705,7 @@
 
     async function deletePrizeTier(id) {
       if (!confirm("确定删除该奖项设置吗？（已发出的券码不受影响）")) return;
-      await fetch(`${SUPABASE_URL}/lottery_prizes?id=eq.${id}`, {
+      await authFetch(`${SUPABASE_URL}/lottery_prizes?id=eq.${id}`, {
         method: "DELETE",
         headers: HEADERS
       });
@@ -1588,7 +1751,7 @@
         });
       }
 
-      const res = await fetch(`${SUPABASE_URL}/coupons`, {
+      const res = await authFetch(`${SUPABASE_URL}/coupons`, {
         method: "POST",
         headers: HEADERS,
         body: JSON.stringify(rows)
@@ -1642,7 +1805,7 @@
     }
 
     async function deletePoolCoupon(id) {
-      await fetch(`${SUPABASE_URL}/coupons?id=eq.${id}&status=eq.pool`, {
+      await authFetch(`${SUPABASE_URL}/coupons?id=eq.${id}&status=eq.pool`, {
         method: "DELETE",
         headers: HEADERS
       });
@@ -1710,7 +1873,7 @@
       const blob = await compressImageFile(file, preservePng ? 1200 : 1000, preservePng);
       const ext = blob.type === "image/png" ? "png" : (blob.type === "image/webp" ? "webp" : "jpg");
       const objectPath = `${folder}/${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
-      const res = await fetch(`${SUPABASE_ORIGIN}/storage/v1/object/${SUPABASE_STORAGE_BUCKET}/${objectPath}`, {
+      const res = await authFetch(`${SUPABASE_ORIGIN}/storage/v1/object/${SUPABASE_STORAGE_BUCKET}/${objectPath}`, {
         method: "POST",
         headers: {
           "apikey": SUPABASE_KEY,
@@ -1772,7 +1935,7 @@
 
     async function loadAssetsAdmin() {
       try {
-        const res = await fetch(`${SUPABASE_URL}/settings?select=key,value`, { headers: HEADERS });
+        const res = await authFetch(`${SUPABASE_URL}/settings?select=key,value`, { headers: HEADERS });
         if (!res.ok) return;
         const rows = await res.json();
         const map = {};
@@ -1791,7 +1954,7 @@
     }
 
     async function saveSingleSetting(key, value) {
-      const res = await fetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
+      const res = await authFetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
         method: "POST",
         headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
         body: JSON.stringify({ key, value })
@@ -1830,7 +1993,7 @@
       const alipay_url = document.getElementById("alipayUrlInput").value.trim();
       const bank_phone = document.getElementById("bankPhoneInput").value.trim() || "+79111341696";
       const bank_transfer_info = document.getElementById("bankInfoInput").value.trim();
-      const res = await fetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
+      const res = await authFetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
         method: "POST",
         headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
         body: JSON.stringify([

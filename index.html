@@ -2003,6 +2003,19 @@
     }
 
     async function generateOrderNo() {
+      try {
+        const rpcRes = await fetch(`${SUPABASE_URL}/rpc/next_order_no`, {
+          method: "POST",
+          headers: HEADERS,
+          body: "{}"
+        });
+        if (rpcRes.ok) {
+          const no = await rpcRes.json();
+          if (typeof no === "string" && no.length >= 9) return no;
+        }
+      } catch (e) {}
+
+      // 兜底：若尚未执行 supabase_security_auth.sql 创建 next_order_no()，回退原查表取号方式
       const now = new Date();
       const yy = String(now.getFullYear()).slice(-2);
       const mm = String(now.getMonth() + 1).padStart(2, "0");
@@ -2089,7 +2102,7 @@
         const claimPin = String(Math.floor(100000 + Math.random() * 900000));
         const res = await fetch(`${SUPABASE_URL}/orders`, {
           method: "POST",
-          headers: { ...HEADERS, "Prefer": "return=representation" },
+          headers: { ...HEADERS, "Prefer": "return=minimal" },
           body: JSON.stringify({
             order_no: orderNo,
             table_num: tableNum,
