@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -337,6 +337,41 @@
       </div>
 
       <div id="assetsSection" style="display:none;">
+        <div class="panel-card">
+          <h3>📍 门店地址与联系电话（点餐页实时生效）</h3>
+          <p style="font-size:13px;color:#64748b;margin-bottom:12px;">修改后，顾客点餐页的门店名片、顶部/底部提示条、Yandex 速递取餐地址及奖券说明将同步更新，无需改代码。</p>
+          <div class="form-grid" style="margin-bottom:10px;">
+            <div style="grid-column:1 / -1;">
+              <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">门店详细地址（用于展示与一键复制取餐地址）</label>
+              <input id="shopAddressInput" style="width:100%;" placeholder="Москва, проспект Вернадского, 105, корп. 4" />
+            </div>
+            <div>
+              <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">门店联系电话</label>
+              <input id="shopPhoneInput" style="width:100%;" placeholder="+79111341696" />
+            </div>
+            <div>
+              <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">地铁站提示（中文）</label>
+              <input id="shopMetroZhInput" style="width:100%;" placeholder="西南地铁站 8 号出口" />
+            </div>
+            <div>
+              <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">地铁站提示（俄文）</label>
+              <input id="shopMetroRuInput" style="width:100%;" placeholder="м. Юго-Западная (вых.8)" />
+            </div>
+            <div>
+              <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Yandex 定位纬度（选填）</label>
+              <input id="shopLatInput" style="width:100%;" placeholder="55.663639" />
+            </div>
+            <div>
+              <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Yandex 定位经度（选填）</label>
+              <input id="shopLonInput" style="width:100%;" placeholder="37.486679" />
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-blue" onclick="saveStoreBasicSettings()">💾 保存门店地址与电话</button>
+            <span id="storeBasicSaveMsg" style="font-size:13px;color:#16a34a;font-weight:600;"></span>
+          </div>
+        </div>
+
         <div class="panel-card">
           <h3>💳 线上收款方式与二维码（顾客下单后按 Tab 切换）</h3>
           <p style="font-size:13px;color:#64748b;margin-bottom:12px;">全部图片上传至 Supabase 存储桶（<code>shop-assets</code>），手机直接选相册即可更新，无需改动代码。</p>
@@ -2347,10 +2382,51 @@
         applyPreviewAsset("previewHostQr", "statusHostQr", map.host_qr_url, "host.png", "当前默认使用同目录 host.png，建议上传至 Supabase");
         applyPreviewAsset("previewMascot", "statusMascot", map.mascot_url, "mascot.png", "当前默认使用同目录 mascot.png，建议上传至 Supabase");
 
+        document.getElementById("shopAddressInput").value = map.shop_address || "Москва, проспект Вернадского, 105, корп. 4";
+        document.getElementById("shopPhoneInput").value = map.shop_phone || "+79111341696";
+        document.getElementById("shopMetroZhInput").value = map.shop_metro_zh || "西南地铁站 8 号出口";
+        document.getElementById("shopMetroRuInput").value = map.shop_metro_ru || "м. Юго-Западная (вых.8)";
+        document.getElementById("shopLatInput").value = map.shop_lat || "55.663639";
+        document.getElementById("shopLonInput").value = map.shop_lon || "37.486679";
+
         document.getElementById("alipayUrlInput").value = map.alipay_url || "";
         document.getElementById("bankPhoneInput").value = map.bank_phone || "+79111341696";
         document.getElementById("bankInfoInput").value = map.bank_transfer_info || "Т-Банк / Сбербанк · +79111341696";
       } catch (e) {}
+    }
+
+    async function saveSettingsBatch(rows, msgElId, successText = "已保存 ✓（点餐页实时生效）") {
+      const res = await authFetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
+        method: "POST",
+        headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
+        body: JSON.stringify(rows)
+      });
+      const msg = document.getElementById(msgElId);
+      if (res.ok) {
+        if (msg) {
+          msg.textContent = successText;
+          setTimeout(() => msg.textContent = "", 3000);
+        }
+      } else {
+        alert("保存失败");
+      }
+    }
+
+    async function saveStoreBasicSettings() {
+      const shop_address = document.getElementById("shopAddressInput").value.trim() || "Москва, проспект Вернадского, 105, корп. 4";
+      const shop_phone = document.getElementById("shopPhoneInput").value.trim() || "+79111341696";
+      const shop_metro_zh = document.getElementById("shopMetroZhInput").value.trim() || "西南地铁站 8 号出口";
+      const shop_metro_ru = document.getElementById("shopMetroRuInput").value.trim() || "м. Юго-Западная (вых.8)";
+      const shop_lat = document.getElementById("shopLatInput").value.trim() || "55.663639";
+      const shop_lon = document.getElementById("shopLonInput").value.trim() || "37.486679";
+      await saveSettingsBatch([
+        { key: "shop_address", value: shop_address },
+        { key: "shop_phone", value: shop_phone },
+        { key: "shop_metro_zh", value: shop_metro_zh },
+        { key: "shop_metro_ru", value: shop_metro_ru },
+        { key: "shop_lat", value: shop_lat },
+        { key: "shop_lon", value: shop_lon }
+      ], "storeBasicSaveMsg");
     }
 
     async function saveSingleSetting(key, value) {
@@ -2393,22 +2469,11 @@
       const alipay_url = document.getElementById("alipayUrlInput").value.trim();
       const bank_phone = document.getElementById("bankPhoneInput").value.trim() || "+79111341696";
       const bank_transfer_info = document.getElementById("bankInfoInput").value.trim();
-      const res = await authFetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
-        method: "POST",
-        headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
-        body: JSON.stringify([
-          { key: "alipay_url", value: alipay_url },
-          { key: "bank_phone", value: bank_phone },
-          { key: "bank_transfer_info", value: bank_transfer_info }
-        ])
-      });
-      const msg = document.getElementById("assetsTextSaveMsg");
-      if (res.ok) {
-        msg.textContent = "已保存 ✓（点餐页实时生效）";
-        setTimeout(() => msg.textContent = "", 3000);
-      } else {
-        alert("保存失败");
-      }
+      await saveSettingsBatch([
+        { key: "alipay_url", value: alipay_url },
+        { key: "bank_phone", value: bank_phone },
+        { key: "bank_transfer_info", value: bank_transfer_info }
+      ], "assetsTextSaveMsg");
     }
 
     init();

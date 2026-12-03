@@ -72,6 +72,8 @@
     .hint-text { font-size: 12px; color: #786452; margin-top: 4px; }
     .modal-actions { display: flex; gap: 10px; margin-top: 18px; }
     .btn-secondary { flex: 1; padding: 11px; border-radius: 10px; border: 1px solid #DECBB4; background: #FBF6EE; color: #5C432D; font-size: 15px; font-weight: 600; cursor: pointer; }
+    .btn-confirm-return { flex: 1; padding: 12px 14px; border-radius: 10px; border: 1px solid #2C1E14; background: #2C1E14; color: #FDF3E1; font-size: 15px; font-weight: 700; cursor: pointer; box-shadow: 0 2px 6px rgba(44,30,20,0.18); }
+    .btn-confirm-return:active { opacity: 0.9; }
     .success-box { text-align: center; padding: 14px 6px; }
     .success-box h2 { color: #A6530A; font-size: 21px; margin-bottom: 8px; }
     .pay-box { background: #FDF7EC; border: 1px dashed #D99B52; border-radius: 12px; padding: 14px; margin: 14px 0; }
@@ -530,14 +532,14 @@
         arrivalOpts: ["Сейчас", "Через 10 мин", "Через 20 мин", "Через 30 мин"],
         arrivalPrefix: "Самовывоз:",
         storeCardTitle: "📍 О кафе / Контакты",
-        storeAddress: "Адрес: Москва, проспект Вернадского, 105, корп. 4",
-        storeMetro: "Метро: Юго-Западная (выход №8)",
+        storeAddressPrefix: "Адрес:",
+        storeMetroPrefix: "Метро:",
         storeHoursLabel: "Часы работы:",
         storePhoneLabel: "Телефон:",
         storeCommunityTip: "Подписывайтесь, чтобы первыми узнавать об акциях и двойных призах!",
         storeTgBtn: "✈️ Наш Telegram",
         spinTitle: "🎡 Крутим колесо удачи...",
-        fixedStripText: (hrs) => `📍 м. Юго-Западная (вых.8) · ${hrs} · +79111341696`,
+        fixedStripText: (hrs, metro, phone) => `📍 ${metro} · ${hrs} · ${phone}`,
         fixedStripBtn: "👆 Нажмите: адрес / WeChat ›",
         hostQrTitle: "💬 WeChat владельца / 扫码加店主微信",
         hostQrHint: "Покажите или сохраните, чтобы вступить в группу акций",
@@ -674,14 +676,14 @@
         arrivalOpts: ["马上取", "10分钟后", "20分钟后", "30分钟后"],
         arrivalPrefix: "预计到店：",
         storeCardTitle: "📍 门店地址与福利社群",
-        storeAddress: "门店地址：Москва, проспект Вернадского, 105, корп. 4",
-        storeMetro: "地铁站：Юго-Западная（西南地铁站 8 号出口）",
+        storeAddressPrefix: "门店地址：",
+        storeMetroPrefix: "地铁站：",
         storeHoursLabel: "营业时间：",
         storePhoneLabel: "联系电话：",
         storeCommunityTip: "扫码加店主微信 / 关注频道，第一时间获取周末双倍抽奖与学生专属福利！",
         storeTgBtn: "✈️ 加入 Telegram 福利频道",
         spinTitle: "🎡 幸运大转盘开奖中...",
-        fixedStripText: (hrs) => `📍 西南地铁8号口 · ${hrs} · 📞 +79111341696`,
+        fixedStripText: (hrs, metro, phone) => `📍 ${metro} · ${hrs} · 📞 ${phone}`,
         fixedStripBtn: "👆 点击查看地址/微信 ›",
         hostQrTitle: "💬 店主微信二维码（扫码加好友/进福利群）",
         hostQrHint: "若无法长按识别，可截图在微信内扫一扫添加",
@@ -729,10 +731,12 @@
       }
     };
 
-    const SHOP_PICKUP_ADDR = "Москва, проспект Вернадского, 105, корп. 4";
-    const SHOP_PICKUP_LAT = "55.663639";
-    const SHOP_PICKUP_LON = "37.486679";
-    const SHOP_PICKUP_PHONE = "+79111341696";
+    let shopAddress = "Москва, проспект Вернадского, 105, корп. 4";
+    let shopLat = "55.663639";
+    let shopLon = "37.486679";
+    let shopPhone = "+79111341696";
+    let shopMetroZh = "西南地铁站 8 号出口";
+    let shopMetroRu = "м. Юго-Западная (вых.8)";
 
     let lang = localStorage.getItem("lang") || "zh";
     let menuData = [];
@@ -752,7 +756,7 @@
     let wechatPayQrUrl = "pay_qr.png";
     let alipayQrUrl = "";
     let alipayJumpUrl = "";
-    let bankPhone = SHOP_PICKUP_PHONE;
+    let bankPhone = shopPhone;
     let bankTransferInfo = "Т-Банк / Сбербанк · +79111341696";
     let bankQrUrl = "";
     let activePayTab = lang === "ru" ? "bank" : "wechat";
@@ -984,6 +988,12 @@
           rows.forEach(r => {
             if (r.key === "cny_to_rub" && parseFloat(r.value) > 0) cnyToRubRate = parseFloat(r.value);
             if (r.key === "shop_hours" && r.value) shopHours = r.value;
+            if (r.key === "shop_address" && r.value) shopAddress = r.value;
+            if (r.key === "shop_phone" && r.value) shopPhone = r.value;
+            if (r.key === "shop_metro_zh" && r.value) shopMetroZh = r.value;
+            if (r.key === "shop_metro_ru" && r.value) shopMetroRu = r.value;
+            if (r.key === "shop_lat" && r.value) shopLat = r.value;
+            if (r.key === "shop_lon" && r.value) shopLon = r.value;
             if (r.key === "telegram_url") telegramUrl = r.value || "";
             if (r.key === "lottery_enabled") lotteryEnabled = r.value === "true";
             if (r.key === "mascot_url") mascotUrl = r.value || "mascot.png";
@@ -996,6 +1006,7 @@
             if (r.key === "bank_qr_url") bankQrUrl = r.value || "";
           });
           applyBrandAssets();
+          renderFixedStoreStrip();
           renderStoreFooterCard();
           if (document.getElementById("storeInfoModal").classList.contains("open")) {
             document.getElementById("storeModalBody").innerHTML = buildStoreDetailsHtml(true);
@@ -1058,12 +1069,14 @@
     function buildStoreDetailsHtml(largeQr) {
       const t = I18N[lang];
       const qrClass = largeQr ? "store-qr-large" : "wechat-qr-mini";
+      const metroText = lang === "zh" ? shopMetroZh : shopMetroRu;
+      const telHref = shopPhone.replace(/[^\d+]/g, "");
       return `
         <div class="store-info-lines">
-          <div>${t.storeAddress}</div>
-          <div>${t.storeMetro}</div>
-          <div>${t.storeHoursLabel} <b>${shopHours}</b></div>
-          <div>${t.storePhoneLabel} <a href="tel:+79111341696">+79111341696</a></div>
+          <div>${t.storeAddressPrefix} ${escHtml(shopAddress)}</div>
+          <div>${t.storeMetroPrefix} ${escHtml(metroText)}</div>
+          <div>${t.storeHoursLabel} <b>${escHtml(shopHours)}</b></div>
+          <div>${t.storePhoneLabel} <a href="tel:${telHref}">${escHtml(shopPhone)}</a></div>
         </div>
         <div class="store-community-row" style="${largeQr ? 'flex-direction:column;text-align:center;' : ''}">
           <div style="text-align:center;">
@@ -1090,8 +1103,9 @@
       const el = document.getElementById("fixedStoreStrip");
       if (!el) return;
       const t = I18N[lang];
+      const metroText = lang === "zh" ? shopMetroZh : shopMetroRu;
       el.innerHTML = `
-        <span class="fixed-store-strip-text">${t.fixedStripText(shopHours)}</span>
+        <span class="fixed-store-strip-text">${t.fixedStripText(shopHours, metroText, shopPhone)}</span>
         <button type="button" class="fixed-store-strip-btn">${t.fixedStripBtn}</button>
       `;
     }
@@ -1238,21 +1252,52 @@
       `;
     }
 
-    function copyCouponCode(code, btnEl) {
-      const t = I18N[lang];
-      const done = () => {
-        if (btnEl) {
-          btnEl.textContent = t.copiedBtn;
-          setTimeout(() => btnEl.textContent = t.copyCodeBtn, 2000);
+    function copyTextToClipboard(text, btnEl, copiedLabel, origLabel, allowPrompt = true) {
+      const str = String(text ?? "");
+      if (btnEl && !btnEl.dataset.origText) {
+        btnEl.dataset.origText = origLabel || btnEl.textContent;
+      }
+      const onSuccess = () => {
+        if (!btnEl) return;
+        const restoreText = origLabel || btnEl.dataset.origText || btnEl.textContent;
+        btnEl.textContent = copiedLabel;
+        setTimeout(() => { btnEl.textContent = restoreText; }, 2200);
+      };
+      const legacyCopy = () => {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = str;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.top = "-9999px";
+          ta.style.left = "-9999px";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          ta.setSelectionRange(0, str.length);
+          const ok = document.execCommand("copy");
+          document.body.removeChild(ta);
+          if (ok) {
+            onSuccess();
+            return;
+          }
+        } catch (e) {}
+        if (allowPrompt) {
+          window.prompt(origLabel || copiedLabel || "复制内容", str);
         }
       };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(code).then(done).catch(() => {
-          prompt(t.copyCodeBtn, code);
-        });
+
+      if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(str).then(onSuccess).catch(legacyCopy);
       } else {
-        prompt(t.copyCodeBtn, code);
+        legacyCopy();
       }
+    }
+
+    function copyCouponCode(code, btnEl) {
+      const t = I18N[lang];
+      copyTextToClipboard(code, btnEl, t.copiedBtn, t.copyCodeBtn, true);
     }
 
     function measureWrappedLines(ctx, text, maxWidth) {
@@ -1401,9 +1446,9 @@
       const rowH = 48;
       const storeRows = [
         "Применимо кафе (适用门店)：Магазин на юго-западе Москвы, Россия (俄罗斯莫斯科西南店)",
-        "Адрес (门店地址)：Москва, проспект Вернадского, 105, корп. 4",
-        "метро (地铁)：Юго-Западная (西南地铁站8号出口)",
-        "телефон (电话)：+79111341696"
+        `Адрес (门店地址)：${shopAddress}`,
+        `метро (地铁)：${shopMetroZh || shopMetroRu}`,
+        `телефон (电话)：${shopPhone}`
       ];
       const footerY = tableY + storeRows.length * rowH + 28;
       canvas.height = footerY + 26;
@@ -1893,30 +1938,18 @@
       onTableSelectChange();
     }
 
-    function copyShopPickupAddress(btnEl, orderNo) {
+    function copyShopPickupAddress(btnEl, orderNo, silentOnFail = false) {
       const t = I18N[lang];
-      const textToCopy = SHOP_PICKUP_ADDR;
-      if (btnEl && !btnEl.dataset.origText) {
-        btnEl.dataset.origText = btnEl.textContent;
-      }
-      const done = () => {
-        if (btnEl) {
-          btnEl.textContent = t.courierCopied;
-          setTimeout(() => btnEl.textContent = btnEl.dataset.origText || t.courierCopyBtn, 2500);
-        }
-      };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(textToCopy).then(done).catch(() => {});
-      }
+      copyTextToClipboard(shopAddress, btnEl, t.courierCopied, btnEl ? btnEl.textContent : t.courierCopyBtn, !silentOnFail);
     }
 
     function getYandexGoDeliveryUrl() {
       const isAndroid = /android/i.test(navigator.userAgent || "");
       if (isAndroid) {
         const fallbackWeb = encodeURIComponent("https://dostavka.yandex.ru/");
-        return `intent://route?start-lat=${SHOP_PICKUP_LAT}&start-lon=${SHOP_PICKUP_LON}&tariffClass=courier#Intent;scheme=yandextaxi;package=ru.yandex.taxi;S.browser_fallback_url=${fallbackWeb};end`;
+        return `intent://route?start-lat=${shopLat}&start-lon=${shopLon}&tariffClass=courier#Intent;scheme=yandextaxi;package=ru.yandex.taxi;S.browser_fallback_url=${fallbackWeb};end`;
       }
-      return `https://3.redirect.appmetrica.yandex.com/route?start-lat=${SHOP_PICKUP_LAT}&start-lon=${SHOP_PICKUP_LON}&tariffClass=courier&appmetrica_tracking_id=1178268795219780156&lang=${lang === 'ru' ? 'ru' : 'en'}`;
+      return `https://3.redirect.appmetrica.yandex.com/route?start-lat=${shopLat}&start-lon=${shopLon}&tariffClass=courier&appmetrica_tracking_id=1178268795219780156&lang=${lang === 'ru' ? 'ru' : 'en'}`;
     }
 
     function updatePhoneFieldMeta() {
@@ -1951,7 +1984,7 @@
         box.innerHTML = `
           <div style="font-weight:700;color:#A6530A;">${t.courierTip}</div>
           <div style="margin-top:6px;font-size:12px;color:#5C432D;">
-            <div>📍 ${SHOP_PICKUP_ADDR} · 📞 ${SHOP_PICKUP_PHONE}</div>
+            <div>📍 ${escHtml(shopAddress)} · 📞 ${escHtml(shopPhone)}</div>
           </div>
         `;
         return;
@@ -2169,10 +2202,10 @@
                   <span>${t.stepCourierTitle}</span>
                 </div>
                 <div style="font-size:12.5px;color:#2C1E14;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-                  <span>📍 <b>${SHOP_PICKUP_ADDR}</b></span>
+                  <span>📍 <b>${escHtml(shopAddress)}</b></span>
                   <button type="button" class="btn-mini" style="padding:3px 8px;font-size:11.5px;" onclick="copyShopPickupAddress(this, '${orderNo}')">${t.courierCopyBtn}</button>
                 </div>
-                <a href="${getYandexGoDeliveryUrl()}" ${/android/i.test(navigator.userAgent || "") ? "" : 'target="_blank" rel="noopener"'} class="btn-primary" style="display:block;text-align:center;text-decoration:none;background:#C86D14;color:#fff;width:100%;padding:11px;font-size:14px;border-radius:10px;" onclick="copyShopPickupAddress(this, '${orderNo}')">${t.courierGoBtn}</a>
+                <a href="${getYandexGoDeliveryUrl()}" ${/android/i.test(navigator.userAgent || "") ? "" : 'target="_blank" rel="noopener"'} class="btn-primary" style="display:block;text-align:center;text-decoration:none;background:#C86D14;color:#fff;width:100%;padding:11px;font-size:14px;border-radius:10px;" onclick="copyShopPickupAddress(this, '${orderNo}', true)">${t.courierGoBtn}</a>
                 <div style="font-size:11px;color:#786452;margin-top:6px;line-height:1.45;">${t.courierWechatTip}</div>
               </div>
             ` : ""}
@@ -2181,7 +2214,7 @@
             <div class="step-card highlight-lottery" id="successLotteryBox"></div>
 
             <div class="modal-actions" style="margin-top:10px;">
-              <button class="btn-secondary" onclick="closeSuccessModal()">${t.closeSuccessKeepOrder}</button>
+              <button class="btn-confirm-return" onclick="closeSuccessModal()">${t.closeSuccessKeepOrder}</button>
             </div>
           </div>
         `;
@@ -2203,14 +2236,7 @@
 
     function copyPayText(btnEl, text, originalLabel) {
       const t = I18N[lang];
-      const done = () => {
-        if (!btnEl) return;
-        btnEl.textContent = t.payCopied;
-        setTimeout(() => { btnEl.textContent = originalLabel; }, 2200);
-      };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(String(text)).then(done).catch(() => {});
-      }
+      copyTextToClipboard(text, btnEl, t.payCopied, originalLabel, true);
     }
 
     function setPaymentMethodTab(tab) {
@@ -2262,7 +2288,7 @@
           ${(hasQr || hasJump) ? `<div style="font-size:11.5px;color:#64748b;line-height:1.45;margin-top:4px;">${t.payAlipayHint}</div>` : ""}
         `;
       } else {
-        const phoneStr = bankPhone || SHOP_PICKUP_PHONE;
+        const phoneStr = bankPhone || shopPhone;
         const infoStr = bankTransferInfo || "";
         bodyEl.innerHTML = `
           <div class="pay-amt-bar">
