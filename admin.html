@@ -29,6 +29,8 @@
     .order-card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 14px; border-left: 6px solid #B91C1C; box-shadow: 0 1px 3px rgba(44,30,20,0.06); }
     .order-card.done { border-left-color: #C86D14; opacity: 0.78; }
     .order-card.cancelled { border-left-color: #C4B5A5; opacity: 0.55; }
+    .order-card.debug-order { border-left-color: #7C3AED; background: #FAF5FF; }
+    .debug-cleanup-bar { background: #EDE9FE; border: 1px solid #C4B5FD; color: #5B21B6; border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; font-weight: 700; }
     .order-head { display: flex; justify-content: space-between; font-size: 16px; font-weight: 700; margin-bottom: 6px; gap: 10px; flex-wrap: wrap; }
     .order-meta { font-size: 13px; color: #786452; margin-bottom: 8px; display: flex; gap: 12px; flex-wrap: wrap; }
     .tag { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; background: #FDF3E1; color: #A6530A; }
@@ -173,6 +175,7 @@
             <div class="stat-val" id="todayOrderCount">0 单</div>
           </div>
         </div>
+        <div id="debugCleanupBar" style="display:none;"></div>
         <div id="todayOrdersList"></div>
       </div>
 
@@ -501,6 +504,17 @@
                 <div id="statusMascot" style="font-size:12px;color:#64748b;margin-top:6px;">当前默认使用同目录 mascot.png</div>
               </div>
             </div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h3>🧪 调试者模式密码设置（顾客页进入调试前验证）</h3>
+          <p style="font-size:13px;color:#64748b;margin-bottom:10px;">顾客端通过 <code>?debug=1</code> 或连点 5 次店名进入调试模式前，必须输入此处设置的密码（以加盐 SHA-256 哈希存于后端，前端源码无明文密码）。</p>
+          <div id="debugPwdStatusText" style="font-size:13px;font-weight:700;color:#64748b;margin-bottom:10px;">正在检查配置状态...</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input id="debugPwdInput" type="password" autocomplete="new-password" placeholder="输入新调试密码（至少 4 位）" style="flex:1;min-width:200px;padding:9px 10px;border:1px solid #DECBB4;border-radius:8px;font-size:14px;" />
+            <button type="button" class="btn btn-blue" onclick="saveDebugPassword()">💾 保存调试密码</button>
+            <span id="debugPwdSaveMsg" style="font-size:13px;color:#16a34a;font-weight:600;"></span>
           </div>
         </div>
       </div>
@@ -1322,9 +1336,30 @@
       if (tab === "assets") loadAssetsAdmin();
     }
 
+    let latestDebugOrderIds = [];
+
+    function isDebugOrderNote(note) {
+      return typeof note === "string" && note.includes("[DEBUG]");
+    }
+
+    async function cleanupDebugOrders() {
+      if (!latestDebugOrderIds.length) return;
+      if (!confirm(`确定删除全部 ${latestDebugOrderIds.length} 笔调试测试单（[DEBUG]）吗？删除后不可恢复。`)) return;
+      try {
+        const res = await authFetch(`${SUPABASE_URL}/orders?id=in.(${latestDebugOrderIds.join(",")})`, {
+          method: "DELETE",
+          headers: HEADERS
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        await fetchOrders();
+      } catch (e) {
+        alert("清理调试单失败：" + (e.message || ""));
+      }
+    }
+
     async function archiveAndCleanupOldOrders() {
       try {
-        const res = await authFetch(`${SUPABASE_URL}/orders?select=id,created_at,total_price,status&order=id.desc&limit=1000`, { headers: HEADERS });
+        const res = await authFetch(`${SUPABASE_URL}/orders?select=id,created_at,total_price,status,note&order=id.desc&limit=1000`, { headers: HEADERS });
         if (!res.ok) return;
         const orders = await res.json();
         const cutoff = new Date();
@@ -1336,7 +1371,7 @@
 
         orders.forEach(o => {
           const dStr = toDateStr(new Date(o.created_at));
-          if (o.status !== "cancelled") {
+          if (o.status !== "cancelled" && !isDebugOrderNote(o.note)) {
             if (!dayMap[dStr]) dayMap[dStr] = { order_count: 0, total_amount: 0 };
             dayMap[dStr].order_count += 1;
             dayMap[dStr].total_amount += (o.total_price || 0);
@@ -1368,10 +1403,13 @@
     function renderOrderCard(o) {
       const timeStr = new Date(o.created_at).toLocaleString();
       const displayNo = o.order_no || o.id;
+      const isDebugOrd = isDebugOrderNote(o.note);
       const phoneMatch = o.note ? o.note.match(/\[📞\s*([^\]]+)\]/) : null;
       const customerPhone = phoneMatch ? phoneMatch[1].trim() : "";
       const customerTelHref = customerPhone ? customerPhone.replace(/[^\d+]/g, "") : "";
-      const cleanNote = o.note ? o.note.replace(/\[📞\s*[^\]]+\]\s*/g, "").trim() : "";
+      const cleanNote = o.note
+        ? o.note.replace(/\[DEBUG\]\s*/g, "").replace(/\[📞\s*[^\]]+\]\s*/g, "").trim()
+        : "";
       const isPreorder = !!(o.note && o.note.includes("提前自提·已选线上预付"));
       const isCourier = o.table_num === "速递";
       let preorderBadge = "";
@@ -1399,7 +1437,7 @@
       }
 
       return `
-        <div class="order-card ${o.status}">
+        <div class="order-card ${o.status}${isDebugOrd ? ' debug-order' : ''}">
           <div class="order-head">
             <span>订单号：${displayNo}，桌号：${escHtml(o.table_num)}</span>
             <span>${o.total_price} ₽</span>
@@ -1411,6 +1449,7 @@
           ` : ""}
           <div class="order-meta">
             <span>时间：${timeStr}</span>
+            ${isDebugOrd ? `<span class="tag" style="background:#EDE9FE;color:#6D28D9;border:1px solid #C4B5FD;">🧪 调试单（不计营业额）</span>` : ""}
             ${o.nickname ? `<span class="tag">昵称：${escHtml(o.nickname)}</span>` : ""}
             ${customerPhone ? `<a href="tel:${customerTelHref}" class="tag" style="background:#dcfce7;color:#15803d;text-decoration:none;">📞 ${escHtml(customerPhone)}</a>` : ""}
             ${o.spice ? `<span class="tag">口味：${escHtml(o.spice)}</span>` : ""}
@@ -1499,11 +1538,15 @@
           let alertedNewOrder = false;
           if (maxId > lastMaxOrderId) {
             const newOrders = orders.filter(o => (Number(o.id) || 0) > lastMaxOrderId);
+            const realNewOrders = newOrders.filter(o => !isDebugOrderNote(o.note));
             lastMaxOrderId = maxId;
-            playOrderAlert(newOrders.length, newOrders[0] || null);
-            alertedNewOrder = true;
+            if (realNewOrders.length > 0) {
+              playOrderAlert(realNewOrders.length, realNewOrders[0] || null);
+              alertedNewOrder = true;
+            }
           }
           orders.forEach(o => {
+            if (isDebugOrderNote(o.note)) return;
             const arrivingKey = o.courier_arriving_at ? `${o.id}_${o.courier_arriving_at}` : "";
             if (arrivingKey && !knownArrivingIds.has(arrivingKey)) {
               knownArrivingIds.add(arrivingKey);
@@ -1546,12 +1589,15 @@
         const historyOrders = [];
         let todaySum = 0;
         let todayCount = 0;
+        latestDebugOrderIds = [];
 
         orders.forEach(o => {
+          const isDebugOrd = isDebugOrderNote(o.note);
+          if (isDebugOrd) latestDebugOrderIds.push(o.id);
           const dStr = toDateStr(new Date(o.created_at));
           if (dStr === todayStr) {
             todayOrders.push(o);
-            if (o.status !== "cancelled") {
+            if (o.status !== "cancelled" && !isDebugOrd) {
               todaySum += (o.total_price || 0);
               todayCount += 1;
             }
@@ -1562,6 +1608,21 @@
 
         document.getElementById("todayTotalAmount").textContent = `${todaySum} ₽`;
         document.getElementById("todayOrderCount").textContent = `${todayCount} 单`;
+
+        const debugBar = document.getElementById("debugCleanupBar");
+        if (debugBar) {
+          if (latestDebugOrderIds.length > 0) {
+            debugBar.className = "debug-cleanup-bar";
+            debugBar.style.display = "flex";
+            debugBar.innerHTML = `
+              <span>🧪 当前共有 ${latestDebugOrderIds.length} 笔调试测试单（已自动排除出营业额统计）</span>
+              <button type="button" class="btn btn-gray" style="padding:5px 12px;font-size:12.5px;background:#6D28D9;color:#fff;" onclick="cleanupDebugOrders()">🧹 一键清理全部调试单</button>
+            `;
+          } else {
+            debugBar.style.display = "none";
+            debugBar.innerHTML = "";
+          }
+        }
 
         const todayEl = document.getElementById("todayOrdersList");
         todayEl.innerHTML = todayOrders.length > 0
@@ -2761,7 +2822,68 @@
         document.getElementById("bankPhoneInput").value = map.bank_phone || "+79111341696";
         document.getElementById("bankInfoInput").value = map.bank_transfer_info || "Т-Банк / Сбербанк · +79111341696";
         document.getElementById("proofAiRecipientsInput").value = map.proof_ai_recipients || "";
+        await checkDebugPasswordStatus();
       } catch (e) {}
+    }
+
+    async function checkDebugPasswordStatus() {
+      const stEl = document.getElementById("debugPwdStatusText");
+      if (!stEl) return;
+      try {
+        const res = await authFetch(`${SUPABASE_URL}/rpc/has_debug_password`, {
+          method: "POST",
+          headers: HEADERS,
+          body: "{}"
+        });
+        if (!res.ok) {
+          stEl.style.color = "#b45309";
+          stEl.textContent = "⚠️ 请先在 Supabase SQL Editor 执行 supabase_upgrade_v6_debug_auth.sql";
+          return;
+        }
+        const configured = await res.json();
+        if (configured === true) {
+          stEl.style.color = "#15803d";
+          stEl.textContent = "✅ 已设置调试密码（如需修改，请在下方重新输入并保存）";
+        } else {
+          stEl.style.color = "#dc2626";
+          stEl.textContent = "⚠️ 尚未设置调试密码，当前顾客端无法进入调试者模式";
+        }
+      } catch (e) {
+        stEl.style.color = "#64748b";
+        stEl.textContent = "状态检查失败，请确认已执行 supabase_upgrade_v6_debug_auth.sql";
+      }
+    }
+
+    async function saveDebugPassword() {
+      const inputEl = document.getElementById("debugPwdInput");
+      const msgEl = document.getElementById("debugPwdSaveMsg");
+      const pwd = (inputEl ? inputEl.value : "").trim();
+      if (pwd.length < 4) {
+        alert("调试密码至少需要 4 位字符");
+        return;
+      }
+      try {
+        const res = await authFetch(`${SUPABASE_URL}/rpc/set_debug_password`, {
+          method: "POST",
+          headers: HEADERS,
+          body: JSON.stringify({ p_new_password: pwd })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data || data.ok !== true) {
+          alert(res.status === 404
+            ? "请先在 Supabase SQL Editor 执行 supabase_upgrade_v6_debug_auth.sql"
+            : ("保存失败：" + ((data && data.error) || `HTTP ${res.status}`)));
+          return;
+        }
+        inputEl.value = "";
+        if (msgEl) {
+          msgEl.textContent = "已更新 ✓";
+          setTimeout(() => msgEl.textContent = "", 3000);
+        }
+        await checkDebugPasswordStatus();
+      } catch (e) {
+        alert("保存失败：" + (e.message || ""));
+      }
     }
 
     async function saveSettingsBatch(rows, msgElId, successText = "已保存 ✓（点餐页实时生效）") {

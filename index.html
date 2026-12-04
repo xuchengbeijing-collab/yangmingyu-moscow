@@ -221,6 +221,11 @@
     .threshold-tip { margin-top: 8px; padding: 7px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; text-align: center; }
     .threshold-tip.need { background: #FDF7EC; border: 1px dashed #D99B52; color: #A6530A; }
     .threshold-tip.met { background: #F0FDF4; border: 1px solid #BBF7D0; color: #15803D; }
+    .debug-banner { display: none; background: #4C1D95; color: #F5F3FF; border-bottom: 1px solid #6D28D9; padding: 8px 12px; }
+    .debug-banner.show { display: block; }
+    .debug-banner-inner { max-width: 640px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; line-height: 1.4; }
+    .debug-exit-btn { border: 1px solid #C4B5FD; background: #6D28D9; color: #fff; border-radius: 8px; padding: 4px 10px; font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap; flex-shrink: 0; }
+    .debug-order-pill { display: inline-block; background: #EDE9FE; color: #6D28D9; border: 1px solid #C4B5FD; border-radius: 12px; padding: 2px 10px; font-size: 11.5px; font-weight: 800; margin-bottom: 6px; }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
@@ -257,6 +262,13 @@
       </div>
     </div>
   </header>
+
+  <div class="debug-banner" id="debugModeBanner">
+    <div class="debug-banner-inner">
+      <span id="debugBannerText"></span>
+      <button type="button" class="debug-exit-btn" id="debugExitBtn" onclick="exitDebugMode()"></button>
+    </div>
+  </div>
 
   <div class="lottery-banner" id="lotteryBanner">
     <div class="lottery-banner-inner">
@@ -396,6 +408,21 @@
       </div>
       <div class="modal-actions">
         <button class="btn-secondary" id="btnCloseLottery" onclick="closeLotteryModal()"></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="debugAuthModal">
+    <div class="modal" style="max-width:420px;">
+      <h2 id="debugAuthTitle">🔐 调试者模式验证</h2>
+      <p id="debugAuthHint" style="font-size:13px;color:#5C432D;line-height:1.5;margin-bottom:10px;"></p>
+      <div class="field" style="margin-top:8px;">
+        <input type="password" id="debugAuthInput" autocomplete="current-password" onkeydown="if(event.key==='Enter') submitDebugAuth()" />
+      </div>
+      <div id="debugAuthErr" style="font-size:12.5px;color:#DC2626;font-weight:700;min-height:18px;margin-top:6px;"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary" id="btnDebugAuthCancel" onclick="closeDebugAuthModal()"></button>
+        <button type="button" class="btn-primary" style="flex:2;background:#6D28D9;" id="btnDebugAuthSubmit" onclick="submitDebugAuth()"></button>
       </div>
     </div>
   </div>
@@ -631,7 +658,21 @@
         trackSavedTag: "✅ Ссылка отправлена в кафе",
         trackInvalidUrl: "Введите корректную ссылку, начинающуюся с https:// или http://",
         arrivingBtn: "📣 Курьер подъехал ко входу — позвать вынести заказ!",
-        arrivingSentBtn: "✅ Напоминание отправлено в кафе (можно нажать ещё раз)"
+        arrivingSentBtn: "✅ Напоминание отправлено в кафе (можно нажать ещё раз)",
+        debugBannerText: "🧪 Режим отладки: заказы с [DEBUG] (не идут в основной чат и выручку, без паузы 20с)",
+        debugExitBtn: "Выйти",
+        debugOrderPill: "🧪 Тестовый заказ [DEBUG]",
+        debugOnMsg: "🧪 Режим отладки включён",
+        debugOffMsg: "✅ Режим отладки выключен",
+        debugAuthTitle: "🔐 Вход в режим отладки",
+        debugAuthHint: "Введите пароль отладки (задаётся в админ-панели). Заказы получат метку [DEBUG] и не попадут в основной чат и выручку:",
+        debugAuthPh: "Пароль отладки",
+        debugAuthSubmit: "🔓 Войти",
+        debugAuthChecking: "Проверка...",
+        debugAuthEmptyErr: "Введите пароль отладки",
+        debugAuthWrongErr: "Неверный пароль отладки",
+        debugAuthNotCfgErr: "Пароль отладки ещё не задан в админ-панели",
+        debugAuthSqlErr: "Сначала выполните supabase_upgrade_v6_debug_auth.sql"
       },
       zh: {
         shopTitle: "杨铭宇黄焖鸡莫斯科西南店",
@@ -798,7 +839,21 @@
         trackSavedTag: "✅ 已发送跟踪链接给商家",
         trackInvalidUrl: "请输入以 https:// 或 http:// 开头的有效链接",
         arrivingBtn: "📣 快递员快到了，提醒商家出餐到门口！",
-        arrivingSentBtn: "✅ 已提醒商家出餐到门口（可再次点击提醒）"
+        arrivingSentBtn: "✅ 已提醒商家出餐到门口（可再次点击提醒）",
+        debugBannerText: "🧪 调试者模式：下单带 [DEBUG] 标记（不发门店主群、不计营业额、免20秒冷却）",
+        debugExitBtn: "退出调试",
+        debugOrderPill: "🧪 调试测试单 [DEBUG]",
+        debugOnMsg: "🧪 已开启调试者模式（再连点5次店名或点顶部按钮可退出）",
+        debugOffMsg: "✅ 已退出调试者模式",
+        debugAuthTitle: "🔐 调试者模式密码验证",
+        debugAuthHint: "请输入在商家后台设置的调试密码（验证通过后下单带 [DEBUG] 标记，不发门店主群且不计营业额）：",
+        debugAuthPh: "请输入调试密码",
+        debugAuthSubmit: "🔓 验证并进入",
+        debugAuthChecking: "验证中...",
+        debugAuthEmptyErr: "请输入调试密码",
+        debugAuthWrongErr: "调试密码错误，请重试",
+        debugAuthNotCfgErr: "尚未在商家后台设置调试密码（请先登录 admin.html 设置）",
+        debugAuthSqlErr: "请先在 Supabase SQL Editor 执行 supabase_upgrade_v6_debug_auth.sql"
       }
     };
 
@@ -837,6 +892,134 @@
 
     const urlParams = new URLSearchParams(window.location.search);
     const urlTable = urlParams.get("table");
+    const DEBUG_SESSION_KEY = "ymg_debug_authed";
+
+    function initDebugMode() {
+      try { localStorage.removeItem("ymg_debug_mode"); } catch (e) {}
+      const p = urlParams.get("debug");
+      if (p === "0" || p === "false") {
+        sessionStorage.removeItem(DEBUG_SESSION_KEY);
+        return false;
+      }
+      return sessionStorage.getItem(DEBUG_SESSION_KEY) === "1";
+    }
+    let isDebugMode = initDebugMode();
+
+    function renderDebugBanner() {
+      const banner = document.getElementById("debugModeBanner");
+      if (!banner) return;
+      const t = I18N[lang];
+      document.getElementById("debugBannerText").textContent = t.debugBannerText;
+      document.getElementById("debugExitBtn").textContent = t.debugExitBtn;
+      banner.classList.toggle("show", !!isDebugMode);
+    }
+
+    function setDebugMode(enabled) {
+      isDebugMode = !!enabled;
+      if (isDebugMode) sessionStorage.setItem(DEBUG_SESSION_KEY, "1");
+      else sessionStorage.removeItem(DEBUG_SESSION_KEY);
+      renderDebugBanner();
+    }
+
+    function exitDebugMode() {
+      setDebugMode(false);
+      try {
+        const u = new URL(window.location.href);
+        if (u.searchParams.has("debug")) {
+          u.searchParams.delete("debug");
+          window.history.replaceState({}, "", u.toString());
+        }
+      } catch (e) {}
+    }
+
+    function openDebugAuthModal() {
+      const modal = document.getElementById("debugAuthModal");
+      if (!modal) return;
+      const t = I18N[lang];
+      document.getElementById("debugAuthTitle").textContent = t.debugAuthTitle;
+      document.getElementById("debugAuthHint").textContent = t.debugAuthHint;
+      const inputEl = document.getElementById("debugAuthInput");
+      inputEl.placeholder = t.debugAuthPh;
+      inputEl.value = "";
+      document.getElementById("debugAuthErr").textContent = "";
+      document.getElementById("btnDebugAuthCancel").textContent = t.spiceCancel;
+      const btnEl = document.getElementById("btnDebugAuthSubmit");
+      btnEl.disabled = false;
+      btnEl.textContent = t.debugAuthSubmit;
+      modal.classList.add("open");
+      setTimeout(() => inputEl.focus(), 60);
+    }
+
+    function closeDebugAuthModal() {
+      const modal = document.getElementById("debugAuthModal");
+      if (modal) modal.classList.remove("open");
+    }
+
+    async function submitDebugAuth() {
+      const t = I18N[lang];
+      const inputEl = document.getElementById("debugAuthInput");
+      const errEl = document.getElementById("debugAuthErr");
+      const btnEl = document.getElementById("btnDebugAuthSubmit");
+      const pwd = (inputEl ? inputEl.value : "").trim();
+      errEl.textContent = "";
+      if (!pwd) {
+        errEl.textContent = t.debugAuthEmptyErr;
+        inputEl?.focus();
+        return;
+      }
+      btnEl.disabled = true;
+      btnEl.textContent = t.debugAuthChecking;
+      try {
+        const res = await fetch(`${SUPABASE_URL}/rpc/verify_debug_password`, {
+          method: "POST",
+          headers: HEADERS,
+          body: JSON.stringify({ p_password: pwd })
+        });
+        if (res.status === 404) {
+          errEl.textContent = t.debugAuthSqlErr;
+          return;
+        }
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data || data.ok !== true) {
+          if (data && data.error === "NOT_CONFIGURED") {
+            errEl.textContent = t.debugAuthNotCfgErr;
+          } else {
+            errEl.textContent = t.debugAuthWrongErr;
+          }
+          inputEl?.select();
+          return;
+        }
+        setDebugMode(true);
+        closeDebugAuthModal();
+      } catch (e) {
+        errEl.textContent = t.netErr;
+      } finally {
+        btnEl.disabled = false;
+        btnEl.textContent = t.debugAuthSubmit;
+      }
+    }
+
+    function bindDebugSecretTap() {
+      const target = document.getElementById("shopTitle");
+      if (!target) return;
+      let tapCount = 0;
+      let tapTimer = null;
+      target.addEventListener("click", () => {
+        tapCount += 1;
+        clearTimeout(tapTimer);
+        tapTimer = setTimeout(() => { tapCount = 0; }, 1600);
+        if (tapCount >= 5) {
+          tapCount = 0;
+          clearTimeout(tapTimer);
+          if (isDebugMode) {
+            exitDebugMode();
+            alert(I18N[lang].debugOffMsg);
+          } else {
+            openDebugAuthModal();
+          }
+        }
+      });
+    }
 
     function toRmb(rub) {
       if (!cnyToRubRate || cnyToRubRate <= 0) return "0.00";
@@ -903,6 +1086,7 @@
       document.getElementById("btnRefreshLottery").textContent = t.refreshBtn;
       document.getElementById("recoveryTitle").textContent = t.recoveryTitle;
       document.getElementById("recoveryHint").textContent = t.recoveryHint;
+      renderDebugBanner();
       document.getElementById("recOrderNo").placeholder = t.phOrderNo;
       document.getElementById("recPin").placeholder = t.phPin;
       document.getElementById("btnRecoverOrder").textContent = t.recoverBtn;
@@ -2257,7 +2441,7 @@
       const t = I18N[lang];
       const lastTs = Number(localStorage.getItem("last_order_ts") || 0);
       const diff = Math.floor((Date.now() - lastTs) / 1000);
-      if (diff < 20) { alert(t.cooldown(20 - diff)); return; }
+      if (!isDebugMode && diff < 20) { alert(t.cooldown(20 - diff)); return; }
 
       const tableNum = diningMode === "dinein"
         ? document.getElementById("tableSelect").value
@@ -2284,11 +2468,12 @@
         localStorage.setItem("customer_phone", rawPhone);
       }
 
+      const debugTag = isDebugMode ? "[DEBUG]" : "";
       const phoneTag = rawPhone ? `[📞 ${rawPhone}]` : "";
       const preorderTag = isCourier
         ? `[Yandex速递自叫·需线上付款]`
         : (isStrictPreorder ? `[提前自提·已选线上预付${selectedArrival ? "｜" + selectedArrival : ""}]` : "");
-      const note = [phoneTag, preorderTag, rawNote].filter(Boolean).join(" ").slice(0, 240);
+      const note = [debugTag, phoneTag, preorderTag, rawNote].filter(Boolean).join(" ").slice(0, 240);
 
       const orderItems = [];
       let totalPrice = 0;
@@ -2351,7 +2536,9 @@
         });
         if (!res.ok) throw new Error("Submit failed");
 
-        localStorage.setItem("last_order_ts", String(Date.now()));
+        if (!isDebugMode) {
+          localStorage.setItem("last_order_ts", String(Date.now()));
+        }
         saveOrderToLocal({
           order_no: orderNo,
           claim_pin: claimPin,
@@ -2380,6 +2567,7 @@
         succBox.style.display = "block";
         succBox.innerHTML = `
           <div class="success-box">
+            ${isDebugMode ? `<div class="debug-order-pill">${t.debugOrderPill}</div>` : ""}
             <h2>${t.okTitle(orderNo)}</h2>
             <p style="margin-bottom:4px;color:#5C432D;font-size:13px;">${escHtml(nickname)}${rawPhone ? ` · 📞 ${escHtml(rawPhone)}` : ""} · ${escHtml(tableNum)}${spiceSummary ? ` · ${escHtml(spiceSummary)}` : ""}</p>
             <p style="margin-bottom:4px;">${t.okSum(totalPrice, toRmb(totalPrice))}</p>
@@ -3191,6 +3379,10 @@
     }
 
     applyStaticText();
+    bindDebugSecretTap();
+    if ((urlParams.get("debug") === "1" || urlParams.get("debug") === "true") && !isDebugMode) {
+      openDebugAuthModal();
+    }
     loadMenu();
   </script>
 </body>
