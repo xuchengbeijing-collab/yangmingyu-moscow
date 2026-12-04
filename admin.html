@@ -89,6 +89,10 @@
     .cat-group-head.collapsed { border-bottom: none; }
     .cat-group-body { padding: 10px 12px; background: #FBF6EE; }
     .cat-group-body.collapsed { display: none; }
+    .drag-handle { touch-action: none; cursor: grab; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; background: #FDF3E1; border: 1px solid #E5C79B; color: #A6530A; font-size: 16px; font-weight: 800; flex-shrink: 0; user-select: none; -webkit-user-select: none; }
+    .drag-handle:active { cursor: grabbing; background: #C86D14; color: #fff; }
+    .dragging-item { outline: 2px solid #C86D14; background: #FFFBF2 !important; box-shadow: 0 8px 20px rgba(44,30,20,0.18); position: relative; z-index: 10; opacity: 0.96; }
+    .sort-step-btn { padding: 4px 8px; border-radius: 6px; border: 1px solid #DECBB4; background: #fff; color: #5C432D; font-size: 12px; font-weight: 700; cursor: pointer; }
     .upload-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .upload-btn { display: inline-flex; align-items: center; gap: 4px; padding: 7px 12px; border-radius: 8px; background: #FDF3E1; color: #A6530A; border: 1px solid #E5C79B; font-size: 13px; font-weight: 700; cursor: pointer; }
     .upload-thumb { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; border: 1px solid #DECBB4; background: #fff; flex-shrink: 0; }
@@ -139,6 +143,12 @@
       <span>卢布 (₽)</span>
       <button class="btn btn-blue" style="padding:6px 12px;font-size:13px;" onclick="saveRate()">保存汇率</button>
       <span id="rateStatus" style="font-size:12px;color:#16a34a;"></span>
+      <span style="border-left:1px solid #DECBB4;height:18px;margin:0 4px;"></span>
+      <b>📦 打包费(打包/速递)：</b>
+      <input type="number" min="0" step="10" id="packagingFeeInput" value="100" style="width:78px;" title="0表示免打包费" />
+      <span>₽</span>
+      <button class="btn btn-blue" style="padding:6px 12px;font-size:13px;" onclick="savePackagingFee()">保存打包费</button>
+      <span id="packagingFeeStatus" style="font-size:12px;color:#16a34a;"></span>
       <span style="font-size:12px;color:#92400e;margin-left:auto;">（莫斯科时间 10:30 / 22:00 自动语音提醒核对汇率）</span>
     </div>
 
@@ -257,6 +267,8 @@
             <button class="btn btn-green" id="btnToggleLotteryEnabled" onclick="toggleLotteryEnabled()">加载中...</button>
           </div>
           <div style="margin-top:12px;padding-top:12px;border-top:1px solid #e2e8f0;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <span style="font-size:13px;font-weight:700;color:#334155;">🎯 抽奖最低消费 (₽)：</span>
+            <input id="lotteryMinAmountInput" type="number" min="0" step="50" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;width:100px;font-size:13px;" placeholder="1000" title="0表示不限金额" />
             <span style="font-size:13px;font-weight:700;color:#334155;">📍 营业时间：</span>
             <input id="shopHoursInput" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;width:140px;font-size:13px;" placeholder="10:30 - 22:00" />
             <span style="font-size:13px;font-weight:700;color:#334155;">✈️ Telegram 群链接：</span>
@@ -441,8 +453,16 @@
             </div>
           </div>
 
+          <div class="asset-card">
+            <div style="font-weight:700;margin-bottom:6px;">4. 🤖 AI 付款截图自动核验（多模型免费额度自动切换）</div>
+            <div class="edit-field" style="margin-bottom:0;">
+              <label>收款方核对关键词（多个用英文或中文逗号隔开，如微信名、支付宝名、收款手机号或姓名尾字；留空则只核对金额）</label>
+              <input id="proofAiRecipientsInput" placeholder="杨铭宇,黄焖鸡,+79111341696,Сбер,Т-Банк" />
+            </div>
+          </div>
+
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-blue" onclick="saveAssetsTextSettings()">💾 保存支付宝链接与银行转账信息</button>
+            <button type="button" class="btn btn-blue" onclick="saveAssetsTextSettings()">💾 保存收款与 AI 核验设置</button>
             <span id="assetsTextSaveMsg" style="font-size:13px;color:#16a34a;font-weight:600;"></span>
           </div>
         </div>
@@ -595,6 +615,10 @@
     let lastMaxOrderId = 0;
     let hasLoadedInitialOrders = false;
     let isFetchingOrders = false;
+    let adminLotteryMinAmount = 1000;
+    const knownArrivingIds = new Set();
+    const knownProofIds = new Set();
+    const knownMismatchIds = new Set();
     let pollTimer = null;
     let rateTimer = null;
     let currentTab = "today";
@@ -612,6 +636,15 @@
     let wakeLockSentinel = null;
     let keepAliveEnabled = false;
     let speechTimer = null;
+
+    function escHtml(s) {
+      return String(s || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function safeHttpUrl(u) {
+      const s = String(u || "").trim();
+      return /^https?:\/\//i.test(s) ? s : "";
+    }
 
     function toDateStr(d) {
       const y = d.getFullYear();
@@ -691,6 +724,9 @@
       hasLoadedInitialOrders = false;
       isFetchingOrders = false;
       lastMaxOrderId = 0;
+      knownArrivingIds.clear();
+      knownProofIds.clear();
+      knownMismatchIds.clear();
       releaseWakeLock();
       stopKeepAliveAudio();
       stopQrScanner();
@@ -1223,7 +1259,13 @@
           const rows = await res.json();
           rows.forEach(r => {
             if (r.key === "cny_to_rub" && r.value) document.getElementById("rateInput").value = r.value;
+            if (r.key === "packaging_fee" && r.value !== undefined && r.value !== "" && !isNaN(Number(r.value))) {
+              document.getElementById("packagingFeeInput").value = Math.max(0, Math.round(Number(r.value)));
+            }
             if (r.key === "mascot_url" && r.value) syncAdminMascotIcon(r.value);
+            if (r.key === "lottery_min_amount" && r.value !== undefined && r.value !== "" && !isNaN(Number(r.value))) {
+              adminLotteryMinAmount = Math.max(0, Number(r.value));
+            }
           });
         }
       } catch (e) {}
@@ -1239,6 +1281,26 @@
       });
       const tip = document.getElementById("rateStatus");
       if (res.ok) {
+        tip.textContent = "已保存 ✓";
+        setTimeout(() => tip.textContent = "", 2500);
+      } else {
+        alert("保存失败，请检查 settings 表是否已创建");
+      }
+    }
+
+    async function savePackagingFee() {
+      const raw = document.getElementById("packagingFeeInput").value.trim();
+      const val = Number(raw);
+      if (raw === "" || isNaN(val) || val < 0) { alert("请输入有效的打包费金额（≥ 0）"); return; }
+      const fee = Math.round(val);
+      const res = await authFetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
+        method: "POST",
+        headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
+        body: JSON.stringify({ key: "packaging_fee", value: String(fee) })
+      });
+      const tip = document.getElementById("packagingFeeStatus");
+      if (res.ok) {
+        document.getElementById("packagingFeeInput").value = fee;
         tip.textContent = "已保存 ✓";
         setTimeout(() => tip.textContent = "", 2500);
       } else {
@@ -1322,38 +1384,75 @@
           ? `<span class="tag" style="background:#dcfce7;color:#15803d;">🚀 提前自提（已付款，请立即提前备餐）</span>`
           : `<span class="tag" style="background:#fee2e2;color:#b91c1c;">⏳ 提前自提（未确认收款，暂勿提前制作）</span>`;
       }
+      const canLottery = adminLotteryMinAmount <= 0 || Number(o.total_price || 0) >= adminLotteryMinAmount;
+      const proofUrl = safeHttpUrl(o.payment_proof_url);
+      const trackUrl = safeHttpUrl(o.courier_track_url);
       let lotteryBadge = "";
       if (o.lottery_status === "won") {
-        lotteryBadge = `<span class="tag badge-won">🎁 已中奖：${o.lottery_prize || ''} · 编码 ${o.lottery_code || ''}</span>`;
+        lotteryBadge = `<span class="tag badge-won">🎁 已中奖：${escHtml(o.lottery_prize || '')} · 编码 ${escHtml(o.lottery_code || '')}</span>`;
       } else if (o.lottery_status === "lost") {
         lotteryBadge = `<span class="tag badge-muted">🎁 已抽奖：未中奖</span>`;
-      } else if (o.is_paid && o.status !== "cancelled") {
+      } else if (o.is_paid && o.status !== "cancelled" && canLottery) {
         lotteryBadge = `<span class="tag badge-wait">🎁 已解锁待抽奖</span>`;
+      } else if (adminLotteryMinAmount > 0 && o.status !== "cancelled" && !canLottery) {
+        lotteryBadge = `<span class="tag badge-muted">未满 ${adminLotteryMinAmount}₽ 抽奖门槛</span>`;
       }
 
       return `
         <div class="order-card ${o.status}">
           <div class="order-head">
-            <span>订单号：${displayNo}，桌号：${o.table_num}</span>
+            <span>订单号：${displayNo}，桌号：${escHtml(o.table_num)}</span>
             <span>${o.total_price} ₽</span>
           </div>
+          ${o.courier_arriving_at && o.status !== "cancelled" ? `
+            <div style="background:#FEF2F2;border:1.5px solid #B91C1C;color:#991B1B;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:13px;font-weight:800;">
+              📣 顾客提醒：速递员快到了，请出餐到门口！（${formatMoscowDT(o.courier_arriving_at)}）
+            </div>
+          ` : ""}
           <div class="order-meta">
             <span>时间：${timeStr}</span>
-            ${o.nickname ? `<span class="tag">昵称：${o.nickname}</span>` : ""}
-            ${customerPhone ? `<a href="tel:${customerTelHref}" class="tag" style="background:#dcfce7;color:#15803d;text-decoration:none;">📞 ${customerPhone}</a>` : ""}
-            ${o.spice ? `<span class="tag">口味：${o.spice}</span>` : ""}
-            ${o.claim_pin ? `<span class="tag" style="background:#eff6ff;color:#1d4ed8;">🔑 口令：${o.claim_pin}</span>` : ""}
+            ${o.nickname ? `<span class="tag">昵称：${escHtml(o.nickname)}</span>` : ""}
+            ${customerPhone ? `<a href="tel:${customerTelHref}" class="tag" style="background:#dcfce7;color:#15803d;text-decoration:none;">📞 ${escHtml(customerPhone)}</a>` : ""}
+            ${o.spice ? `<span class="tag">口味：${escHtml(o.spice)}</span>` : ""}
+            ${o.claim_pin ? `<span class="tag" style="background:#eff6ff;color:#1d4ed8;">🔑 口令：${escHtml(o.claim_pin)}</span>` : ""}
             ${o.is_paid ? `<span class="tag badge-paid">✅ 已收款</span>` : ""}
+            ${proofUrl ? `<span class="tag" style="background:#eff6ff;color:#1d4ed8;">📸 已传付款截图</span>` : ""}
             ${preorderBadge}
             ${lotteryBadge}
           </div>
           <div class="order-items">
-            ${(o.items || []).map(i => `<div><b>${i.name_zh || i.name}</b>${i.name_zh ? ` / ${i.name}` : ''}${i.spice ? ` <span class="tag" style="background:#fef2f2;color:#b91c1c;">${i.spice}</span>` : ''} × ${i.qty} (${i.price * i.qty} ₽)</div>`).join("")}
+            ${(o.items || []).map(i => `<div><b>${escHtml(i.name_zh || i.name)}</b>${i.name_zh ? ` / ${escHtml(i.name)}` : ''}${i.spice ? ` <span class="tag" style="background:#fef2f2;color:#b91c1c;">${escHtml(i.spice)}</span>` : ''} × ${i.qty} (${i.price * i.qty} ₽)</div>`).join("")}
           </div>
-          ${cleanNote ? `<div class="order-note">备注: ${cleanNote}</div>` : ""}
+          ${cleanNote ? `<div class="order-note">备注: ${escHtml(cleanNote)}</div>` : ""}
+          ${proofUrl ? (() => {
+            const aiSt = o.proof_ai_status || "";
+            const aiSum = o.proof_ai_summary || "";
+            let aiBadge = `<span style="display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:700;background:#F1F5F9;color:#475569;">🤖 AI 核验中 / 未配置</span>`;
+            if (aiSt === "matched") {
+              aiBadge = `<span style="display:inline-block;margin-top:4px;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:700;background:#DCFCE7;color:#15803D;border:1px solid #86EFAC;">${escHtml(aiSum || "✅ AI 核验通过")}</span>`;
+            } else if (aiSt === "mismatch") {
+              aiBadge = `<span style="display:inline-block;margin-top:4px;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:700;background:#FEE2E2;color:#B91C1C;border:1px solid #FCA5A5;">${escHtml(aiSum || "⚠️ AI 发现异常，请人工仔细核对")}</span>`;
+            } else if (aiSum) {
+              aiBadge = `<span style="display:inline-block;margin-top:4px;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:700;background:#FEF3C7;color:#92400E;border:1px solid #FDE68A;">${escHtml(aiSum)}</span>`;
+            }
+            return `
+            <div style="display:flex;align-items:center;gap:10px;background:#F8FAFC;border:1px solid ${aiSt === 'mismatch' ? '#FCA5A5' : (aiSt === 'matched' ? '#86EFAC' : '#CBD5E1')};border-radius:8px;padding:8px 10px;margin-bottom:10px;flex-wrap:wrap;">
+              <a href="${escHtml(proofUrl)}" target="_blank" rel="noopener">
+                <img src="${escHtml(proofUrl)}" alt="付款截图" style="width:64px;height:64px;object-fit:cover;border-radius:6px;border:1px solid #CBD5E1;display:block;" />
+              </a>
+              <div style="font-size:12.5px;color:#334155;flex:1;min-width:180px;">
+                <div style="font-weight:700;">📸 顾客已上传付款截图 · <a href="${escHtml(proofUrl)}" target="_blank" rel="noopener" style="color:#2563eb;font-weight:600;text-decoration:none;">查看大图 ↗</a></div>
+                <div>${aiBadge}</div>
+              </div>
+            </div>
+          `;
+          })() : ""}
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            ${trackUrl ? `
+              <a href="${escHtml(trackUrl)}" target="_blank" rel="noopener" class="btn btn-blue" style="text-decoration:none;">📍 查看骑手实时位置</a>
+            ` : ""}
             ${o.status !== "cancelled" && !o.is_paid ? `
-              <button class="btn btn-amber" onclick="confirmOrderPaid(${o.id})">💰 已收款 / 解锁抽奖</button>
+              <button class="btn btn-amber" onclick="confirmOrderPaid(${o.id})">${canLottery ? "💰 已收款 / 解锁抽奖" : "💰 确认收款"}</button>
             ` : ""}
             ${o.status === "new" ? `
               <button class="btn btn-green" onclick="setOrderStatus(${o.id}, 'done')">✓ 完成 / Готово</button>
@@ -1362,6 +1461,21 @@
           </div>
         </div>
       `;
+    }
+
+    function triggerCustomOrderUpdateAlert(voiceText, notifTitle, notifBody) {
+      if (!voiceEnabled) return;
+      playChimeSound();
+      try {
+        if (navigator.vibrate) navigator.vibrate([320, 120, 320]);
+      } catch (e) {}
+      if ("Notification" in window && Notification.permission === "granted") {
+        try {
+          new Notification(notifTitle, { body: notifBody, icon: "mascot.png" });
+        } catch (e) {}
+      }
+      clearTimeout(speechTimer);
+      speechTimer = setTimeout(() => speakText(voiceText), 700);
     }
 
     async function fetchOrders() {
@@ -1376,10 +1490,55 @@
         if (!hasLoadedInitialOrders) {
           lastMaxOrderId = maxId;
           hasLoadedInitialOrders = true;
-        } else if (maxId > lastMaxOrderId) {
-          const newOrders = orders.filter(o => (Number(o.id) || 0) > lastMaxOrderId);
-          lastMaxOrderId = maxId;
-          playOrderAlert(newOrders.length, newOrders[0] || null);
+          orders.forEach(o => {
+            if (o.courier_arriving_at) knownArrivingIds.add(`${o.id}_${o.courier_arriving_at}`);
+            if (o.payment_proof_url) knownProofIds.add(o.id);
+            if (o.proof_ai_status === "mismatch") knownMismatchIds.add(o.id);
+          });
+        } else {
+          let alertedNewOrder = false;
+          if (maxId > lastMaxOrderId) {
+            const newOrders = orders.filter(o => (Number(o.id) || 0) > lastMaxOrderId);
+            lastMaxOrderId = maxId;
+            playOrderAlert(newOrders.length, newOrders[0] || null);
+            alertedNewOrder = true;
+          }
+          orders.forEach(o => {
+            const arrivingKey = o.courier_arriving_at ? `${o.id}_${o.courier_arriving_at}` : "";
+            if (arrivingKey && !knownArrivingIds.has(arrivingKey)) {
+              knownArrivingIds.add(arrivingKey);
+              if (!alertedNewOrder) {
+                triggerCustomOrderUpdateAlert(
+                  "速递员快到门口了，请尽快出餐",
+                  `📣 速递出餐提醒 #${o.order_no || o.id}`,
+                  "顾客提醒：快递员快到门口了，请准备出餐！"
+                );
+                alertedNewOrder = true;
+              }
+            }
+            if (o.payment_proof_url && !knownProofIds.has(o.id)) {
+              knownProofIds.add(o.id);
+              if (!alertedNewOrder) {
+                triggerCustomOrderUpdateAlert(
+                  "顾客已上传付款截图，请核对",
+                  `📸 收到付款截图 #${o.order_no || o.id}`,
+                  `金额：${o.total_price || 0} ₽，请到后台核对确认收款`
+                );
+                alertedNewOrder = true;
+              }
+            }
+            if (o.proof_ai_status === "mismatch" && !knownMismatchIds.has(o.id)) {
+              knownMismatchIds.add(o.id);
+              if (!alertedNewOrder) {
+                triggerCustomOrderUpdateAlert(
+                  "注意，有一笔付款截图核验异常，请仔细核对",
+                  `⚠️ 付款截图异常告警 #${o.order_no || o.id}`,
+                  o.proof_ai_summary || "金额或收款方可能不匹配，请人工核查"
+                );
+                alertedNewOrder = true;
+              }
+            }
+          });
         }
 
         const todayStr = toDateStr(new Date());
@@ -1448,6 +1607,147 @@
     }
 
     const collapsedAdminCats = new Set();
+    let adminCategoryOrder = [];
+
+    function sortAdminMenuItems() {
+      const idxMap = new Map(adminCategoryOrder.map((k, idx) => [String(k), idx]));
+      adminMenuItems.sort((a, b) => {
+        const ka = String(a.category || "Другое");
+        const kb = String(b.category || "Другое");
+        const ia = idxMap.has(ka) ? idxMap.get(ka) : 999999;
+        const ib = idxMap.has(kb) ? idxMap.get(kb) : 999999;
+        if (ia !== ib) return ia - ib;
+        const sa = Number(a.sort_order) || Number(a.id) || 0;
+        const sb = Number(b.sort_order) || Number(b.id) || 0;
+        if (sa !== sb) return sa - sb;
+        return (Number(a.id) || 0) - (Number(b.id) || 0);
+      });
+    }
+
+    function setMenuSortStatus(text, isError = false) {
+      const el = document.getElementById("menuSortStatus");
+      if (!el) return;
+      el.style.color = isError ? "#dc2626" : "#15803d";
+      el.textContent = text;
+      if (text && !isError) {
+        clearTimeout(el._timer);
+        el._timer = setTimeout(() => { el.textContent = ""; }, 2600);
+      }
+    }
+
+    function attachTouchReorder(container, itemSelector, handleSelector, getOrderSig, onChanged) {
+      if (!container) return;
+      container.querySelectorAll(handleSelector).forEach(handle => {
+        handle.addEventListener("pointerdown", (e) => {
+          const item = handle.closest(itemSelector);
+          if (!item || item.parentElement !== container) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const beforeSig = getOrderSig();
+          item.classList.add("dragging-item");
+
+          const onMove = (ev) => {
+            ev.preventDefault();
+            const y = ev.clientY;
+            if (y < 72) window.scrollBy(0, -10);
+            else if (y > window.innerHeight - 72) window.scrollBy(0, 10);
+
+            const siblings = Array.from(container.children).filter(el => el.matches(itemSelector) && el !== item);
+            for (const sib of siblings) {
+              const rect = sib.getBoundingClientRect();
+              const mid = rect.top + rect.height / 2;
+              if (y < mid && item.compareDocumentPosition(sib) & Node.DOCUMENT_POSITION_PRECEDING) {
+                container.insertBefore(item, sib);
+                break;
+              }
+              if (y > mid && item.compareDocumentPosition(sib) & Node.DOCUMENT_POSITION_FOLLOWING) {
+                container.insertBefore(item, sib.nextSibling);
+                break;
+              }
+            }
+          };
+
+          const onEnd = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onEnd);
+            window.removeEventListener("pointercancel", onEnd);
+            item.classList.remove("dragging-item");
+            if (getOrderSig() !== beforeSig) {
+              onChanged();
+            }
+          };
+
+          window.addEventListener("pointermove", onMove, { passive: false });
+          window.addEventListener("pointerup", onEnd);
+          window.addEventListener("pointercancel", onEnd);
+        });
+      });
+    }
+
+    async function saveCategoryOrderFromDom() {
+      const container = document.getElementById("menuAdminList");
+      if (!container) return;
+      const newOrder = Array.from(container.querySelectorAll(":scope > .cat-group"))
+        .map(el => el.dataset.catKey)
+        .filter(Boolean);
+      adminCategoryOrder = newOrder;
+      sortAdminMenuItems();
+      setMenuSortStatus("正在保存分类顺序...");
+      try {
+        await saveSingleSetting("category_order", JSON.stringify(newOrder));
+        setMenuSortStatus("✅ 分类顺序已保存");
+      } catch (e) {
+        setMenuSortStatus("保存分类顺序失败", true);
+      }
+    }
+
+    async function saveDishOrderFromBody(bodyEl) {
+      if (!bodyEl) return;
+      const rows = Array.from(bodyEl.querySelectorAll(":scope > .menu-row"));
+      const updates = [];
+      rows.forEach((row, idx) => {
+        const id = Number(row.dataset.dishId);
+        const newSort = (idx + 1) * 10;
+        const item = adminMenuItems.find(x => x.id === id);
+        if (item && Number(item.sort_order) !== newSort) {
+          item.sort_order = newSort;
+          updates.push({ id, sort_order: newSort });
+        }
+      });
+      sortAdminMenuItems();
+      if (updates.length === 0) return;
+      setMenuSortStatus("正在保存菜品顺序...");
+      try {
+        const results = await Promise.all(updates.map(u =>
+          authFetch(`${SUPABASE_URL}/menu?id=eq.${u.id}`, {
+            method: "PATCH",
+            headers: HEADERS,
+            body: JSON.stringify({ sort_order: u.sort_order })
+          })
+        ));
+        if (results.some(r => !r.ok)) {
+          throw new Error("请先在 Supabase SQL Editor 执行 supabase_upgrade_v5_menu_sort.sql");
+        }
+        setMenuSortStatus("✅ 菜品顺序已保存");
+      } catch (e) {
+        setMenuSortStatus(e.message || "保存失败", true);
+        alert(e.message || "保存菜品顺序失败，请先执行 supabase_upgrade_v5_menu_sort.sql");
+      }
+    }
+
+    function nudgeDomItem(el, delta, onSave) {
+      if (!el || !el.parentElement) return;
+      const parent = el.parentElement;
+      if (delta < 0) {
+        let prev = el.previousElementSibling;
+        while (prev && !prev.classList.contains(el.classList[0])) prev = prev.previousElementSibling;
+        if (prev) { parent.insertBefore(el, prev); onSave(); }
+      } else {
+        let next = el.nextElementSibling;
+        while (next && !next.classList.contains(el.classList[0])) next = next.nextElementSibling;
+        if (next) { parent.insertBefore(el, next.nextSibling); onSave(); }
+      }
+    }
 
     function renderAdminMenuList() {
       const container = document.getElementById("menuAdminList");
@@ -1455,6 +1755,7 @@
         container.innerHTML = "<p style='color:#64748b;'>暂无菜品，请在上方添加</p>";
         return;
       }
+      sortAdminMenuItems();
       const groups = new Map();
       adminMenuItems.forEach(i => {
         const key = String(i.category || "Другое");
@@ -1465,7 +1766,11 @@
 
       const toolbar = `
         <div class="cat-toolbar">
-          <span style="font-size:13px;color:#475569;font-weight:600;">共 ${groups.size} 个分类，${adminMenuItems.length} 道菜品</span>
+          <div style="font-size:13px;color:#475569;font-weight:600;">
+            共 ${groups.size} 个分类，${adminMenuItems.length} 道菜品
+            <span style="font-size:12px;color:#A6530A;margin-left:6px;">（按住 ⋮⋮ 可上下拖拽排序，也可点 ↑↓ 微调）</span>
+            <span id="menuSortStatus" style="font-size:12px;font-weight:700;margin-left:6px;"></span>
+          </div>
           <div style="display:flex;gap:8px;">
             <button type="button" class="btn btn-gray" style="padding:5px 12px;font-size:12px;" onclick="setAllAdminCategories(false)">全部展开</button>
             <button type="button" class="btn btn-gray" style="padding:5px 12px;font-size:12px;" onclick="setAllAdminCategories(true)">全部折叠</button>
@@ -1479,31 +1784,39 @@
         const safeKey = key.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
         const safeZh = (grp.catZh || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
         html += `
-          <div class="cat-group">
+          <div class="cat-group" data-cat-key="${escHtml(key)}">
             <div class="cat-group-head ${isCollapsed ? 'collapsed' : ''}" onclick="toggleAdminCategory('${safeKey}')">
-              <span>${isCollapsed ? '▸' : '▾'} ${grp.label} <span style="font-size:12px;color:#64748b;font-weight:600;">(${grp.items.length} 道)</span></span>
-              <div style="display:flex;align-items:center;gap:8px;">
-                <button type="button" class="btn btn-amber" style="padding:4px 10px;font-size:12px;" onclick="event.stopPropagation(); openRenameCatModal('${safeKey}', '${safeZh}')">✏️ 改分类名</button>
-                <span style="font-size:12px;color:#A6530A;">${isCollapsed ? '点击展开' : '点击折叠'}</span>
+              <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                <span class="drag-handle cat-drag-handle" title="按住拖动分类顺序" onclick="event.stopPropagation()">⋮⋮</span>
+                <span style="word-break:break-word;">${isCollapsed ? '▸' : '▾'} ${escHtml(grp.label)} <span style="font-size:12px;color:#64748b;font-weight:600;">(${grp.items.length} 道)</span></span>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;" onclick="event.stopPropagation()">
+                <button type="button" class="sort-step-btn" title="上移分类" onclick="nudgeDomItem(this.closest('.cat-group'), -1, saveCategoryOrderFromDom)">↑</button>
+                <button type="button" class="sort-step-btn" title="下移分类" onclick="nudgeDomItem(this.closest('.cat-group'), 1, saveCategoryOrderFromDom)">↓</button>
+                <button type="button" class="btn btn-amber" style="padding:4px 10px;font-size:12px;" onclick="openRenameCatModal('${safeKey}', '${safeZh}')">✏️ 改名</button>
+                <button type="button" class="btn btn-gray" style="padding:4px 8px;font-size:12px;" onclick="toggleAdminCategory('${safeKey}')">${isCollapsed ? '展开' : '折叠'}</button>
               </div>
             </div>
             <div class="cat-group-body ${isCollapsed ? 'collapsed' : ''}">
               ${grp.items.map(i => `
-                <div class="menu-row">
+                <div class="menu-row" data-dish-id="${i.id}">
                   <div style="display:flex;align-items:center;gap:10px;">
-                    ${i.image_url ? `<img src="${i.image_url}" alt="" style="width:48px;height:48px;border-radius:8px;object-fit:cover;border:1px solid #E8D8C3;" onerror="this.style.display='none'" />` : ""}
-                    <div>
+                    <span class="drag-handle dish-drag-handle" title="按住拖动菜品顺序">⋮⋮</span>
+                    ${i.image_url ? `<img src="${escHtml(i.image_url)}" alt="" style="width:48px;height:48px;border-radius:8px;object-fit:cover;border:1px solid #E8D8C3;" onerror="this.style.display='none'" />` : ""}
+                    <div style="flex:1;min-width:0;">
                       <div>
                         ${i.is_hot ? `<span class="tag" style="background:#FEF2F2;color:#B91C1C;margin-right:4px;">🔥 招牌</span>` : ""}
                         ${i.is_addon ? `<span class="tag" style="background:#FDF3E1;color:#A6530A;margin-right:4px;">🥢 加购推荐</span>` : ""}
                         ${i.has_spice ? `<span class="tag" style="background:#FDF7EC;color:#7C4A15;border:1px solid #E5C79B;margin-right:4px;">🌶️ 可选辣度</span>` : ""}
-                        <b>${i.name_zh || i.name}</b>${i.name_zh ? ` / ${i.name}` : ''}
+                        <b>${escHtml(i.name_zh || i.name)}</b>${i.name_zh ? ` / ${escHtml(i.name)}` : ''}
                         — <b>${i.price} ₽</b>
                       </div>
-                      ${(i.description_zh || i.description) ? `<div class="menu-desc-sub">简介：${i.description_zh || ''} ${i.description ? `(${i.description})` : ''}</div>` : ''}
+                      ${(i.description_zh || i.description) ? `<div class="menu-desc-sub">简介：${escHtml(i.description_zh || '')} ${i.description ? `(${escHtml(i.description)})` : ''}</div>` : ''}
                     </div>
                   </div>
-                  <div style="display:flex; gap:6px; flex-wrap:wrap; padding-top:6px; border-top:1px dashed #EFE6DA;">
+                  <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; padding-top:6px; border-top:1px dashed #EFE6DA;">
+                    <button type="button" class="sort-step-btn" title="上移一道" onclick="const b = this.closest('.cat-group-body'); nudgeDomItem(this.closest('.menu-row'), -1, () => saveDishOrderFromBody(b))">↑</button>
+                    <button type="button" class="sort-step-btn" title="下移一道" onclick="const b = this.closest('.cat-group-body'); nudgeDomItem(this.closest('.menu-row'), 1, () => saveDishOrderFromBody(b))">↓</button>
                     <button class="btn ${i.is_hot ? 'btn-red' : 'btn-gray'}" style="padding:6px 10px;font-size:12px;" onclick="toggleMenuField(${i.id}, 'is_hot', ${!i.is_hot})">${i.is_hot ? '🔥 已设招牌' : '设为招牌'}</button>
                     <button class="btn ${i.is_addon ? 'btn-blue' : 'btn-gray'}" style="padding:6px 10px;font-size:12px;" onclick="toggleMenuField(${i.id}, 'is_addon', ${!i.is_addon})">${i.is_addon ? '🥢 已设加购推荐' : '设为加购推荐'}</button>
                     <button class="btn ${i.has_spice ? 'btn-amber' : 'btn-gray'}" style="padding:6px 10px;font-size:12px;" onclick="toggleMenuField(${i.id}, 'has_spice', ${!i.has_spice})">${i.has_spice ? '🌶️ 可选辣度' : '设为可选辣度'}</button>
@@ -1521,6 +1834,23 @@
         `;
       }
       container.innerHTML = html;
+
+      attachTouchReorder(
+        container,
+        ".cat-group",
+        ".cat-drag-handle",
+        () => Array.from(container.querySelectorAll(":scope > .cat-group")).map(el => el.dataset.catKey).join("|"),
+        saveCategoryOrderFromDom
+      );
+      container.querySelectorAll(".cat-group-body").forEach(bodyEl => {
+        attachTouchReorder(
+          bodyEl,
+          ".menu-row",
+          ".dish-drag-handle",
+          () => Array.from(bodyEl.querySelectorAll(":scope > .menu-row")).map(el => el.dataset.dishId).join("|"),
+          () => saveDishOrderFromBody(bodyEl)
+        );
+      });
     }
 
     let renamingCatRu = "";
@@ -1553,9 +1883,15 @@
           })
         });
       }
+      const nextCatRu = newRu || renamingCatRu;
+      const idx = adminCategoryOrder.indexOf(renamingCatRu);
+      if (idx >= 0 && nextCatRu !== renamingCatRu) {
+        adminCategoryOrder[idx] = nextCatRu;
+        saveSingleSetting("category_order", JSON.stringify(adminCategoryOrder)).catch(() => {});
+      }
       if (collapsedAdminCats.has(renamingCatRu)) {
         collapsedAdminCats.delete(renamingCatRu);
-        collapsedAdminCats.add(newRu || renamingCatRu);
+        collapsedAdminCats.add(nextCatRu);
       }
       closeRenameCatModal();
       fetchAdminMenu();
@@ -1576,8 +1912,21 @@
     }
 
     async function fetchAdminMenu() {
-      const res = await authFetch(`${SUPABASE_URL}/menu?select=*&order=id.asc`, { headers: HEADERS });
-      adminMenuItems = await res.json();
+      let [menuRes, catOrderRes] = await Promise.all([
+        authFetch(`${SUPABASE_URL}/menu?select=*&order=sort_order.asc,id.asc`, { headers: HEADERS }),
+        authFetch(`${SUPABASE_URL}/settings?select=value&key=eq.category_order`, { headers: HEADERS })
+      ]);
+      if (!menuRes.ok) {
+        menuRes = await authFetch(`${SUPABASE_URL}/menu?select=*&order=id.asc`, { headers: HEADERS });
+      }
+      adminMenuItems = menuRes.ok ? await menuRes.json() : [];
+      if (catOrderRes.ok) {
+        try {
+          const rows = await catOrderRes.json();
+          const parsed = rows[0] && rows[0].value ? JSON.parse(rows[0].value) : [];
+          if (Array.isArray(parsed)) adminCategoryOrder = parsed;
+        } catch (e) {}
+      }
       renderAdminMenuList();
     }
 
@@ -1681,11 +2030,22 @@
       const has_spice = document.getElementById("mHasSpice").checked;
       if (!name || !price || price <= 0) { alert("请至少填写俄文菜名和有效价格"); return; }
 
-      const res = await authFetch(`${SUPABASE_URL}/menu`, {
+      const maxSort = adminMenuItems
+        .filter(i => String(i.category || "Другое") === category)
+        .reduce((m, i) => Math.max(m, Number(i.sort_order) || Number(i.id) || 0), 0);
+      const basePayload = { name, name_zh, category, category_zh, price, description, description_zh, image_url, is_hot, is_addon, has_spice, available: true };
+      let res = await authFetch(`${SUPABASE_URL}/menu`, {
         method: "POST",
         headers: HEADERS,
-        body: JSON.stringify({ name, name_zh, category, category_zh, price, description, description_zh, image_url, is_hot, is_addon, has_spice, available: true })
+        body: JSON.stringify({ ...basePayload, sort_order: maxSort + 10 })
       });
+      if (!res.ok) {
+        res = await authFetch(`${SUPABASE_URL}/menu`, {
+          method: "POST",
+          headers: HEADERS,
+          body: JSON.stringify(basePayload)
+        });
+      }
       if (!res.ok) {
         alert("添加失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v2.sql 新增菜品字段。");
         return;
@@ -1967,6 +2327,9 @@
           const rows = await setRes.json();
           const enRow = rows.find(r => r.key === "lottery_enabled");
           lotteryEnabled = !enRow ? true : enRow.value === "true";
+          const minRow = rows.find(r => r.key === "lottery_min_amount");
+          adminLotteryMinAmount = (minRow && minRow.value !== "" && !isNaN(Number(minRow.value))) ? Math.max(0, Number(minRow.value)) : 1000;
+          document.getElementById("lotteryMinAmountInput").value = adminLotteryMinAmount;
           const hrsRow = rows.find(r => r.key === "shop_hours");
           document.getElementById("shopHoursInput").value = hrsRow ? hrsRow.value : "10:30 - 22:00";
           const tgRow = rows.find(r => r.key === "telegram_url");
@@ -1984,18 +2347,23 @@
     async function saveShopPromoSettings() {
       const hours = document.getElementById("shopHoursInput").value.trim() || "10:30 - 22:00";
       const tg = document.getElementById("telegramUrlInput").value.trim();
+      const rawMin = document.getElementById("lotteryMinAmountInput").value.trim();
+      const minAmt = rawMin === "" || isNaN(Number(rawMin)) ? 1000 : Math.max(0, Number(rawMin));
       const res = await authFetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
         method: "POST",
         headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
         body: JSON.stringify([
           { key: "shop_hours", value: hours },
-          { key: "telegram_url", value: tg }
+          { key: "telegram_url", value: tg },
+          { key: "lottery_min_amount", value: String(minAmt) }
         ])
       });
       const msg = document.getElementById("promoSaveMsg");
       if (res.ok) {
+        adminLotteryMinAmount = minAmt;
         msg.textContent = "已保存 ✓";
         setTimeout(() => msg.textContent = "", 2500);
+        fetchOrders();
       } else {
         alert("保存失败");
       }
@@ -2392,6 +2760,7 @@
         document.getElementById("alipayUrlInput").value = map.alipay_url || "";
         document.getElementById("bankPhoneInput").value = map.bank_phone || "+79111341696";
         document.getElementById("bankInfoInput").value = map.bank_transfer_info || "Т-Банк / Сбербанк · +79111341696";
+        document.getElementById("proofAiRecipientsInput").value = map.proof_ai_recipients || "";
       } catch (e) {}
     }
 
@@ -2469,10 +2838,12 @@
       const alipay_url = document.getElementById("alipayUrlInput").value.trim();
       const bank_phone = document.getElementById("bankPhoneInput").value.trim() || "+79111341696";
       const bank_transfer_info = document.getElementById("bankInfoInput").value.trim();
+      const proof_ai_recipients = document.getElementById("proofAiRecipientsInput").value.trim();
       await saveSettingsBatch([
         { key: "alipay_url", value: alipay_url },
         { key: "bank_phone", value: bank_phone },
-        { key: "bank_transfer_info", value: bank_transfer_info }
+        { key: "bank_transfer_info", value: bank_transfer_info },
+        { key: "proof_ai_recipients", value: proof_ai_recipients }
       ], "assetsTextSaveMsg");
     }
 

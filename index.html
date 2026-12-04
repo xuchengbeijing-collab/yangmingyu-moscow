@@ -12,7 +12,7 @@
   <meta property="og:type" content="website" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background: #FBF6EE; color: #2C1E14; padding-bottom: 154px; }
+    body { background: #FBF6EE; color: #2C1E14; padding-bottom: 184px; }
     .container { max-width: 640px; margin: 0 auto; }
 
     header { background: #C86D14; color: #fff; padding: 12px 16px; position: sticky; top: 0; z-index: 10; box-shadow: 0 2px 8px rgba(44,30,20,0.14); }
@@ -45,7 +45,10 @@
     .sold-tag { font-size: 12px; color: #B91C1C; font-weight: 600; }
 
     .cart-bar { position: fixed; bottom: 0; left: 0; right: 0; background: #fff; border-top: 1px solid #E8D8C3; padding: 8px 16px 12px; z-index: 20; box-shadow: 0 -2px 10px rgba(44,30,20,0.06); }
-    .cart-bar-inner { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    .cart-bar-inner { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+    .cart-threshold-bar { width: 100%; font-size: 11.5px; font-weight: 700; text-align: center; padding: 4px 8px; border-radius: 6px; }
+    .cart-threshold-bar.need { background: #FDF7EC; border: 1px dashed #D99B52; color: #A6530A; }
+    .cart-threshold-bar.met { background: #F0FDF4; border: 1px solid #BBF7D0; color: #15803D; }
     .cart-summary-row { width: 100%; display: flex; justify-content: space-between; align-items: center; cursor: pointer; padding: 5px 10px; border-radius: 8px; background: #FDF7EC; border: 1px solid #E8D8C3; }
     .cart-left { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #5C432D; font-weight: 600; }
     .cart-badge { background: #C86D14; color: #fff; font-size: 12px; padding: 2px 7px; border-radius: 12px; }
@@ -168,7 +171,7 @@
     .recovery-row input { flex: 1; min-width: 120px; padding: 9px 10px; border: 1px solid #DECBB4; border-radius: 8px; font-size: 14px; background: #fff; color: #2C1E14; }
 
     .mode-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
-    .mode-tab { padding: 10px 6px; border-radius: 10px; border: 1.5px solid #DECBB4; background: #fff; font-size: 13px; font-weight: 700; color: #5C432D; cursor: pointer; text-align: center; }
+    .mode-tab { padding: 9px 6px; border-radius: 10px; border: 1.5px solid #DECBB4; background: #fff; font-size: 13px; font-weight: 700; color: #5C432D; cursor: pointer; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; }
     .mode-tab.active { background: #FDF3E1; border-color: #C86D14; color: #A6530A; }
 
     .pin-mini-bar { background: #FDF7EC; border: 1px solid #E5C79B; border-radius: 8px; padding: 7px 10px; font-size: 12.5px; color: #5C432D; margin: 8px 0 12px; display: flex; justify-content: center; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -195,9 +198,29 @@
     .pay-panel { background: #fff; border: 1px solid #E8D8C3; border-radius: 10px; padding: 10px; text-align: center; }
     .pay-amt-bar { display: flex; justify-content: center; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; font-size: 14px; font-weight: 800; color: #A6530A; }
     .pay-copy-btn { border: 1px solid #E5C79B; background: #FDF3E1; color: #7C4A15; border-radius: 8px; padding: 4px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .pay-qr-row { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+    .pay-qr-row .pay-qr { width: 144px; height: 144px; margin: 0; flex-shrink: 0; }
+    .pay-order-note-box { background: #FEF2F2; border: 1.5px solid #F87171; border-radius: 10px; padding: 8px 9px; margin: 6px 0; text-align: left; }
+    .pay-order-note-box.side { flex: 1; min-width: 108px; margin: 0; }
+    .pay-order-note-title { font-size: 12.5px; font-weight: 800; color: #DC2626; line-height: 1.38; }
+    .pay-order-note-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+    .pay-order-no-code { font-family: monospace; font-size: 13.5px; font-weight: 800; color: #B91C1C; background: #FEE2E2; padding: 2px 7px; border-radius: 6px; letter-spacing: 0.4px; }
+    .pay-copy-order-btn { border: none; background: #DC2626; color: #fff; border-radius: 7px; padding: 4px 9px; font-size: 11.5px; font-weight: 800; cursor: pointer; white-space: nowrap; }
     .pay-bank-box { background: #FBF6EE; border: 1px solid #E8D8C3; border-radius: 10px; padding: 12px 10px; margin: 6px 0; }
     .pay-bank-phone { font-family: monospace; font-size: 19px; font-weight: 800; color: #2C1E14; letter-spacing: 0.5px; margin: 4px 0 8px; word-break: break-all; }
     .pay-alipay-jump { display: inline-block; width: 100%; background: #C86D14; color: #fff; text-decoration: none; padding: 10px 12px; border-radius: 10px; font-size: 14px; font-weight: 700; margin-bottom: 8px; }
+    .proof-box { margin-top: 10px; padding: 10px; border-radius: 10px; background: #FBF6EE; border: 1px dashed #D99B52; text-align: left; }
+    .proof-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .proof-thumb { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; border: 1px solid #DECBB4; background: #fff; flex-shrink: 0; }
+    .btn-proof-upload { display: inline-flex; align-items: center; gap: 4px; padding: 8px 12px; border-radius: 8px; background: #2C1E14; color: #FDF3E1; font-size: 12.5px; font-weight: 700; cursor: pointer; border: none; }
+    .courier-track-box { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #E5C79B; }
+    .courier-track-row { display: flex; gap: 6px; margin-top: 6px; }
+    .courier-track-row input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid #DECBB4; border-radius: 8px; font-size: 13px; background: #fff; color: #2C1E14; }
+    .btn-arriving { width: 100%; margin-top: 8px; padding: 10px 12px; border-radius: 10px; border: none; background: #B91C1C; color: #fff; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+    .btn-arriving.sent { background: #15803D; }
+    .threshold-tip { margin-top: 8px; padding: 7px 10px; border-radius: 8px; font-size: 12px; font-weight: 700; text-align: center; }
+    .threshold-tip.need { background: #FDF7EC; border: 1px dashed #D99B52; color: #A6530A; }
+    .threshold-tip.met { background: #F0FDF4; border: 1px solid #BBF7D0; color: #15803D; }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
@@ -258,6 +281,7 @@
   <div class="cart-bar">
     <div class="cart-bar-inner">
       <div class="fixed-store-strip" id="fixedStoreStrip" onclick="openStoreInfoModal()"></div>
+      <div class="cart-threshold-bar need" id="cartThresholdHint" style="display:none;"></div>
       <div class="cart-summary-row" onclick="openCartDrawer()">
         <div class="cart-left">
           <span>🛒</span>
@@ -378,7 +402,8 @@
 
   <script>
     // ================= Supabase 配置（新项目 yangmingyu_lottery_version） =================
-    const SUPABASE_URL = "https://cknyzylkpravkntgqcgf.supabase.co/rest/v1";
+    const SUPABASE_ORIGIN = "https://cknyzylkpravkntgqcgf.supabase.co";
+    const SUPABASE_URL = `${SUPABASE_ORIGIN}/rest/v1`;
     const SUPABASE_KEY = "sb_publishable_doDI2rTQqOkngzzKMm08yw_mDWm_JWi";
     const HEADERS = {
       "apikey": SUPABASE_KEY,
@@ -565,6 +590,8 @@
         payTabBank: "🏦 Карта (СБП)",
         payCopyAmt: "📋 Копировать сумму",
         payCopyPhone: "📋 Копировать номер",
+        payCopyOrderNo: "📋 Копировать №",
+        payOrderNoteTip: "❗ При оплате обязательно укажите номер заказа в комментарии:",
         payCopied: "✓ Скопировано!",
         payWechatHint: "В WeChat нажмите и удерживайте QR-код. В браузере — сохраните фото и откройте «Сканировать» в WeChat.",
         payAlipayJumpBtn: "💙 Открыть Alipay для оплаты",
@@ -576,6 +603,8 @@
         modeTakeaway: "🥡 С собой",
         modeCourier: "🚚 Доставка",
         labelDiningMode: "Способ получения (堂食 / 打包 / 速递):",
+        packagingFeeLine: "🥡 Упаковка (самовывоз / доставка)",
+        packagingFeeNotice: (fee) => `🥡 Упаковка для самовывоза и доставки: +${fee} ₽ (учтено в сумме выше)`,
         pinCompactLine: (pin) => `🔑 Код заказа: <span class="pin-mini-code">${pin}</span> (сохранён, можно сделать скрин)`,
         stepPayStrictTitle: "Оплатите заказ по QR-коду",
         stepPayNormalTitle: "Оплата заказа (онлайн или на кассе)",
@@ -583,7 +612,26 @@
         stepCourierTitle: "Вызовите курьера Яндекс Доставки",
         stepLotteryTitle: "Розыгрыш приза (откроется после оплаты)",
         stepLotteryWait: "⏳ После подтверждения оплаты кассиром здесь появится колесо удачи.",
-        closeSuccessKeepOrder: "Вернуться в меню (розыгрыш останется в «🎁 Розыгрыш»)"
+        closeSuccessKeepOrder: "Вернуться в меню (розыгрыш останется в «🎁 Розыгрыш»)",
+        poolTitleWithMin: (minAmt) => minAmt > 0 ? `🎁 От ${minAmt}₽:` : "🎁 Призы сейчас:",
+        thresholdZeroTip: (minAmt) => `🎁 Закажите от ${minAmt} ₽ — откроется колесо удачи!`,
+        thresholdNeedTip: (diff, minAmt) => `🎁 Добавьте ещё на ${diff} ₽, чтобы открыть розыгрыш (от ${minAmt} ₽)!`,
+        thresholdMetTip: (minAmt) => `🎉 Сумма от ${minAmt} ₽ — после подтверждения оплаты откроется розыгрыш!`,
+        belowThresholdText: (minAmt) => `🎁 Розыгрыш доступен при заказе от ${minAmt} ₽ (сумма этого заказа ниже порога).`,
+        errBelowThreshold: (minAmt) => `Розыгрыш доступен только при заказе от ${minAmt} ₽`,
+        proofTitle: "📸 Скриншот оплаты (для быстрой проверки):",
+        proofUploadBtn: "📤 Загрузить скриншот оплаты",
+        proofReuploadBtn: "🔄 Заменить скриншот",
+        proofUploading: "Загрузка фото...",
+        proofUploadedOk: "✅ Скриншот загружен — кассир скоро проверит!",
+        proofUploadErr: "Не удалось загрузить скриншот, попробуйте ещё раз",
+        trackSelfWatchWarn: "⚠️ Пожалуйста, сами тоже следите за курьером в приложении Yandex Go! Ссылку «Поделиться маршрутом» можно вставить ниже для кафе, а когда курьер подъедет ко входу — нажмите красную кнопку ниже:",
+        trackInputPh: "Вставьте ссылку Yandex Доставки (https://...)",
+        trackSaveBtn: "Сохранить",
+        trackSavedTag: "✅ Ссылка отправлена в кафе",
+        trackInvalidUrl: "Введите корректную ссылку, начинающуюся с https:// или http://",
+        arrivingBtn: "📣 Курьер подъехал ко входу — позвать вынести заказ!",
+        arrivingSentBtn: "✅ Напоминание отправлено в кафе (можно нажать ещё раз)"
       },
       zh: {
         shopTitle: "杨铭宇黄焖鸡莫斯科西南店",
@@ -709,6 +757,8 @@
         payTabBank: "🏦 俄卡转账(СБП)",
         payCopyAmt: "📋 复制金额",
         payCopyPhone: "📋 复制手机号",
+        payCopyOrderNo: "📋 复制订单号",
+        payOrderNoteTip: "❗ 付款时请务必备注订单号：",
         payCopied: "✓ 已复制！",
         payWechatHint: "微信内长按图片即可识别；手机浏览器可截屏/保存图片后打开微信「扫一扫」。",
         payAlipayJumpBtn: "💙 一键打开支付宝付款",
@@ -720,6 +770,8 @@
         modeTakeaway: "🥡 打包自提",
         modeCourier: "🚚 Yandex 速递",
         labelDiningMode: "用餐 / 取餐方式：",
+        packagingFeeLine: "🥡 打包费（打包 / 速递）",
+        packagingFeeNotice: (fee) => `🥡 选择打包或速递需加收打包费 +${fee} ₽（已计入上方总价）`,
         pinCompactLine: (pin) => `🔑 找回口令：<span class="pin-mini-code">${pin}</span>（本机已自动保存）`,
         stepPayStrictTitle: "请先扫码支付餐费（收款后才备餐）",
         stepPayNormalTitle: "支付餐费（可线上扫码或线下付款）",
@@ -727,7 +779,26 @@
         stepCourierTitle: "呼叫 Yandex 快递员到店取餐",
         stepLotteryTitle: "确认收款后旋转幸运大转盘",
         stepLotteryWait: "⏳ 商家确认收款后，这里会自动变成转盘抽奖按钮。",
-        closeSuccessKeepOrder: "先返回菜单（订单已保存，稍后可点顶部「🎁 抽奖/券」）"
+        closeSuccessKeepOrder: "先返回菜单（订单已保存，稍后可点顶部「🎁 抽奖/券」）",
+        poolTitleWithMin: (minAmt) => minAmt > 0 ? `🎁 满${minAmt}₽抽：` : "🎁 消费即抽：",
+        thresholdZeroTip: (minAmt) => `🎁 消费满 ${minAmt} ₽ 即可解锁幸运大转盘抽奖！`,
+        thresholdNeedTip: (diff, minAmt) => `🎁 再加 ${diff} ₽ 即可满 ${minAmt} ₽ 解锁幸运大转盘抽奖！`,
+        thresholdMetTip: (minAmt) => `🎉 本单已满 ${minAmt} ₽，付款确认后即可参与幸运大转盘！`,
+        belowThresholdText: (minAmt) => `🎁 消费满 ${minAmt} ₽ 才可参加抽奖（本单未满门槛，欢迎下次凑单参与）。`,
+        errBelowThreshold: (minAmt) => `本活动需消费满 ${minAmt} ₽ 才可抽奖`,
+        proofTitle: "📸 上传付款截图（方便商家快速核对收款）：",
+        proofUploadBtn: "📤 上传付款截图",
+        proofReuploadBtn: "🔄 重新上传截图",
+        proofUploading: "正在压缩上传...",
+        proofUploadedOk: "✅ 付款截图已上传，等待商家确认收款",
+        proofUploadErr: "上传失败，请稍后重试或联系店员",
+        trackSelfWatchWarn: "⚠️ 请务必同时在 Yandex Go App 内自己留意骑手位置！您可以把「分享行程」链接贴到下方供商家查看，当骑手快到门口时，请点下方红色按钮提醒商家送出门口：",
+        trackInputPh: "粘贴 Yandex 速递分享链接（https://...）",
+        trackSaveBtn: "保存链接",
+        trackSavedTag: "✅ 已发送跟踪链接给商家",
+        trackInvalidUrl: "请输入以 https:// 或 http:// 开头的有效链接",
+        arrivingBtn: "📣 快递员快到了，提醒商家出餐到门口！",
+        arrivingSentBtn: "✅ 已提醒商家出餐到门口（可再次点击提醒）"
       }
     };
 
@@ -747,6 +818,9 @@
     let shopHours = "10:30 - 22:00";
     let telegramUrl = "";
     let lotteryEnabled = true;
+    let lotteryMinAmount = 1000;
+    let packagingFee = 100;
+    let categoryOrder = [];
     let poolSummary = [];
     let diningMode = "dinein";
     let preorderMode = "online";
@@ -786,6 +860,12 @@
       renderLotteryBanner();
       if (document.getElementById("lotteryModal").classList.contains("open")) {
         renderMyOrdersList();
+      }
+      if (document.getElementById("cartModal").classList.contains("open") &&
+          document.getElementById("checkoutFormBox").style.display !== "none") {
+        renderDiningModeTabs();
+        onTableSelectChange();
+        renderCheckoutSummary();
       }
       if (activeSuccessOrder) {
         refreshSuccessLotteryBox();
@@ -861,14 +941,20 @@
       }
     }
 
+    function getPackagingFeeForMode(mode = diningMode) {
+      return (mode === "takeaway" || mode === "courier") ? Math.max(0, Math.round(Number(packagingFee) || 0)) : 0;
+    }
+
     function renderDiningModeTabs() {
       const el = document.getElementById("diningModeTabs");
       if (!el) return;
       const t = I18N[lang];
+      const fee = Math.max(0, Math.round(Number(packagingFee) || 0));
+      const feeTag = fee > 0 ? `<div style="font-size:10.5px;font-weight:700;color:#B45309;margin-top:2px;">+${fee} ₽</div>` : "";
       const modes = [
         { id: "dinein", label: t.modeDinein },
-        { id: "takeaway", label: t.modeTakeaway },
-        { id: "courier", label: t.modeCourier }
+        { id: "takeaway", label: `${t.modeTakeaway}${feeTag}` },
+        { id: "courier", label: `${t.modeCourier}${feeTag}` }
       ];
       el.innerHTML = modes.map(m =>
         `<button type="button" class="mode-tab ${diningMode === m.id ? 'active' : ''}" onclick="setDiningMode('${m.id}')">${m.label}</button>`
@@ -879,6 +965,7 @@
       diningMode = mode;
       renderDiningModeTabs();
       onTableSelectChange();
+      renderCheckoutSummary();
     }
 
     function dishAllowsSpice(item) {
@@ -980,6 +1067,25 @@
       });
     }
 
+    function sortMenuData() {
+      if (!Array.isArray(menuData) || menuData.length === 0) return;
+      const rankMap = new Map();
+      if (Array.isArray(categoryOrder)) {
+        categoryOrder.forEach((cat, idx) => rankMap.set(cat, idx));
+      }
+      menuData.sort((a, b) => {
+        const ca = (a.category || "").trim() || "Другое";
+        const cb = (b.category || "").trim() || "Другое";
+        const ra = rankMap.has(ca) ? rankMap.get(ca) : Number.MAX_SAFE_INTEGER;
+        const rb = rankMap.has(cb) ? rankMap.get(cb) : Number.MAX_SAFE_INTEGER;
+        if (ra !== rb) return ra - rb;
+        const sa = Number.isFinite(Number(a.sort_order)) ? Number(a.sort_order) : Number(a.id || 0);
+        const sb = Number.isFinite(Number(b.sort_order)) ? Number(b.sort_order) : Number(b.id || 0);
+        if (sa !== sb) return sa - sb;
+        return Number(a.id || 0) - Number(b.id || 0);
+      });
+    }
+
     async function loadRate() {
       try {
         const res = await fetch(`${SUPABASE_URL}/settings?select=key,value`, { headers: HEADERS });
@@ -996,6 +1102,18 @@
             if (r.key === "shop_lon" && r.value) shopLon = r.value;
             if (r.key === "telegram_url") telegramUrl = r.value || "";
             if (r.key === "lottery_enabled") lotteryEnabled = r.value === "true";
+            if (r.key === "lottery_min_amount" && r.value !== undefined && r.value !== "" && !isNaN(Number(r.value))) {
+              lotteryMinAmount = Math.max(0, Number(r.value));
+            }
+            if (r.key === "packaging_fee" && r.value !== undefined && r.value !== "" && !isNaN(Number(r.value))) {
+              packagingFee = Math.max(0, Math.round(Number(r.value)));
+            }
+            if (r.key === "category_order") {
+              try {
+                const parsed = JSON.parse(r.value || "[]");
+                if (Array.isArray(parsed)) categoryOrder = parsed;
+              } catch (e) {}
+            }
             if (r.key === "mascot_url") mascotUrl = r.value || "mascot.png";
             if (r.key === "host_qr_url") hostQrUrl = r.value || "host.png";
             if (r.key === "wechat_pay_qr_url") wechatPayQrUrl = r.value || "pay_qr.png";
@@ -1006,10 +1124,21 @@
             if (r.key === "bank_qr_url") bankQrUrl = r.value || "";
           });
           applyBrandAssets();
+          sortMenuData();
+          renderCategories();
+          renderMenu();
+          updateCartBar();
+          renderPoolShowcase();
           renderFixedStoreStrip();
           renderStoreFooterCard();
           if (document.getElementById("storeInfoModal").classList.contains("open")) {
             document.getElementById("storeModalBody").innerHTML = buildStoreDetailsHtml(true);
+          }
+          if (document.getElementById("cartModal").classList.contains("open") &&
+              document.getElementById("checkoutFormBox").style.display !== "none") {
+            renderDiningModeTabs();
+            onTableSelectChange();
+            renderCheckoutSummary();
           }
           if (activeSuccessOrder && document.getElementById("orderSuccessBox").style.display !== "none") {
             renderPaymentMethodBox(activeSuccessOrder.total_price || 0);
@@ -1058,7 +1187,7 @@
         box.classList.remove("show");
         return;
       }
-      inner.innerHTML = `<span class="pool-label">${t.poolTitle}</span>` + availablePrizes.map(p => {
+      inner.innerHTML = `<span class="pool-label">${t.poolTitleWithMin(lotteryMinAmount)}</span>` + availablePrizes.map(p => {
         const name = lang === "zh" ? (p.name_zh || p.name_ru) : (p.name_ru || p.name_zh);
         const rem = p.remaining_count !== null ? ` <b>(${t.poolLeft(p.remaining_count)})</b>` : "";
         return `<span class="pool-pill">${name}${rem}</span>`;
@@ -1670,12 +1799,16 @@
     async function loadMenu() {
       await Promise.all([loadRate(), loadPoolShowcase()]);
       try {
-        const res = await fetch(`${SUPABASE_URL}/menu?select=*&order=id.asc`, { headers: HEADERS });
+        let res = await fetch(`${SUPABASE_URL}/menu?select=*&order=sort_order.asc,id.asc`, { headers: HEADERS });
+        if (!res.ok) {
+          res = await fetch(`${SUPABASE_URL}/menu?select=*&order=id.asc`, { headers: HEADERS });
+        }
         if (!res.ok) {
           const errBody = await res.text().catch(() => "");
           throw new Error(`HTTP ${res.status} ${errBody}`);
         }
         menuData = await res.json();
+        sortMenuData();
         applyStaticText();
         renderCategories();
         renderMenu();
@@ -1815,6 +1948,27 @@
       document.getElementById("totalRmb").textContent = `(≈ ¥${toRmb(total)})`;
       document.getElementById("cartBadge").textContent = count;
       document.getElementById("openCartBtn").disabled = count === 0;
+
+      const hintEl = document.getElementById("cartThresholdHint");
+      if (hintEl) {
+        if (!lotteryEnabled || lotteryMinAmount <= 0) {
+          hintEl.style.display = "none";
+          hintEl.textContent = "";
+        } else {
+          const t = I18N[lang];
+          hintEl.style.display = "block";
+          if (total <= 0) {
+            hintEl.className = "cart-threshold-bar need";
+            hintEl.textContent = t.thresholdZeroTip(lotteryMinAmount);
+          } else if (total < lotteryMinAmount) {
+            hintEl.className = "cart-threshold-bar need";
+            hintEl.textContent = t.thresholdNeedTip(lotteryMinAmount - total, lotteryMinAmount);
+          } else {
+            hintEl.className = "cart-threshold-bar met";
+            hintEl.textContent = t.thresholdMetTip(lotteryMinAmount);
+          }
+        }
+      }
     }
 
     function openCartDrawer() {
@@ -1824,6 +1978,21 @@
 
     function closeCartDrawer() {
       document.getElementById("cartDrawerModal").classList.remove("open");
+    }
+
+    function orderMeetsLotteryThreshold(ord, overrideMin) {
+      const minAmt = (overrideMin !== undefined && overrideMin !== null) ? Number(overrideMin) : lotteryMinAmount;
+      if (!minAmt || minAmt <= 0) return true;
+      return Number((ord && ord.total_price) || 0) >= minAmt;
+    }
+
+    function renderThresholdTipHtml(total) {
+      if (!lotteryEnabled || lotteryMinAmount <= 0 || total <= 0) return "";
+      const t = I18N[lang];
+      if (total < lotteryMinAmount) {
+        return `<div class="threshold-tip need">${t.thresholdNeedTip(lotteryMinAmount - total, lotteryMinAmount)}</div>`;
+      }
+      return `<div class="threshold-tip met">${t.thresholdMetTip(lotteryMinAmount)}</div>`;
     }
 
     function renderCartDrawer() {
@@ -1860,6 +2029,7 @@
         `;
       }
       html += `<div class="order-item-row" style="font-size:16px;border-bottom:none;"><b>${I18N[lang].total}</b><b style="color:#B45309;">${total} ₽ <span class="rmb-sub">(≈ ¥${toRmb(total)})</span></b></div>`;
+      html += renderThresholdTipHtml(total);
       listEl.innerHTML = html;
     }
 
@@ -1878,7 +2048,13 @@
         total += item.price * qty;
         html += `<div class="order-item-row"><span>${getField(item, "name")} × ${qty} ${spiceBtn}</span><b>${item.price * qty} ₽</b></div>`;
       }
+      const pkgFee = getPackagingFeeForMode(diningMode);
+      if (pkgFee > 0) {
+        total += pkgFee;
+        html += `<div class="order-item-row" style="color:#92400E;"><span>${I18N[lang].packagingFeeLine}</span><b>${pkgFee} ₽</b></div>`;
+      }
       html += `<div class="order-item-row" style="font-size:16px"><b>${I18N[lang].total}</b><b style="color:#B45309;">${total} ₽ <span class="rmb-sub">(≈ ¥${toRmb(total)})</span></b></div>`;
+      html += renderThresholdTipHtml(total);
       listEl.innerHTML = html;
       renderUpsellChips();
     }
@@ -1980,9 +2156,15 @@
       wrap.style.display = "none";
       box.style.display = "block";
 
+      const pkgFee = getPackagingFeeForMode(diningMode);
+      const pkgTipHtml = pkgFee > 0
+        ? `<div style="margin:4px 0 6px;font-size:12px;font-weight:700;color:#B45309;">${t.packagingFeeNotice(pkgFee)}</div>`
+        : "";
+
       if (diningMode === "courier") {
         box.innerHTML = `
           <div style="font-weight:700;color:#A6530A;">${t.courierTip}</div>
+          ${pkgTipHtml}
           <div style="margin-top:6px;font-size:12px;color:#5C432D;">
             <div>📍 ${escHtml(shopAddress)} · 📞 ${escHtml(shopPhone)}</div>
           </div>
@@ -1992,6 +2174,7 @@
 
       if (!selectedArrival) selectedArrival = t.arrivalOpts[1] || t.arrivalOpts[0];
       box.innerHTML = `
+        ${pkgTipHtml}
         <div class="preorder-opts">
           <button type="button" class="preorder-btn ${preorderMode === 'online' ? 'active' : ''}" onclick="setPreorderMode('online')">${t.preorderOnlineOpt}</button>
           <button type="button" class="preorder-btn ${preorderMode === 'offline' ? 'active' : ''}" onclick="setPreorderMode('offline')">${t.preorderOfflineOpt}</button>
@@ -2127,6 +2310,19 @@
         });
       }
       if (orderItems.length === 0) return;
+      const pkgFee = getPackagingFeeForMode(diningMode);
+      if (pkgFee > 0) {
+        totalPrice += pkgFee;
+        orderItems.push({
+          id: 0,
+          name: "Упаковка (самовывоз / доставка)",
+          name_zh: "打包费",
+          price: pkgFee,
+          qty: 1,
+          spice: "",
+          is_fee: true
+        });
+      }
       const spiceSummary = spiceSet.join(" / ");
 
       const btn = document.getElementById("submitBtn");
@@ -2168,7 +2364,16 @@
         updateCartBar();
         renderMenu();
 
-        activeSuccessOrder = { order_no: orderNo, claim_pin: claimPin, total_price: totalPrice, lotteryStep: isCourier ? 3 : 2 };
+        activeSuccessOrder = {
+          order_no: orderNo,
+          claim_pin: claimPin,
+          total_price: totalPrice,
+          is_courier: isCourier,
+          payment_proof_url: "",
+          courier_track_url: "",
+          courier_arriving_at: null,
+          lotteryStep: isCourier ? 3 : 2
+        };
         activePayTab = lang === "ru" ? "bank" : "wechat";
         document.getElementById("checkoutFormBox").style.display = "none";
         const succBox = document.getElementById("orderSuccessBox");
@@ -2181,7 +2386,7 @@
 
             <div class="pin-mini-bar">${t.pinCompactLine(claimPin)}</div>
 
-            <!-- 第 1 步：付款（微信 / 支付宝 / 俄卡转账三合一） -->
+            <!-- 第 1 步：付款（微信 / 支付宝 / 俄卡转账三合一） + 上传支付截图 -->
             <div class="step-card ${isStrictOnlinePay ? 'highlight-pay' : ''}">
               <div class="step-head">
                 <span class="step-num">1</span>
@@ -2192,9 +2397,10 @@
               </div>
               <div id="payMethodTabs" class="pay-tabs"></div>
               <div id="payMethodBody" class="pay-panel"></div>
+              <div id="successProofSlot"></div>
             </div>
 
-            <!-- 第 2 步（仅速递订单显示）：呼叫 Yandex Go App -->
+            <!-- 第 2 步（仅速递订单显示）：呼叫 Yandex Go App + 上传跟踪链接与到门提醒 -->
             ${isCourier ? `
               <div class="step-card highlight-courier">
                 <div class="step-head">
@@ -2207,6 +2413,7 @@
                 </div>
                 <a href="${getYandexGoDeliveryUrl()}" ${/android/i.test(navigator.userAgent || "") ? "" : 'target="_blank" rel="noopener"'} class="btn-primary" style="display:block;text-align:center;text-decoration:none;background:#C86D14;color:#fff;width:100%;padding:11px;font-size:14px;border-radius:10px;" onclick="copyShopPickupAddress(this, '${orderNo}', true)">${t.courierGoBtn}</a>
                 <div style="font-size:11px;color:#786452;margin-top:6px;line-height:1.45;">${t.courierWechatTip}</div>
+                <div id="successCourierTrackSlot"></div>
               </div>
             ` : ""}
 
@@ -2219,6 +2426,8 @@
           </div>
         `;
         renderPaymentMethodBox(totalPrice);
+        renderSuccessProofSlot();
+        if (isCourier) renderSuccessCourierSlot();
         refreshSuccessLotteryBox();
         if (successPollTimer) clearInterval(successPollTimer);
         successPollTimer = setInterval(refreshSuccessLotteryBox, 3500);
@@ -2249,6 +2458,19 @@
       const bodyEl = document.getElementById("payMethodBody");
       if (!tabsEl || !bodyEl) return;
       const t = I18N[lang];
+      const curOrderNo = activeSuccessOrder && activeSuccessOrder.order_no ? String(activeSuccessOrder.order_no) : "";
+      const buildPayOrderNoteHtml = (sideMode) => {
+        if (!curOrderNo) return "";
+        return `
+          <div class="pay-order-note-box ${sideMode ? "side" : ""}">
+            <div class="pay-order-note-title">${t.payOrderNoteTip}</div>
+            <div class="pay-order-note-actions">
+              <span class="pay-order-no-code">${escHtml(curOrderNo)}</span>
+              <button type="button" class="pay-copy-order-btn" onclick="copyPayText(this, '${escHtml(curOrderNo)}', '${escHtml(t.payCopyOrderNo)}')">${t.payCopyOrderNo}</button>
+            </div>
+          </div>
+        `;
+      };
       const rmbVal = toRmb(totalPrice);
       const tabs = [
         { id: "wechat", label: t.payTabWechat },
@@ -2266,8 +2488,11 @@
             <span>¥${rmbVal}</span>
             <button type="button" class="pay-copy-btn" onclick="copyPayText(this, '${rmbVal}', '${escHtml(t.payCopyAmt)}')">${t.payCopyAmt}</button>
           </div>
-          <div class="pay-qr" style="margin:6px auto;">
-            <img src="${qrSrc}" alt="微信收款码" onerror="this.style.display='none'; this.parentNode.innerHTML='<span style=font-size:12px;color:#92400e;padding:12px;>${escHtml(t.payQrPlaceholder)}</span>';" />
+          <div class="pay-qr-row">
+            <div class="pay-qr">
+              <img src="${qrSrc}" alt="微信收款码" onerror="this.style.display='none'; this.parentNode.innerHTML='<span style=font-size:12px;color:#92400e;padding:12px;>${escHtml(t.payQrPlaceholder)}</span>';" />
+            </div>
+            ${buildPayOrderNoteHtml(true)}
           </div>
           <div style="font-size:11.5px;color:#64748b;line-height:1.45;margin-top:4px;">${t.payWechatHint}</div>
         `;
@@ -2281,10 +2506,13 @@
           </div>
           ${hasJump ? `<a href="${escHtml(alipayJumpUrl)}" target="_blank" rel="noopener" class="pay-alipay-jump">${t.payAlipayJumpBtn}</a>` : ""}
           ${hasQr ? `
-            <div class="pay-qr" style="margin:6px auto;">
-              <img src="${escHtml(alipayQrUrl)}" alt="支付宝收款码" onerror="this.style.display='none';" />
+            <div class="pay-qr-row">
+              <div class="pay-qr">
+                <img src="${escHtml(alipayQrUrl)}" alt="支付宝收款码" onerror="this.style.display='none';" />
+              </div>
+              ${buildPayOrderNoteHtml(true)}
             </div>
-          ` : (!hasJump ? `<div style="font-size:12.5px;color:#64748b;padding:14px 8px;">${t.payAlipayMissing}</div>` : "")}
+          ` : (hasJump ? buildPayOrderNoteHtml(false) : `<div style="font-size:12.5px;color:#64748b;padding:14px 8px;">${t.payAlipayMissing}</div>`)}
           ${(hasQr || hasJump) ? `<div style="font-size:11.5px;color:#64748b;line-height:1.45;margin-top:4px;">${t.payAlipayHint}</div>` : ""}
         `;
       } else {
@@ -2302,16 +2530,223 @@
             ${infoStr ? `<div style="font-size:12px;color:#334155;margin-top:8px;font-weight:600;">${escHtml(infoStr)}</div>` : ""}
           </div>
           ${bankQrUrl ? `
-            <div class="pay-qr" style="margin:8px auto 4px;">
-              <img src="${escHtml(bankQrUrl)}" alt="银行转账二维码" onerror="this.style.display='none';" />
+            <div class="pay-qr-row">
+              <div class="pay-qr">
+                <img src="${escHtml(bankQrUrl)}" alt="银行转账二维码" onerror="this.style.display='none';" />
+              </div>
+              ${buildPayOrderNoteHtml(true)}
             </div>
-          ` : ""}
+          ` : buildPayOrderNoteHtml(false)}
           <div style="font-size:11.5px;color:#64748b;line-height:1.45;margin-top:4px;">${t.payBankHint}</div>
         `;
       }
     }
 
     let isDrawing = false;
+
+    function compressProofImage(file, maxWidth = 1000) {
+      return new Promise((resolve, reject) => {
+        const objUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          URL.revokeObjectURL(objUrl);
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (w > maxWidth) {
+            h = Math.round(h * (maxWidth / w));
+            w = maxWidth;
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.drawImage(img, 0, 0, w, h);
+          canvas.toBlob(blob => {
+            if (blob) resolve(blob);
+            else reject(new Error("compress failed"));
+          }, "image/jpeg", 0.8);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(objUrl);
+          reject(new Error("read failed"));
+        };
+        img.src = objUrl;
+      });
+    }
+
+    function buildProofUploadHtml(orderNo, pin, proofUrl, prefix) {
+      const t = I18N[lang];
+      const statusId = `proofStatus_${prefix}_${orderNo}`;
+      return `
+        <div class="proof-box">
+          <div style="font-size:12px;font-weight:700;color:#5C432D;margin-bottom:6px;">${t.proofTitle}</div>
+          <div class="proof-row">
+            ${proofUrl ? `<a href="${escHtml(proofUrl)}" target="_blank" rel="noopener"><img src="${escHtml(proofUrl)}" class="proof-thumb" alt="proof" /></a>` : ""}
+            <div style="flex:1;min-width:160px;">
+              <label class="btn-proof-upload">
+                <span>${proofUrl ? t.proofReuploadBtn : t.proofUploadBtn}</span>
+                <input type="file" accept="image/*" style="display:none;" onchange="handlePaymentProofUpload(this, '${escHtml(orderNo)}', '${escHtml(pin)}', '${statusId}')" />
+              </label>
+              <div id="${statusId}" style="font-size:11.5px;color:${proofUrl ? '#15803d' : '#786452'};margin-top:5px;font-weight:600;">
+                ${proofUrl ? t.proofUploadedOk : ""}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderSuccessProofSlot() {
+      const el = document.getElementById("successProofSlot");
+      if (!el || !activeSuccessOrder) return;
+      el.innerHTML = buildProofUploadHtml(
+        activeSuccessOrder.order_no,
+        activeSuccessOrder.claim_pin,
+        activeSuccessOrder.payment_proof_url || "",
+        "succ"
+      );
+    }
+
+    async function handlePaymentProofUpload(inputEl, orderNo, pin, statusId) {
+      const file = inputEl.files && inputEl.files[0];
+      if (!file) return;
+      const t = I18N[lang];
+      const st = document.getElementById(statusId);
+      if (st) { st.style.color = "#2563eb"; st.textContent = t.proofUploading; }
+      try {
+        let blob = file;
+        try {
+          blob = await compressProofImage(file, 1000);
+        } catch (compErr) {
+          if (file.size > 4 * 1024 * 1024) throw compErr;
+        }
+        const mime = blob.type || file.type || "image/jpeg";
+        const ext = mime === "image/png" ? "png" : (mime === "image/webp" ? "webp" : "jpg");
+        const objectPath = `orders/${orderNo}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
+        const upRes = await fetch(`${SUPABASE_ORIGIN}/storage/v1/object/payment-proofs/${objectPath}`, {
+          method: "POST",
+          headers: {
+            "apikey": SUPABASE_KEY,
+            "Content-Type": mime,
+            "x-upsert": "true"
+          },
+          body: blob
+        });
+        if (!upRes.ok) {
+          let detail = `HTTP ${upRes.status}`;
+          try {
+            const errJson = await upRes.json();
+            detail = errJson.message || errJson.error || detail;
+          } catch (ignored) {}
+          throw new Error(`存储上传失败: ${detail}`);
+        }
+        const publicUrl = `${SUPABASE_ORIGIN}/storage/v1/object/public/payment-proofs/${objectPath}`;
+        const rpcRes = await callRpc("submit_order_payment_proof", {
+          p_order_no: orderNo,
+          p_pin: pin,
+          p_proof_url: publicUrl
+        });
+        if (!rpcRes || !rpcRes.ok) throw new Error((rpcRes && rpcRes.error) || "订单绑定失败");
+        if (activeSuccessOrder && activeSuccessOrder.order_no === orderNo) {
+          activeSuccessOrder.payment_proof_url = publicUrl;
+          renderSuccessProofSlot();
+        }
+        await syncMyOrders();
+      } catch (e) {
+        if (st) {
+          st.style.color = "#dc2626";
+          st.textContent = `${t.proofUploadErr}${e && e.message ? `（${e.message}）` : ""}`;
+        }
+      } finally {
+        inputEl.value = "";
+      }
+    }
+
+    function buildCourierTrackHtml(orderNo, pin, trackUrl, arrivingAt, prefix) {
+      const t = I18N[lang];
+      const inputId = `trackInput_${prefix}_${orderNo}`;
+      const msgId = `trackMsg_${prefix}_${orderNo}`;
+      return `
+        <div class="courier-track-box">
+          <div style="font-size:11.5px;color:#92400e;line-height:1.45;font-weight:600;">${t.trackSelfWatchWarn}</div>
+          <div class="courier-track-row">
+            <input id="${inputId}" value="${escHtml(trackUrl || "")}" placeholder="${escHtml(t.trackInputPh)}" />
+            <button type="button" class="btn-mini" style="padding:0 12px;" onclick="handleSaveCourierTrack('${escHtml(orderNo)}', '${escHtml(pin)}', '${inputId}', '${msgId}')">${t.trackSaveBtn}</button>
+          </div>
+          <div id="${msgId}" style="font-size:11.5px;color:#15803d;margin-top:4px;font-weight:600;">
+            ${trackUrl ? `${t.trackSavedTag} · <a href="${escHtml(trackUrl)}" target="_blank" rel="noopener" style="color:#A6530A;">↗</a>` : ""}
+          </div>
+          <button type="button" class="btn-arriving ${arrivingAt ? 'sent' : ''}" onclick="handleNotifyCourierArriving('${escHtml(orderNo)}', '${escHtml(pin)}', this)">
+            ${arrivingAt ? t.arrivingSentBtn : t.arrivingBtn}
+          </button>
+        </div>
+      `;
+    }
+
+    function renderSuccessCourierSlot() {
+      const el = document.getElementById("successCourierTrackSlot");
+      if (!el || !activeSuccessOrder) return;
+      el.innerHTML = buildCourierTrackHtml(
+        activeSuccessOrder.order_no,
+        activeSuccessOrder.claim_pin,
+        activeSuccessOrder.courier_track_url || "",
+        activeSuccessOrder.courier_arriving_at || null,
+        "succ"
+      );
+    }
+
+    async function handleSaveCourierTrack(orderNo, pin, inputId, msgId) {
+      const t = I18N[lang];
+      const val = (document.getElementById(inputId)?.value || "").trim();
+      const msgEl = document.getElementById(msgId);
+      if (!/^https?:\/\//i.test(val)) {
+        if (msgEl) { msgEl.style.color = "#dc2626"; msgEl.textContent = t.trackInvalidUrl; }
+        return;
+      }
+      const res = await callRpc("submit_courier_track", {
+        p_order_no: orderNo,
+        p_pin: pin,
+        p_track_url: val,
+        p_arriving: false
+      });
+      if (res && res.ok) {
+        if (activeSuccessOrder && activeSuccessOrder.order_no === orderNo) {
+          activeSuccessOrder.courier_track_url = val;
+        }
+        if (msgEl) {
+          msgEl.style.color = "#15803d";
+          msgEl.innerHTML = `${t.trackSavedTag} · <a href="${escHtml(val)}" target="_blank" rel="noopener" style="color:#A6530A;">↗</a>`;
+        }
+        syncMyOrders();
+      } else if (msgEl) {
+        msgEl.style.color = "#dc2626";
+        msgEl.textContent = t.errGeneric;
+      }
+    }
+
+    async function handleNotifyCourierArriving(orderNo, pin, btnEl) {
+      const t = I18N[lang];
+      if (btnEl) btnEl.disabled = true;
+      const res = await callRpc("submit_courier_track", {
+        p_order_no: orderNo,
+        p_pin: pin,
+        p_track_url: "",
+        p_arriving: true
+      });
+      if (btnEl) btnEl.disabled = false;
+      if (res && res.ok) {
+        if (activeSuccessOrder && activeSuccessOrder.order_no === orderNo) {
+          activeSuccessOrder.courier_arriving_at = res.courier_arriving_at || new Date().toISOString();
+        }
+        if (btnEl) {
+          btnEl.classList.add("sent");
+          btnEl.textContent = t.arrivingSentBtn;
+        }
+        syncMyOrders();
+      } else {
+        alert(t.errGeneric);
+      }
+    }
 
     async function refreshSuccessLotteryBox() {
       if (!activeSuccessOrder || isDrawing) return;
@@ -2325,6 +2760,9 @@
         });
         if (!res || !res.ok) return;
         const ord = res.order;
+        const minAmt = (res.lottery_min_amount !== undefined && res.lottery_min_amount !== null)
+          ? Number(res.lottery_min_amount)
+          : lotteryMinAmount;
         if (ord.status === "cancelled") {
           box.innerHTML = `<span class="status-pill lost">${t.statusCancelled}</span>`;
           if (successPollTimer) { clearInterval(successPollTimer); successPollTimer = null; }
@@ -2341,6 +2779,15 @@
           return;
         }
         const stepNo = activeSuccessOrder.lotteryStep || 2;
+        if (!orderMeetsLotteryThreshold(ord, minAmt)) {
+          box.innerHTML = `
+            <div class="step-head" style="justify-content:center;">
+              <span class="step-num">${stepNo}</span>
+              <span>${t.belowThresholdText(minAmt)}</span>
+            </div>
+          `;
+          return;
+        }
         if (ord.is_paid) {
           box.innerHTML = `
             <div class="step-head" style="justify-content:center;">
@@ -2403,7 +2850,7 @@
       syncedOrders.forEach(item => {
         const ord = item.remote.order;
         const coupon = item.remote.coupon;
-        if (ord.status !== "cancelled" && ord.is_paid && ord.lottery_status === "unclaimed") {
+        if (ord.status !== "cancelled" && ord.is_paid && ord.lottery_status === "unclaimed" && orderMeetsLotteryThreshold(ord, item.remote.lottery_min_amount)) {
           readyCount += 1;
         }
         if (coupon) {
@@ -2466,8 +2913,14 @@
       listEl.innerHTML = syncedOrders.map(item => {
         const ord = item.remote.order;
         const coupon = item.remote.coupon;
+        const minAmt = (item.remote.lottery_min_amount !== undefined && item.remote.lottery_min_amount !== null)
+          ? Number(item.remote.lottery_min_amount)
+          : lotteryMinAmount;
+        const courierBlock = (ord.status !== "cancelled" && ord.table_num === "速递")
+          ? buildCourierTrackHtml(ord.order_no, item.claim_pin, ord.courier_track_url, ord.courier_arriving_at, "modal")
+          : "";
         if (ord.lottery_status === "won" && coupon) {
-          return renderCouponCardHtml(coupon);
+          return renderCouponCardHtml(coupon) + (courierBlock ? `<div class="order-mini-card" style="margin-top:-4px;">${courierBlock}</div>` : "");
         }
         if (ord.status === "cancelled") {
           return `
@@ -2488,18 +2941,25 @@
                 <span>${ord.total_price} ₽</span>
               </div>
               <span class="status-pill lost">${t.lostTitle}</span>
+              ${courierBlock}
             </div>
           `;
         }
         if (ord.is_paid) {
+          const canDraw = orderMeetsLotteryThreshold(ord, minAmt);
           return `
-            <div class="order-mini-card" style="background:#FDF7EC;border-color:#C86D14;">
+            <div class="order-mini-card" style="${canDraw ? 'background:#FDF7EC;border-color:#C86D14;' : ''}">
               <div style="display:flex;justify-content:space-between;font-weight:700;margin-bottom:6px;">
                 <span>${t.orderNoLabel} ${ord.order_no} (${ord.nickname})</span>
                 <span>${ord.total_price} ₽</span>
               </div>
-              <div style="font-size:13px;color:#A6530A;margin-bottom:8px;">${t.readyDrawText}</div>
-              <button type="button" class="btn-draw" style="width:100%;" onclick="triggerDraw('${ord.order_no}', '${item.claim_pin}', this, false)">${t.drawBtn}</button>
+              ${canDraw ? `
+                <div style="font-size:13px;color:#A6530A;margin-bottom:8px;">${t.readyDrawText}</div>
+                <button type="button" class="btn-draw" style="width:100%;" onclick="triggerDraw('${ord.order_no}', '${item.claim_pin}', this, false)">${t.drawBtn}</button>
+              ` : `
+                <span class="status-pill ready" style="background:#f1f5f9;color:#475569;border-color:#cbd5e1;">${t.belowThresholdText(minAmt)}</span>
+              `}
+              ${courierBlock}
             </div>
           `;
         }
@@ -2511,6 +2971,8 @@
             </div>
             <div style="font-size:12px;color:#475569;margin-top:4px;">${t.pinLabel}: <b style="font-family:monospace;">${item.claim_pin}</b></div>
             <span class="status-pill waiting">${t.statusWaitingPay}</span>
+            ${buildProofUploadHtml(ord.order_no, item.claim_pin, ord.payment_proof_url, "modal")}
+            ${courierBlock}
           </div>
         `;
       }).join("");
@@ -2644,6 +3106,7 @@
           if (res && res.error === "LOTTERY_DISABLED") msg = t.errDisabled;
           if (res && res.error === "NOT_PAID") msg = t.errNotPaid;
           if (res && res.error === "INVALID_PIN") msg = t.errInvalidPin;
+          if (res && res.error === "BELOW_THRESHOLD") msg = t.errBelowThreshold(res.min_amount || lotteryMinAmount);
           alert(msg);
           isDrawing = false;
           await syncMyOrders();
