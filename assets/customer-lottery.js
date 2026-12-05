@@ -596,7 +596,6 @@ async function refreshSuccessLotteryBox() {
       box.style.display = "block";
       box.innerHTML = `
         <div class="step-head" style="justify-content:center;">
-          <span class="step-num">${stepNo}</span>
           <span>${t.readyDrawText}</span>
         </div>
         <button type="button" class="btn-draw" style="width:100%;margin-top:6px;" onclick="triggerDraw('${ord.order_no}', '${activeSuccessOrder.claim_pin}', this, true)">${t.drawBtn}</button>
@@ -841,7 +840,7 @@ function toggleLocalOrderDetail(orderNo, btnEl) {
     box.innerHTML = buildLocalOrderDetailHtml(localEntry, ord);
   }
   box.classList.toggle("open", willOpen);
-  if (btnEl) btnEl.textContent = willOpen ? t.btnOrderLocalHide : t.btnOrderLocalDetail;
+  if (btnEl) btnEl.innerHTML = willOpen ? t.btnOrderLocalHide : t.btnOrderLocalDetail;
 }
 
 function removeLocalOrder(orderNo) {

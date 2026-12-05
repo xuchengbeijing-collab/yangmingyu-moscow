@@ -243,7 +243,11 @@ function applyStaticText() {
   const hdrTitle = document.getElementById("headerBrandTitle");
   if (hdrTitle) hdrTitle.textContent = t.shopTitle;
   document.getElementById("shopTitle").textContent = t.shopTitle;
-  document.getElementById("tableBadge").textContent = urlTable ? (t.tablePrefix + urlTable) : t.chooseDish;
+  const tbEl = document.getElementById("tableBadge");
+  if (tbEl) {
+    tbEl.textContent = urlTable ? (t.tablePrefix + urlTable) : "";
+    tbEl.style.display = urlTable ? "inline-flex" : "none";
+  }
   const lotteryNavBtn = document.getElementById("btnLotteryNav");
   if (lotteryNavBtn) lotteryNavBtn.style.display = lotteryEnabled ? "" : "none";
   const subMenuBtn = document.getElementById("subTabMenu");
@@ -265,7 +269,7 @@ function applyStaticText() {
   document.getElementById("modalTitle").textContent = t.yourOrder;
   document.getElementById("labelTable").textContent = t.labelDiningMode;
   document.getElementById("labelNick").textContent = t.labelNick;
-  document.getElementById("btnRandomNick").textContent = t.randomNick;
+  document.getElementById("btnRandomNick").innerHTML = t.randomNick;
   document.getElementById("nickHint").textContent = t.nickHint;
   updatePhoneFieldMeta();
   document.getElementById("labelNote").textContent = t.labelNote;
@@ -273,15 +277,16 @@ function applyStaticText() {
   const labelCouponEl = document.getElementById("labelCoupon");
   const couponInputEl = document.getElementById("couponCodeInput");
   const btnCouponEl = document.getElementById("btnApplyCoupon");
-  if (labelCouponEl) labelCouponEl.textContent = t.labelCoupon;
+  if (labelCouponEl) labelCouponEl.innerHTML = t.labelCoupon;
   if (couponInputEl) couponInputEl.placeholder = t.phCoupon;
   if (btnCouponEl) btnCouponEl.textContent = appliedCoupon ? t.btnClearCoupon : t.btnApplyCoupon;
   updateCouponPreviewMsg();
   document.getElementById("submitBtn").textContent = t.submit;
-  document.getElementById("lotteryNavText").textContent = t.lotteryNav;
+  const lotNavText = document.getElementById("lotteryNavText");
+  if (lotNavText) lotNavText.textContent = t.lotteryNav.replace(/^🎁\s*/, "");
   document.getElementById("lotteryBannerBtn").textContent = t.bannerBtn;
-  document.getElementById("lotteryModalTitle").textContent = t.lotteryModalTitle;
-  document.getElementById("btnRefreshLottery").textContent = t.refreshBtn;
+  document.getElementById("lotteryModalTitle").innerHTML = t.lotteryModalTitle;
+  document.getElementById("btnRefreshLottery").innerHTML = t.refreshBtn;
   document.getElementById("recoveryTitle").textContent = t.recoveryTitle;
   document.getElementById("recoveryHint").textContent = t.recoveryHint;
   renderDebugBanner();
@@ -290,11 +295,11 @@ function applyStaticText() {
   document.getElementById("btnRecoverOrder").textContent = t.recoverBtn;
   document.getElementById("btnCloseLottery").textContent = t.closeBtn;
   const ordNavText = document.getElementById("ordersNavText");
-  if (ordNavText) ordNavText.textContent = t.ordersNav;
+  if (ordNavText) ordNavText.textContent = t.ordersNav.replace(/^📋\s*/, "");
   const ordModalTitle = document.getElementById("ordersModalTitle");
-  if (ordModalTitle) ordModalTitle.textContent = t.ordersModalTitle;
+  if (ordModalTitle) ordModalTitle.innerHTML = t.ordersModalTitle;
   const ordRefreshBtn = document.getElementById("btnRefreshOrders");
-  if (ordRefreshBtn) ordRefreshBtn.textContent = t.refreshBtn;
+  if (ordRefreshBtn) ordRefreshBtn.innerHTML = t.refreshBtn;
   const ordRecTitle = document.getElementById("ordersRecTitle");
   if (ordRecTitle) ordRecTitle.textContent = t.recoveryTitle;
   const ordRecHint = document.getElementById("ordersRecHint");
@@ -619,9 +624,11 @@ function buildStoreDetailsHtml(largeQr) {
   const addrParts = splitAddressAndLandmark(shopAddress);
   const suffixText = buildLocalizedAddressSuffix(addrParts.landmark);
   const mapUrl = escHtml(getYandexMapsUrl());
+  const isAndroidMap = /android/i.test(navigator.userAgent || "");
+  const mapTarget = isAndroidMap ? "" : 'target="_blank" rel="noopener"';
   return `
     <div class="store-info-lines">
-      <div>${t.storeAddressPrefix} <a href="${mapUrl}" target="_blank" rel="noopener" class="store-map-link">${escHtml(addrParts.main)}</a>${suffixText ? `<span class="store-addr-landmark">${escHtml(suffixText)}</span>` : ""} <a href="${mapUrl}" target="_blank" rel="noopener" class="store-map-pill">${t.openMapPill}</a></div>
+      <div>${t.storeAddressPrefix} <a href="${mapUrl}" ${mapTarget} onclick="return openYandexMapsApp(event)" class="store-map-link">${escHtml(addrParts.main)}</a>${suffixText ? `<span class="store-addr-landmark">${escHtml(suffixText)}</span>` : ""} <a href="${mapUrl}" ${mapTarget} onclick="return openYandexMapsApp(event)" class="store-map-pill">${t.openMapPill}</a></div>
       <div>${t.storeHoursLabel} <b>${escHtml(shopHours)}</b></div>
       <div>${t.storePhoneLabel} <a href="tel:${telHref}">${escHtml(shopPhone)}</a></div>
     </div>
@@ -651,12 +658,14 @@ function renderFixedStoreStrip() {
   const metroText = lang === "zh" ? shopMetroZh : shopMetroRu;
   const hrsEl = document.getElementById("heroStoreHours");
   const noticeEl = document.getElementById("heroStoreNotice");
-  if (hrsEl) hrsEl.textContent = `🕒 ${shopHours}`;
+  if (hrsEl) hrsEl.innerHTML = `${UI_ICO.clock} ${escHtml(shopHours)}`;
   if (noticeEl) {
     const addrParts = splitAddressAndLandmark(shopAddress);
     const suffixText = buildLocalizedAddressSuffix(addrParts.landmark);
     const mapUrl = escHtml(getYandexMapsUrl());
-    noticeEl.innerHTML = `<a href="${mapUrl}" target="_blank" rel="noopener" class="hero-addr-link">📍 ${escHtml(addrParts.main)}</a>${suffixText ? `<span class="hero-addr-landmark">${escHtml(suffixText)}</span>` : ""}`;
+    const isAndroidMap = /android/i.test(navigator.userAgent || "");
+    const mapTarget = isAndroidMap ? "" : 'target="_blank" rel="noopener"';
+    noticeEl.innerHTML = `<a href="${mapUrl}" ${mapTarget} onclick="return openYandexMapsApp(event)" class="hero-addr-link">${UI_ICO.pin} ${escHtml(addrParts.main)}</a>${suffixText ? `<span class="hero-addr-landmark">${escHtml(suffixText)}</span>` : ""}`;
   }
   const el = document.getElementById("fixedStoreStrip");
   if (!el) return;
@@ -1100,7 +1109,7 @@ function renderCheckoutSummary() {
   const t = I18N[lang];
 
   if (modePillEl) {
-    modePillEl.textContent = diningMode === "courier"
+    modePillEl.innerHTML = diningMode === "courier"
       ? t.modeCourier
       : (diningMode === "takeaway" ? t.modeTakeaway : t.modeDinein);
   }
@@ -1257,7 +1266,7 @@ function onTableSelectChange() {
       <div style="font-weight:700;color:#A6530A;">${t.courierTip}</div>
       ${pkgTipHtml}
       <div style="margin-top:6px;font-size:12px;color:#5C432D;">
-        <div>📍 ${escHtml(shopAddress)} · 📞 ${escHtml(shopPhone)}</div>
+        <div>${UI_ICO.pin} ${escHtml(shopAddress)} · ${UI_ICO.phone} ${escHtml(shopPhone)}</div>
       </div>
     `;
     return;
@@ -1522,21 +1531,22 @@ function openOrderDetailModal(orderView) {
     </div>
     <div class="success-box" style="padding-top:4px;">
       ${orderView.is_test ? `<div class="debug-order-pill">${t.debugOrderPill}</div>` : ""}
-      <h2>${t.okTitle(orderNo)}</h2>
-      <p style="margin-bottom:4px;color:#5C432D;font-size:13px;">${escHtml(orderView.nickname || "")}${orderView.customer_phone ? ` · 📞 ${escHtml(orderView.customer_phone)}` : ""}${tableNum ? ` · ${escHtml(tableNum)}` : ""}${spiceSummary ? ` · ${escHtml(spiceSummary)}` : ""}</p>
-      <p style="margin-bottom:4px;">${t.okSum(totalPrice, toRmb(totalPrice))}</p>
-
-      <div class="pin-mini-bar">${t.pinCompactLine(claimPin)}</div>
+      <div class="success-head-card">
+        <div class="success-head-row1">
+          <h2>${t.okTitle(orderNo)}</h2>
+          <div class="success-head-amt">${t.okSum(totalPrice, toRmb(totalPrice))}</div>
+        </div>
+        <div class="success-head-row2">
+          <span class="success-head-meta">${escHtml(orderView.nickname || "")}${orderView.customer_phone ? ` · ${UI_ICO.phone} ${escHtml(orderView.customer_phone)}` : ""}${tableNum ? ` · ${escHtml(tableNum)}` : ""}${spiceSummary ? ` · ${escHtml(spiceSummary)}` : ""}</span>
+          <span class="pin-inline-chip">${t.pinCompactLine(claimPin)}</span>
+        </div>
+      </div>
 
       <div id="orderPayStepCard" class="step-card ${isPaid ? 'paid-done' : (isStrictOnlinePay ? 'highlight-pay' : '')}">
         <div class="step-head">
-          <span class="step-num">${isPaid ? '✓' : '1'}</span>
           <span id="orderPayStepTitle">${isPaid ? t.paidConfirmedBadge : (isStrictOnlinePay ? t.stepPayStrictTitle : t.stepPayNormalTitle)}</span>
         </div>
         <div id="orderPaidBanner" class="paid-confirm-banner" style="display:none;"></div>
-        <div id="orderPaySubTip" style="font-size:12px;color:#6B7280;margin-bottom:6px;">
-          ${isStrictOnlinePay ? t.stepPaySubStrict : t.payTip}
-        </div>
         <div id="reopenPayAskBox" class="reopen-pay-ask" style="display:none;">
           <div class="reopen-pay-ask-title">${t.reopenPayAskTitle}</div>
           <div class="reopen-pay-ask-btns">
@@ -1545,7 +1555,7 @@ function openOrderDetailModal(orderView) {
           </div>
         </div>
         <div id="payMethodSection">
-          <div id="payMethodTabs" class="pay-method-list"></div>
+          <div id="payMethodTabs" class="pay-method-tabs"></div>
           <div id="payMethodBody" class="pay-panel"></div>
         </div>
         <div id="successProofSlot"></div>
@@ -1555,15 +1565,9 @@ function openOrderDetailModal(orderView) {
       ${isCourier ? `
         <div class="step-card highlight-courier">
           <div class="step-head">
-            <span class="step-num">2</span>
             <span>${t.stepCourierTitle}</span>
           </div>
-          <div style="font-size:12.5px;color:#2C1E14;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-            <span>📍 <b>${escHtml(shopAddress)}</b></span>
-            <button type="button" class="btn-mini" style="padding:3px 8px;font-size:11.5px;" onclick="copyShopPickupAddress(this, '${escHtml(orderNo)}')">${t.courierCopyBtn}</button>
-          </div>
-          <a href="${getYandexGoDeliveryUrl()}" ${/android/i.test(navigator.userAgent || "") ? "" : 'target="_blank" rel="noopener"'} class="btn-primary" style="display:block;text-align:center;text-decoration:none;background:#C86D14;color:#fff;width:100%;padding:11px;font-size:14px;border-radius:10px;" onclick="copyShopPickupAddress(this, '${escHtml(orderNo)}', true)">${t.courierGoBtn}</a>
-          <div style="font-size:11px;color:#786452;margin-top:6px;line-height:1.45;">${t.courierWechatTip}</div>
+          <a href="${getYandexGoDeliveryUrl()}" ${/android/i.test(navigator.userAgent || "") ? "" : 'target="_blank" rel="noopener"'} class="btn-primary" style="display:block;text-align:center;text-decoration:none;background:#FFC300;color:#111827;font-weight:800;width:100%;padding:10px;font-size:13.5px;border-radius:10px;" onclick="copyShopPickupAddress(this, '${escHtml(orderNo)}', true)">${t.courierGoBtn}</a>
           <div id="successCourierTrackSlot"></div>
         </div>
       ` : ""}

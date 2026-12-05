@@ -2,27 +2,22 @@
 body { background: #F5F5F7; color: #1F2937; padding-bottom: 104px; -webkit-tap-highlight-color: transparent; }
 .container { max-width: 640px; margin: 0 auto; }
 
-/* 顶部吸顶栏 */
-header { background: linear-gradient(135deg, #2C1E14 0%, #432B1A 100%); color: #fff; padding: 10px 14px; position: sticky; top: 0; z-index: 15; box-shadow: 0 2px 10px rgba(0,0,0,0.14); }
-.header-inner { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.brand-box { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.mascot-wrap { width: 34px; height: 34px; border-radius: 50%; background: #FDF3E1; border: 1.5px solid #F59E0B; display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; }
-.mascot-wrap img { width: 100%; height: 100%; object-fit: cover; }
-.header-brand-title { font-size: 14px; font-weight: 800; color: #FDF3E1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.table-badge { font-size: 11.5px; color: #FDE68A; font-weight: 600; }
-
-.header-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
-.btn-lottery-nav { border: 1px solid rgba(253,224,71,0.45); background: rgba(255,255,255,0.12); color: #FEF08A; padding: 5px 8px; border-radius: 18px; font-size: 11.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.btn-orders-nav { border-color: rgba(255,255,255,0.34); color: #fff; }
-.lottery-badge { background: #EF4444; color: #fff; font-size: 11px; padding: 1px 6px; border-radius: 10px; display: none; }
+/* 门店横幅悬浮操作栏（美团简约画笔风格） */
+.hero-float-actions { position: absolute; top: 10px; right: 12px; display: flex; align-items: center; gap: 6px; z-index: 4; }
+.hero-icon-pill { border: 1px solid rgba(255,255,255,0.65); background: rgba(255,255,255,0.86); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); color: #1F2937; padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
+.hero-icon-pill svg { flex-shrink: 0; color: #1F2937; }
+.hero-lang-switch { display: flex; background: rgba(255,255,255,0.86); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,0.65); border-radius: 999px; padding: 2px; flex-shrink: 0; box-shadow: 0 2px 8px rgba(0,0,0,0.12); }
+.hero-lang-switch .lang-btn { border: none; background: transparent; color: #4B5563; padding: 3px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+.hero-lang-switch .lang-btn.active { background: #FFC800; color: #111827; }
+.lottery-badge { background: #EF4444; color: #fff; font-size: 10.5px; padding: 0 5px; min-width: 16px; height: 16px; line-height: 16px; text-align: center; border-radius: 999px; display: none; font-weight: 800; }
 .lottery-badge.show { display: inline-block; }
-.lang-switch { display: flex; background: rgba(255,255,255,0.14); border-radius: 18px; padding: 2px; flex-shrink: 0; }
-.lang-btn { border: none; background: transparent; color: #FDE68A; padding: 4px 9px; border-radius: 14px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
-.lang-btn.active { background: #FFC800; color: #222426; }
+.table-badge { font-size: 11px; color: #B45309; background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 6px; padding: 1px 6px; font-weight: 700; }
 
 /* 门店横幅 + 悬浮白色门店名片 */
+.ui-ico { width: 14px; height: 14px; display: inline-block; vertical-align: -0.18em; flex-shrink: 0; }
+.ui-ico.sm { width: 12.5px; height: 12.5px; vertical-align: -0.15em; }
 .store-hero-wrap { background: #fff; }
-.store-banner { height: 104px; background: linear-gradient(180deg, rgba(20,16,12,0.22) 0%, rgba(20,16,12,0.58) 100%), url('../huangmenji.png') center/cover no-repeat; position: relative; max-width: 640px; margin: 0 auto; }
+.store-banner { box-sizing: border-box; height: 154px; padding-bottom: 24px; background-color: #F3CD20; background-image: url('../banner_yangmingyu.png'); background-origin: content-box; background-position: center center; background-size: contain; background-repeat: no-repeat; position: relative; max-width: 640px; margin: 0 auto; }
 .store-banner-pill { position: absolute; right: 12px; bottom: 32px; background: rgba(17,24,39,0.72); backdrop-filter: blur(4px); color: #fff; font-size: 11.5px; font-weight: 700; padding: 4px 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.22); cursor: pointer; }
 .store-hero-card { max-width: 640px; margin: -24px auto 0; background: #fff; border-radius: 18px 18px 0 0; padding: 14px 14px 10px; position: relative; z-index: 2; box-shadow: 0 -4px 14px rgba(0,0,0,0.08); }
 .store-hero-top { display: flex; align-items: flex-start; gap: 12px; }
@@ -88,7 +83,7 @@ header { background: linear-gradient(135deg, #2C1E14 0%, #432B1A 100%); color: #
 
 /* 主点餐左右双栏 */
 .main-layout { display: flex; align-items: flex-start; min-height: calc(100vh - 220px); background: #fff; }
-.categories { width: 86px; flex-shrink: 0; display: flex; flex-direction: column; padding: 4px 0 24px; background: #F7F8FA; position: sticky; top: 54px; max-height: calc(100vh - 150px); overflow-y: auto; scrollbar-width: none; }
+.categories { width: 86px; flex-shrink: 0; display: flex; flex-direction: column; padding: 4px 0 24px; background: #F7F8FA; position: sticky; top: 0; max-height: calc(100vh - 96px); overflow-y: auto; scrollbar-width: none; }
 .categories::-webkit-scrollbar { display: none; }
 .cat-btn { border: none; background: transparent; color: #4B5563; padding: 12px 8px; font-size: 12.5px; font-weight: 600; text-align: left; cursor: pointer; line-height: 1.3; word-break: break-word; position: relative; }
 .cat-btn.active { background: #fff; color: #111827; font-weight: 800; }
@@ -198,7 +193,7 @@ header { background: linear-gradient(135deg, #2C1E14 0%, #432B1A 100%); color: #
 .hint-text { font-size: 11.5px; color: #6B7280; margin-top: 4px; }
 .modal-actions { display: flex; gap: 10px; margin-top: 14px; }
 .btn-secondary { flex: 1; padding: 11px; border-radius: 999px; border: 1px solid #D1D5DB; background: #F9FAFB; color: #374151; font-size: 14.5px; font-weight: 700; cursor: pointer; }
-.btn-confirm-return { flex: 1; padding: 12px 14px; border-radius: 999px; border: none; background: #C86D14; color: #fff; font-size: 14.5px; font-weight: 800; cursor: pointer; }
+.btn-confirm-return { flex: 1; padding: 10px 14px; border-radius: 999px; border: 1px solid #D1D5DB; background: #fff; color: #374151; font-size: 13.5px; font-weight: 700; cursor: pointer; }
 
 .upsell-box { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #E5E7EB; }
 .upsell-title { font-size: 12.5px; font-weight: 700; color: #B45309; margin-bottom: 6px; }
@@ -214,27 +209,39 @@ header { background: linear-gradient(135deg, #2C1E14 0%, #432B1A 100%); color: #
 .preorder-btn.active { background: #FFFBEB; border-color: #F59E0B; color: #92400E; }
 
 /* 成功付款与后续步骤页 */
-.success-box { text-align: center; padding: 14px 12px 20px; background: #F4F5F7; }
-.success-box h2 { color: #B45309; font-size: 20px; margin-bottom: 6px; font-weight: 800; }
-.pay-qr { width: 180px; height: 180px; margin: 10px auto; border-radius: 10px; border: 1px solid #E5E7EB; background: #fff; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.success-box { text-align: center; padding: 6px 12px 16px; background: #F4F5F7; }
+.success-head-card { background: #fff; border-radius: 14px; padding: 10px 12px; margin-bottom: 8px; box-shadow: 0 1px 4px rgba(15,23,42,0.04); text-align: left; }
+.success-head-row1 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.success-head-row1 h2 { color: #111827; font-size: 16px; margin: 0; font-weight: 800; line-height: 1.3; }
+.success-head-amt { font-size: 15px; color: #111827; white-space: nowrap; }
+.success-head-amt b { color: #EF4444; font-weight: 800; }
+.success-head-row2 { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-top: 5px; font-size: 12px; color: #6B7280; line-height: 1.35; }
+.success-head-meta { min-width: 0; }
+.pin-inline-chip { display: inline-flex; align-items: center; gap: 4px; background: #F3F4F6; border: 1px solid #E5E7EB; border-radius: 6px; padding: 1px 7px; font-size: 11.5px; color: #374151; font-weight: 600; white-space: nowrap; }
+.pin-inline-chip .pin-mini-code { font-size: 13px; letter-spacing: 1px; color: #111827; }
+.pay-qr { width: 160px; height: 160px; margin: 8px auto; border-radius: 10px; border: 1px solid #E5E7EB; background: #fff; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .pay-qr img { width: 100%; height: 100%; object-fit: contain; }
-.pin-mini-bar { background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 10px; padding: 7px 10px; font-size: 12.5px; color: #78350F; margin: 8px 0 10px; display: flex; justify-content: center; align-items: center; gap: 6px; flex-wrap: wrap; }
-.pin-mini-code { font-family: monospace; font-size: 16px; font-weight: 800; letter-spacing: 2px; color: #B45309; }
-.step-card { border: 1px solid #E5E7EB; border-radius: 14px; padding: 12px; margin-bottom: 10px; text-align: left; background: #fff; box-shadow: 0 1px 4px rgba(15,23,42,0.04); }
-.step-card.highlight-pay { border: 2px solid #EF4444; background: #FFFDFD; }
-.step-card.highlight-courier { border: 1.5px solid #F59E0B; background: #FFFDF7; }
-.step-card.highlight-lottery { border: 1.5px solid #F59E0B; background: #FFFDF7; text-align: center; }
-.step-head { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; color: #111827; margin-bottom: 6px; }
-.step-num { width: 22px; height: 22px; border-radius: 50%; background: #FFC300; color: #111827; font-size: 12px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.step-card.highlight-pay .step-num { background: #EF4444; color: #fff; }
-.step-card.highlight-courier .step-num { background: #222426; color: #fff; }
+.pin-mini-bar { background: #F3F4F6; border: 1px solid #E5E7EB; border-radius: 10px; padding: 6px 10px; font-size: 12px; color: #374151; margin: 6px 0 8px; display: flex; justify-content: center; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pin-mini-code { font-family: monospace; font-size: 15px; font-weight: 800; letter-spacing: 2px; color: #111827; }
+.step-card { border: 1px solid #E5E7EB; border-radius: 14px; padding: 10px 11px; margin-bottom: 8px; text-align: left; background: #fff; box-shadow: 0 1px 3px rgba(15,23,42,0.03); }
+.step-card.highlight-pay { border: 1px solid #E5E7EB; background: #fff; }
+.step-card.highlight-courier { border: 1px solid #E5E7EB; background: #fff; }
+.step-card.highlight-lottery { border: 1px solid #E5E7EB; background: #fff; text-align: center; }
+.step-head { display: flex; align-items: center; gap: 7px; font-weight: 800; font-size: 13.5px; color: #111827; margin-bottom: 7px; }
+.step-num { display: none; }
 
+.pay-method-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 8px; }
+.pay-method-tab { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 7px 6px; border: 1px solid #E5E7EB; border-radius: 10px; background: #F9FAFB; cursor: pointer; transition: all 0.15s; min-width: 0; }
+.pay-method-tab.active { background: #fff; border: 1.5px solid #111827; box-shadow: 0 1px 3px rgba(15,23,42,0.08); }
+.pay-method-tab .pay-method-icon { width: 20px; height: 20px; border-radius: 5px; font-size: 11px; }
+.pay-method-tab .pay-method-name { font-size: 12.5px; font-weight: 700; color: #111827; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pay-method-list { display: flex; flex-direction: column; border: 1px solid #F1F5F9; border-radius: 12px; overflow: hidden; background: #fff; margin: 8px 0 10px; }
 .pay-method-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 12px; border: none; border-bottom: 1px solid #F3F4F6; background: #fff; cursor: pointer; text-align: left; width: 100%; }
 .pay-method-row:last-child { border-bottom: none; }
 .pay-method-row.active { background: #FFFDF5; }
 .pay-method-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
 .pay-method-icon { width: 28px; height: 28px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; color: #fff; flex-shrink: 0; }
+.pay-method-icon svg { width: 13px; height: 13px; }
 .pay-method-icon.wechat { background: #07C160; }
 .pay-method-icon.alipay { background: #1677FF; }
 .pay-method-icon.bank { background: #F59E0B; color: #111827; }
@@ -242,29 +249,37 @@ header { background: linear-gradient(135deg, #2C1E14 0%, #432B1A 100%); color: #
 .pay-method-sub { font-size: 11.5px; color: #6B7280; margin-top: 2px; line-height: 1.25; }
 .pay-radio { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid #D1D5DB; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 900; color: transparent; flex-shrink: 0; background: #fff; }
 .pay-method-row.active .pay-radio { background: #FFC300; border-color: #FFC300; color: #111827; }
-.pay-panel { background: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 12px; padding: 11px; text-align: center; }
-.success-sheet-top { display: flex; justify-content: flex-end; padding: 10px 12px 0; background: #F4F5F7; }
-.pay-amt-bar { display: flex; justify-content: center; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; font-size: 16px; font-weight: 800; color: #EF4444; }
-.pay-copy-btn { border: 1px solid #FDE68A; background: #FFFBEB; color: #92400E; border-radius: 8px; padding: 4px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
-.pay-qr-row { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
-.pay-qr-row .pay-qr { width: 144px; height: 144px; margin: 0; flex-shrink: 0; }
-.pay-order-note-box { background: #FEF2F2; border: 1.5px solid #F87171; border-radius: 10px; padding: 8px 9px; margin: 6px 0; text-align: left; }
-.pay-order-note-box.side { flex: 1; min-width: 108px; margin: 0; }
-.pay-order-note-title { font-size: 12.5px; font-weight: 800; color: #DC2626; line-height: 1.38; }
-.pay-order-note-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
-.pay-order-no-code { font-family: monospace; font-size: 13.5px; font-weight: 800; color: #B91C1C; background: #FEE2E2; padding: 2px 7px; border-radius: 6px; letter-spacing: 0.4px; }
-.pay-copy-order-btn { border: none; background: #DC2626; color: #fff; border-radius: 7px; padding: 4px 9px; font-size: 11.5px; font-weight: 800; cursor: pointer; white-space: nowrap; }
-.pay-bank-box { background: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 10px; padding: 12px 10px; margin: 6px 0; }
-.pay-bank-phone { font-family: monospace; font-size: 19px; font-weight: 800; color: #111827; letter-spacing: 0.5px; margin: 4px 0 8px; word-break: break-all; }
-.pay-alipay-jump { display: inline-block; width: 100%; background: #1677FF; color: #fff; text-decoration: none; padding: 10px 12px; border-radius: 10px; font-size: 14px; font-weight: 700; margin-bottom: 8px; }
-.proof-box { margin-top: 10px; padding: 12px 10px; border-radius: 10px; background: #FFFBEB; border: 1px dashed #F59E0B; text-align: center; }
-.proof-row { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
-.proof-thumb { width: 64px; height: 64px; border-radius: 8px; object-fit: cover; border: 1px solid #E5E7EB; background: #fff; flex-shrink: 0; }
-.btn-proof-upload { display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 9px 18px; border-radius: 999px; background: #C86D14; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; border: none; }
-.courier-track-box { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #E5E7EB; }
-.courier-track-row { display: flex; gap: 6px; margin-top: 6px; }
-.courier-track-row input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid #E5E7EB; border-radius: 8px; font-size: 13px; background: #fff; color: #111827; }
-.btn-arriving { width: 100%; margin-top: 8px; padding: 10px 12px; border-radius: 10px; border: none; background: #EF4444; color: #fff; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.pay-panel { background: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 11px; padding: 8px 9px; text-align: center; }
+.success-sheet-top { display: flex; justify-content: flex-end; padding: 6px 12px 0; background: #F4F5F7; }
+.pay-amt-bar { display: flex; justify-content: center; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 6px; font-size: 16px; font-weight: 800; color: #EF4444; }
+.pay-amt-bar.side { justify-content: flex-start; margin-bottom: 0; font-size: 17px; }
+.pay-copy-btn { border: 1px solid #D1D5DB; background: #fff; color: #374151; border-radius: 7px; padding: 3px 8px; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.pay-qr-row { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: nowrap; margin: 2px 0; }
+.pay-qr-row .pay-qr { width: 112px; height: 112px; margin: 0; flex-shrink: 0; }
+.pay-qr-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.pay-hint-line { font-size: 11px; color: #64748b; line-height: 1.35; margin-top: 5px; }
+.pay-order-note-box { background: #FEF2F2; border: 1.5px solid #F87171; border-radius: 9px; padding: 6px 8px; margin: 4px 0; text-align: left; }
+.pay-order-note-box.side { width: 100%; margin: 0; }
+.pay-order-note-title { font-size: 11.5px; font-weight: 800; color: #DC2626; line-height: 1.3; }
+.pay-order-note-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 4px; }
+.pay-order-no-code { font-family: monospace; font-size: 13px; font-weight: 800; color: #B91C1C; background: #FEE2E2; padding: 2px 6px; border-radius: 6px; letter-spacing: 0.4px; }
+.pay-copy-order-btn { border: none; background: #DC2626; color: #fff; border-radius: 7px; padding: 4px 8px; font-size: 11.5px; font-weight: 800; cursor: pointer; white-space: nowrap; }
+.pay-bank-box { background: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 10px; padding: 10px; margin: 4px 0; }
+.pay-bank-side-card { width: 132px; min-height: 112px; flex-shrink: 0; background: #fff; border: 1px solid #E5E7EB; border-radius: 10px; padding: 8px 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; }
+.pay-bank-side-title { font-size: 11px; color: #475569; font-weight: 700; line-height: 1.25; }
+.pay-bank-side-info { font-size: 10.5px; color: #475569; line-height: 1.25; margin-top: 2px; word-break: break-word; }
+.pay-bank-inline-strip { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; margin-top: 5px; font-size: 12px; color: #111827; }
+.pay-bank-phone { font-family: monospace; font-size: 14px; font-weight: 800; color: #111827; letter-spacing: 0.2px; margin: 1px 0; word-break: break-all; }
+.pay-alipay-jump { display: inline-block; width: 100%; background: #1677FF; color: #fff; text-decoration: none; padding: 9px 12px; border-radius: 10px; font-size: 13.5px; font-weight: 700; margin-bottom: 6px; }
+.proof-box { margin-top: 7px; padding: 7px 9px; border-radius: 10px; background: #F9FAFB; border: 1px dashed #D1D5DB; text-align: center; }
+.proof-row { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+.proof-thumb { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; border: 1px solid #E5E7EB; background: #fff; flex-shrink: 0; }
+.btn-proof-upload { display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 7px 16px; border-radius: 999px; background: #222426; color: #fff; font-size: 12.5px; font-weight: 700; cursor: pointer; border: none; }
+.courier-track-box { margin-top: 8px; padding-top: 8px; border-top: 1px dashed #E5E7EB; }
+.courier-track-row { display: flex; gap: 6px; margin-top: 0; }
+.courier-track-row input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid #E5E7EB; border-radius: 8px; font-size: 12.5px; background: #fff; color: #111827; }
+.courier-track-row .btn-mini { border: 1px solid #D1D5DB; background: #fff; color: #374151; border-radius: 8px; font-weight: 600; }
+.btn-arriving { width: 100%; margin-top: 7px; padding: 9px 12px; border-radius: 10px; border: none; background: #EF4444; color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; }
 .btn-arriving.sent { background: #15803D; }
 
 /* 门店信息卡 / 辣度 / 转盘 / 奖券（兼容已有组件） */

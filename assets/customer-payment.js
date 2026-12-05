@@ -1,14 +1,14 @@
 // ================= 顾客端收款展示、支付截图上传与 Yandex 速递交互 =================
 function copyTextToClipboard(text, btnEl, copiedLabel, origLabel, allowPrompt = true) {
   const str = String(text ?? "");
-  if (btnEl && !btnEl.dataset.origText) {
-    btnEl.dataset.origText = origLabel || btnEl.textContent;
+  if (btnEl && !btnEl.dataset.origHtml) {
+    btnEl.dataset.origHtml = btnEl.innerHTML || origLabel || "";
   }
   const onSuccess = () => {
     if (!btnEl) return;
-    const restoreText = origLabel || btnEl.dataset.origText || btnEl.textContent;
+    const restoreHtml = btnEl.dataset.origHtml || origLabel || btnEl.innerHTML;
     btnEl.textContent = copiedLabel;
-    setTimeout(() => { btnEl.textContent = restoreText; }, 2200);
+    setTimeout(() => { btnEl.innerHTML = restoreHtml; }, 2200);
   };
   const legacyCopy = () => {
     try {
@@ -63,9 +63,36 @@ function getCleanYandexAddress(addr) {
     .trim();
 }
 
+function getYandexMapsWebUrl() {
+  return `https://yandex.ru/maps/?text=${encodeURIComponent(getCleanYandexAddress(shopAddress))}`;
+}
+
 function getYandexMapsUrl() {
   // 店面地图跳转严格只搜干净的门牌地址，不使用速递发货点坐标，也不搜索中文指路备注
-  return `https://yandex.ru/maps/?text=${encodeURIComponent(getCleanYandexAddress(shopAddress))}`;
+  const q = encodeURIComponent(getCleanYandexAddress(shopAddress));
+  const ua = navigator.userAgent || "";
+  if (/android/i.test(ua)) {
+    const fallbackWeb = encodeURIComponent(getYandexMapsWebUrl());
+    return `intent://maps.yandex.ru/?text=${q}#Intent;scheme=yandexmaps;package=ru.yandex.yandexmaps;S.browser_fallback_url=${fallbackWeb};end`;
+  }
+  if (/iphone|ipad|ipod/i.test(ua)) {
+    return `yandexmaps://maps.yandex.ru/?text=${q}`;
+  }
+  return getYandexMapsWebUrl();
+}
+
+function openYandexMapsApp(e) {
+  const ua = navigator.userAgent || "";
+  if (/iphone|ipad|ipod/i.test(ua)) {
+    if (e) e.preventDefault();
+    const webUrl = getYandexMapsWebUrl();
+    window.location.href = getYandexMapsUrl();
+    setTimeout(() => {
+      if (!document.hidden) window.open(webUrl, "_blank", "noopener");
+    }, 1100);
+    return false;
+  }
+  return true;
 }
 
 function copyShopPickupAddress(btnEl, orderNo, silentOnFail = false) {
@@ -112,81 +139,92 @@ function renderPaymentMethodBox(totalPrice) {
   };
   const rmbVal = toRmb(totalPrice);
   const tabs = [
-    { id: "wechat", icon: "💬", cls: "wechat", label: t.payTabWechat, sub: t.payWechatSub },
-    { id: "alipay", icon: "支", cls: "alipay", label: t.payTabAlipay, sub: t.payAlipaySub },
-    { id: "bank", icon: "🏦", cls: "bank", label: t.payTabBank, sub: t.payBankSub }
+    { id: "wechat", icon: UI_ICO.wechat, cls: "wechat", label: t.payTabWechat },
+    { id: "alipay", icon: "支", cls: "alipay", label: t.payTabAlipay },
+    { id: "bank", icon: UI_ICO.bank, cls: "bank", label: t.payTabBank }
   ];
-  tabsEl.className = "pay-method-list";
+  tabsEl.className = "pay-method-tabs";
   tabsEl.innerHTML = tabs.map(tb => `
-    <button type="button" class="pay-method-row ${activePayTab === tb.id ? 'active' : ''}" onclick="setPaymentMethodTab('${tb.id}')">
-      <div class="pay-method-left">
-        <span class="pay-method-icon ${tb.cls}">${tb.icon}</span>
-        <div>
-          <div class="pay-method-name">${tb.label}</div>
-          <div class="pay-method-sub">${tb.sub}</div>
-        </div>
-      </div>
-      <span class="pay-radio">${activePayTab === tb.id ? '✓' : ''}</span>
+    <button type="button" class="pay-method-tab ${activePayTab === tb.id ? 'active' : ''}" onclick="setPaymentMethodTab('${tb.id}')">
+      <span class="pay-method-icon ${tb.cls}">${tb.icon}</span>
+      <span class="pay-method-name">${tb.label}</span>
     </button>
   `).join("");
+
+  const buildAmtBarHtml = (displayAmt, copyVal, sideMode) => `
+    <div class="pay-amt-bar ${sideMode ? "side" : ""}">
+      <span>${displayAmt}</span>
+      <button type="button" class="pay-copy-btn" onclick="copyPayText(this, '${escHtml(String(copyVal))}', '${escHtml(t.payCopyAmt)}')">${t.payCopyAmt}</button>
+    </div>
+  `;
+  const buildQrWithSideHtml = (qrInnerHtml, displayAmt, copyVal) => `
+    <div class="pay-qr-row">
+      <div class="pay-qr">${qrInnerHtml}</div>
+      <div class="pay-qr-side">
+        ${buildAmtBarHtml(displayAmt, copyVal, true)}
+        ${buildPayOrderNoteHtml(true)}
+      </div>
+    </div>
+  `;
 
   if (activePayTab === "wechat") {
     const qrSrc = escHtml(wechatPayQrUrl || "pay_qr.png");
     bodyEl.innerHTML = `
-      <div class="pay-amt-bar">
-        <span>¥${rmbVal}</span>
-        <button type="button" class="pay-copy-btn" onclick="copyPayText(this, '${rmbVal}', '${escHtml(t.payCopyAmt)}')">${t.payCopyAmt}</button>
-      </div>
-      <div class="pay-qr-row">
-        <div class="pay-qr">
-          <img src="${qrSrc}" alt="微信收款码" onerror="this.style.display='none'; this.parentNode.innerHTML='<span style=font-size:12px;color:#92400e;padding:12px;>${escHtml(t.payQrPlaceholder)}</span>';" />
-        </div>
-        ${buildPayOrderNoteHtml(true)}
-      </div>
-      <div style="font-size:11.5px;color:#64748b;line-height:1.45;margin-top:4px;">${t.payWechatHint}</div>
+      ${buildQrWithSideHtml(
+        `<img src="${qrSrc}" alt="微信收款码" onerror="this.style.display='none'; this.parentNode.innerHTML='<span style=font-size:11.5px;color:#92400e;padding:8px;>${escHtml(t.payQrPlaceholder)}</span>';" />`,
+        `¥${rmbVal}`,
+        rmbVal
+      )}
+      <div class="pay-hint-line">${t.payWechatHint}</div>
     `;
   } else if (activePayTab === "alipay") {
     const hasQr = !!alipayQrUrl;
     const hasJump = !!alipayJumpUrl;
     bodyEl.innerHTML = `
-      <div class="pay-amt-bar">
-        <span>¥${rmbVal}</span>
-        <button type="button" class="pay-copy-btn" onclick="copyPayText(this, '${rmbVal}', '${escHtml(t.payCopyAmt)}')">${t.payCopyAmt}</button>
-      </div>
       ${hasJump ? `<a href="${escHtml(alipayJumpUrl)}" target="_blank" rel="noopener" class="pay-alipay-jump">${t.payAlipayJumpBtn}</a>` : ""}
-      ${hasQr ? `
-        <div class="pay-qr-row">
-          <div class="pay-qr">
-            <img src="${escHtml(alipayQrUrl)}" alt="支付宝收款码" onerror="this.style.display='none';" />
-          </div>
-          ${buildPayOrderNoteHtml(true)}
-        </div>
-      ` : (hasJump ? buildPayOrderNoteHtml(false) : `<div style="font-size:12.5px;color:#64748b;padding:14px 8px;">${t.payAlipayMissing}</div>`)}
-      ${(hasQr || hasJump) ? `<div style="font-size:11.5px;color:#64748b;line-height:1.45;margin-top:4px;">${t.payAlipayHint}</div>` : ""}
+      ${hasQr ? buildQrWithSideHtml(
+        `<img src="${escHtml(alipayQrUrl)}" alt="支付宝收款码" onerror="this.style.display='none';" />`,
+        `¥${rmbVal}`,
+        rmbVal
+      ) : (hasJump ? `
+        ${buildAmtBarHtml(`¥${rmbVal}`, rmbVal, false)}
+        ${buildPayOrderNoteHtml(false)}
+      ` : `<div style="font-size:12.5px;color:#64748b;padding:12px 8px;">${t.payAlipayMissing}</div>`)}
+      ${(hasQr || hasJump) ? `<div class="pay-hint-line">${t.payAlipayHint}</div>` : ""}
     `;
   } else {
     const phoneStr = bankPhone || shopPhone;
     const infoStr = bankTransferInfo || "";
-    bodyEl.innerHTML = `
-      <div class="pay-amt-bar">
-        <span>${totalPrice} ₽</span>
-        <button type="button" class="pay-copy-btn" onclick="copyPayText(this, '${totalPrice}', '${escHtml(t.payCopyAmt)}')">${t.payCopyAmt}</button>
-      </div>
-      <div class="pay-bank-box">
-        <div style="font-size:12px;color:#475569;font-weight:700;">${t.payBankTitle}</div>
+    const bankLeftHtml = `
+      <div class="pay-bank-side-card">
+        <div class="pay-bank-side-title">${t.payBankTitle}</div>
         <div class="pay-bank-phone">${escHtml(phoneStr)}</div>
-        <button type="button" class="pay-copy-btn" style="padding:6px 14px;font-size:13px;" onclick="copyPayText(this, '${escHtml(phoneStr)}', '${escHtml(t.payCopyPhone)}')">${t.payCopyPhone}</button>
-        ${infoStr ? `<div style="font-size:12px;color:#334155;margin-top:8px;font-weight:600;">${escHtml(infoStr)}</div>` : ""}
+        <button type="button" class="pay-copy-btn" onclick="copyPayText(this, '${escHtml(phoneStr)}', '${escHtml(t.payCopyPhone)}')">${t.payCopyPhone}</button>
+        ${infoStr ? `<div class="pay-bank-side-info">${escHtml(infoStr)}</div>` : ""}
       </div>
+    `;
+    bodyEl.innerHTML = `
       ${bankQrUrl ? `
-        <div class="pay-qr-row">
-          <div class="pay-qr">
-            <img src="${escHtml(bankQrUrl)}" alt="银行转账二维码" onerror="this.style.display='none';" />
-          </div>
-          ${buildPayOrderNoteHtml(true)}
+        ${buildQrWithSideHtml(
+          `<img src="${escHtml(bankQrUrl)}" alt="银行转账二维码" onerror="this.style.display='none';" />`,
+          `${totalPrice} ₽`,
+          totalPrice
+        )}
+        <div class="pay-bank-inline-strip">
+          <span>${UI_ICO.phone} <b>${escHtml(phoneStr)}</b></span>
+          <button type="button" class="pay-copy-btn" onclick="copyPayText(this, '${escHtml(phoneStr)}', '${escHtml(t.payCopyPhone)}')">${t.payCopyPhone}</button>
+          ${infoStr ? `<span style="color:#475569;">· ${escHtml(infoStr)}</span>` : ""}
         </div>
-      ` : buildPayOrderNoteHtml(false)}
-      <div style="font-size:11.5px;color:#64748b;line-height:1.45;margin-top:4px;">${t.payBankHint}</div>
+      ` : `
+        <div class="pay-qr-row">
+          ${bankLeftHtml}
+          <div class="pay-qr-side">
+            ${buildAmtBarHtml(`${totalPrice} ₽`, totalPrice, true)}
+            ${buildPayOrderNoteHtml(true)}
+          </div>
+        </div>
+      `}
+      <div class="pay-hint-line">${t.payBankHint}</div>
     `;
   }
 }
@@ -322,7 +360,6 @@ function buildCourierTrackHtml(orderNo, pin, trackUrl, arrivingAt, prefix) {
   const msgId = `trackMsg_${prefix}_${orderNo}`;
   return `
     <div class="courier-track-box">
-      <div style="font-size:11.5px;color:#92400e;line-height:1.45;font-weight:600;">${t.trackSelfWatchWarn}</div>
       <div class="courier-track-row">
         <input id="${inputId}" value="${escHtml(trackUrl || "")}" placeholder="${escHtml(t.trackInputPh)}" />
         <button type="button" class="btn-mini" style="padding:0 12px;" onclick="handleSaveCourierTrack('${escHtml(orderNo)}', '${escHtml(pin)}', '${inputId}', '${msgId}')">${t.trackSaveBtn}</button>
