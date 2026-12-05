@@ -10,45 +10,10 @@
   <meta property="og:description" content="正宗黄焖鸡米饭（莫斯科西南地铁站8号出口），支持中俄双语点单、提前下单自提、消费即抽100卢布代金券！" />
   <meta property="og:image" content="mascot.png" />
   <meta property="og:type" content="website" />
-  <link rel="stylesheet" href="assets/customer.css?v=20261204r" />
+  <link rel="stylesheet" href="assets/customer.css?v=20261205i" />
   <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
 <body>
-  <header>
-    <div class="container header-inner">
-      <div class="brand-box">
-        <div class="mascot-wrap" id="mascotWrap">
-          <img id="headerMascotImg" src="mascot.png" alt="吉祥物小鸡" onerror="this.style.display='none'; document.getElementById('svgChick').style.display='block';" />
-          <svg id="svgChick" style="display:none;width:24px;height:24px;" viewBox="0 0 64 64">
-            <circle cx="32" cy="36" r="22" fill="#FACC15"/>
-            <path d="M26 14 Q32 4 38 14" fill="#EF4444"/>
-            <circle cx="24" cy="32" r="3" fill="#1E293B"/>
-            <circle cx="40" cy="32" r="3" fill="#1E293B"/>
-            <polygon points="32,35 27,41 37,41" fill="#F97316"/>
-          </svg>
-        </div>
-        <div style="min-width:0;">
-          <div class="header-brand-title" id="headerBrandTitle">杨铭宇黄焖鸡莫斯科西南店</div>
-          <div class="table-badge" id="tableBadge"></div>
-        </div>
-      </div>
-      <div class="header-actions">
-        <button class="btn-lottery-nav btn-orders-nav" id="btnOrdersNav" onclick="openOrdersModal()">
-          <span id="ordersNavText">📋 我的</span>
-          <span class="lottery-badge" id="ordersBadge">0</span>
-        </button>
-        <button class="btn-lottery-nav" id="btnLotteryNav" onclick="openLotteryModal()" style="display:none;">
-          <span id="lotteryNavText">🎁 抽奖与券</span>
-          <span class="lottery-badge" id="lotteryBadge">0</span>
-        </button>
-        <div class="lang-switch">
-          <button class="lang-btn" id="btnRu" onclick="setLang('ru')">RU</button>
-          <button class="lang-btn" id="btnZh" onclick="setLang('zh')">中文</button>
-        </div>
-      </div>
-    </div>
-  </header>
-
   <div class="debug-banner" id="debugModeBanner">
     <div class="debug-banner-inner">
       <span id="debugBannerText"></span>
@@ -56,27 +21,38 @@
     </div>
   </div>
 
-  <!-- 门店横幅 + 悬浮白色门店名片 + 点菜/门店 Tab -->
+  <!-- 门店横幅 + 悬浮操作按钮 + 白色门店名片 + 点菜/门店 Tab -->
   <div class="store-hero-wrap">
-    <div class="store-banner"></div>
+    <div class="store-banner">
+      <div class="hero-float-actions">
+        <button class="hero-icon-pill" id="btnOrdersNav" onclick="openOrdersModal()">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
+          <span id="ordersNavText">我的</span>
+          <span class="lottery-badge" id="ordersBadge">0</span>
+        </button>
+        <button class="hero-icon-pill" id="btnLotteryNav" onclick="openLotteryModal()" style="display:none;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg>
+          <span id="lotteryNavText">抽奖与券</span>
+          <span class="lottery-badge" id="lotteryBadge">0</span>
+        </button>
+        <div class="hero-lang-switch">
+          <button class="lang-btn" id="btnRu" onclick="setLang('ru')">RU</button>
+          <button class="lang-btn" id="btnZh" onclick="setLang('zh')">中文</button>
+        </div>
+      </div>
+    </div>
     <div class="store-hero-card">
       <div class="store-hero-top">
         <img id="heroMascotImg" class="store-hero-avatar" src="mascot.png" alt="门店头像" onerror="this.style.display='none'" />
         <div class="store-hero-info">
           <h1 id="shopTitle">杨铭宇黄焖鸡莫斯科西南店</h1>
           <div class="store-hero-meta">
-            <span id="heroStoreHours">🕒 10:30 - 22:00</span>
+            <span id="heroStoreHours"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg> 10:30 - 22:00</span>
+            <span class="table-badge" id="tableBadge" style="display:none;"></span>
           </div>
         </div>
       </div>
       <div class="store-hero-notice" id="heroStoreNotice"></div>
-    </div>
-
-    <div class="active-order-banner" id="activeOrderBanner" onclick="openActiveOrderShortcut()">
-      <div class="active-order-banner-inner">
-        <span id="activeOrderBannerText"></span>
-        <button type="button" class="btn-mini" id="activeOrderBannerBtn"></button>
-      </div>
     </div>
 
     <div class="pool-showcase" id="poolShowcase" onclick="openLotteryModal()">
@@ -338,9 +314,9 @@
   </div>
 
   <script src="assets/config.js?v=20261204r"></script>
-  <script src="assets/customer-i18n.js?v=20261204r"></script>
-  <script src="assets/customer-payment.js?v=20261204r"></script>
-  <script src="assets/customer-lottery.js?v=20261204r"></script>
-  <script src="assets/customer-app.js?v=20261204r"></script>
+  <script src="assets/customer-i18n.js?v=20261205i"></script>
+  <script src="assets/customer-payment.js?v=20261205i"></script>
+  <script src="assets/customer-lottery.js?v=20261205i"></script>
+  <script src="assets/customer-app.js?v=20261205i"></script>
 </body>
 </html>
