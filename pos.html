@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>杨铭宇黄焖鸡米饭 - POS 前台收银点单系统</title>
+  <link rel="icon" type="image/png" href="mascot.png" />
+  <link rel="stylesheet" href="assets/pos.css?v=20261206_15" />
+</head>
+<body class="pos-body">
+  <div class="pos-screen" id="posApp">
+    <!-- 顶部状态信息条 -->
+    <header class="pos-top-bar">
+      <div class="pos-top-left">
+        <span class="pos-brand" id="posBrandTitle" title="连续点击5次可进入/退出调试模式">杨铭宇 POS 收银点单</span>
+        <span class="pos-tag online" id="posNetworkStatus" title="实时监测收银设备是否联网：在线可同步菜单、读写会员、备份上云；离线仍可本地点单收现金">● 在线模式</span>
+        <button type="button" class="pos-tag pos-tag-btn" id="posSyncStatus" data-auth-required="1" onclick="openTodayOrdersModal('pending')" title="点击查看、取消或管理未上传订单">● 本地记账 (0 未上传)</button>
+      </div>
+      <div class="pos-top-center">
+        <span class="pos-clock-badge" id="posCurrentClock">--:--:--</span>
+        <span class="pos-auto-sync-tip" id="posAutoSyncTip"><svg class="pos-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg> 22:30 自动批量上云</span>
+      </div>
+      <div class="pos-top-right">
+        <!-- 右上角实时同步动画与 22:30 自动上传状态提示 -->
+        <span class="pos-sync-toast" id="posAutoSyncBanner" style="display:none;"></span>
+        <button type="button" class="pos-btn-top pos-listen-btn on" id="btnPosOrderListen" data-auth-required="1" onclick="togglePosOrderListen()" title="默认开启：自动听单播报顾客线上来单">
+          <svg class="pos-ico" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg> 听单播报：开
+        </button>
+        <span class="pos-op-name" id="posOpName" onclick="openPosLoginModal(false)" title="点击切换或登录收银员账号">收银员：未登录</span>
+        <button type="button" class="pos-btn-top" id="btnPosSyncBackup" data-auth-required="1" onclick="triggerManualSync(true)" title="立即将未上传订单备份到云端">
+          <svg class="pos-ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          备份上云
+        </button>
+        <button type="button" class="pos-btn-top" id="btnPosSyncMenu" data-auth-required="1" onclick="syncMenuBidirectional(true)" title="先将POS本地沽清/新增菜品推上云端，再拉取最新全量菜单">
+          <svg class="pos-ico" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          <span id="posSyncMenuText">同步菜单</span>
+        </button>
+        <button type="button" class="pos-btn-top pos-btn-danger" onclick="handleShiftClosing()" title="交班打烊并检查未上传单据">
+          <svg class="pos-ico" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+          交班/打烊
+        </button>
+      </div>
+    </header>
+
+    <!-- 调试者模式顶部提示条（与顾客端一致） -->
+    <div class="pos-debug-banner" id="posDebugBanner" style="display:none;">
+      <span style="display:inline-flex;align-items:center;gap:6px;"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> 调试者模式已开启：当前出单标记为 [测试调试单]，不计入营业额，会员扣款/充值仅作模拟演练！</span>
+      <button type="button" class="pos-debug-exit-btn" onclick="exitPosDebugMode()">退出调试</button>
+    </div>
+
+    <!-- 未登录「仅离线收银」受限模式提示条 -->
+    <div class="pos-guest-banner" id="posGuestRestrictedBanner" style="display:none;">
+      <span style="display:inline-flex;align-items:center;gap:6px;"><svg class="pos-ico" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> 当前为「仅离线收银」受限模式：仅支持点单与现付收款，流水、历史订单、会员信息与改价已锁定</span>
+      <button type="button" class="pos-btn-top" style="background:#0284C7;border-color:#38BDF8;color:#FFFFFF;" onclick="openPosLoginModal(false)">登录解锁完整权限</button>
+    </div>
+
+    <!-- 22:30 自动上传失败或离线醒目警告条（仅失败时显示） -->
+    <div class="pos-alert-strip" id="posAutoSyncFailStrip" style="display:none;">
+      <span id="posAutoSyncFailText"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> 22:30 自动上传未成功：检测到网络断开或上传异常，请检查网络后立即手动备份！</span>
+      <button type="button" class="pos-btn-top" style="background:#B91C1C;border-color:#FCA5A5;" onclick="triggerManualSync(true)">立即重传</button>
+    </div>
+
+    <!-- 主体区域：仿照商用 POS 布局 -->
+    <main class="pos-main">
+      <!-- 1. 左侧：已选账单区 -->
+      <section class="pos-cart-panel">
+        <div class="pos-cart-header">
+          <div class="pos-table-selector">
+            <div class="pos-dinein-group active" id="posDineInGroup">
+              <button type="button" class="pos-dining-toggle active" id="btnDiningDineIn" onclick="setDiningMode('堂食')">堂食</button>
+              <select id="posTableInput" class="pos-table-select" title="选择堂食桌号（1-10号桌）">
+                <option value="1号桌" selected>1号桌</option>
+                <option value="2号桌">2号桌</option>
+                <option value="3号桌">3号桌</option>
+                <option value="4号桌">4号桌</option>
+                <option value="5号桌">5号桌</option>
+                <option value="6号桌">6号桌</option>
+                <option value="7号桌">7号桌</option>
+                <option value="8号桌">8号桌</option>
+                <option value="9号桌">9号桌</option>
+                <option value="10号桌">10号桌</option>
+              </select>
+            </div>
+            <button type="button" class="pos-dining-toggle" id="btnDiningTakeout" onclick="setDiningMode('外卖')">外卖</button>
+          </div>
+          <div class="pos-order-meta" id="posOrderMeta">单号：待生成</div>
+        </div>
+
+        <!-- 购物车商品明细表 -->
+        <div class="pos-cart-table-wrap">
+          <table class="pos-cart-table">
+            <thead>
+              <tr>
+                <th style="width:14%;">数量</th>
+                <th style="width:56%;">项目名称</th>
+                <th style="width:30%;text-align:right;">金额 (₽)</th>
+              </tr>
+            </thead>
+            <tbody id="posCartBody">
+              <!-- 动态渲染购物车列表 -->
+            </tbody>
+          </table>
+          <div class="pos-cart-empty" id="posCartEmpty">暂未点单，请在右侧点击菜品</div>
+        </div>
+
+        <!-- 关联会员状态条 -->
+        <div class="pos-member-bar" id="posActiveMemberBar" onclick="openMemberSearchModal()">
+          <div class="pos-mem-info">
+            <span class="pos-mem-icon"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+            <span id="posActiveMemberText">散客（点击绑定会员享受折扣与余额）</span>
+          </div>
+          <button type="button" class="pos-mem-change-btn" id="posBtnChangeMem">选择会员</button>
+        </div>
+
+        <!-- 计费与应收汇总栏 -->
+        <div class="pos-cart-summary">
+          <div class="pos-summary-row">
+            <span>项目数：<b id="posSumTotalQty">0</b></span>
+            <span>小计：<b id="posSumSubtotal">0.0</b> ₽</span>
+          </div>
+          <div class="pos-summary-row">
+            <span>会员折扣：<span id="posSumDiscount">-0.0 ₽</span></span>
+            <span>打包费：<span id="posSumPkgFee">+0.0 ₽</span></span>
+          </div>
+          <div class="pos-summary-total">
+            <span class="total-label">应收 (₽)</span>
+            <span class="total-amount" id="posSumPayable">0.0</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. 中左侧：高频功能竖排按钮条（复刻经典 POS 竖列） -->
+      <section class="pos-action-strip">
+        <button type="button" class="strip-btn strip-btn-blue" onclick="cartItemQtyChange(1)">加一 (+1)</button>
+        <button type="button" class="strip-btn strip-btn-blue" onclick="cartItemQtyChange(-1)">减一 (-1)</button>
+        <button type="button" class="strip-btn strip-btn-red" onclick="cartItemDelete()">删除所选</button>
+        <button type="button" class="strip-btn strip-btn-cyan" onclick="openKeypadModal('qty')">修改数量</button>
+        <button type="button" class="strip-btn strip-btn-cyan" id="btnCartChangePrice" data-auth-required="1" onclick="openKeypadModal('price')">改价 (单品)</button>
+        <button type="button" class="strip-btn strip-btn-cyan" onclick="openRemarkModal()">口味备注</button>
+        <button type="button" class="strip-btn strip-btn-amber" onclick="holdCurrentOrder()">暂存挂单</button>
+        <button type="button" class="strip-btn strip-btn-purple" onclick="openPendingOrdersModal()">取单 (<span id="posHoldCount">0</span>)</button>
+        <button type="button" class="strip-btn strip-btn-red" onclick="clearCurrentCart()">清台作废</button>
+      </section>
+
+      <!-- 3. 右侧：菜品分类标签栏 + 菜品大方格触控矩阵 -->
+      <section class="pos-menu-panel">
+        <!-- 分类横向滚动/平铺标签 + 右侧快捷沽清/加菜按钮 -->
+        <div class="pos-cat-bar">
+          <div class="pos-cat-tabs" id="posCategoryTabs">
+            <!-- 动态分类按钮 -->
+          </div>
+          <div class="pos-cat-tools">
+            <button type="button" class="pos-tool-btn" id="btnToggleDishManage" data-auth-required="1" onclick="toggleDishManageMode()">沽清管理</button>
+            <button type="button" class="pos-tool-btn pos-tool-add" id="btnPosAddDish" data-auth-required="1" onclick="openPosAddDishModal()">+ 加菜</button>
+          </div>
+        </div>
+
+        <!-- 沽清管理模式提示条 -->
+        <div class="pos-manage-banner" id="posDishManageBanner" style="display:none;">
+          <span><b>沽清管理模式</b>：直接点击菜品方块即可切换「已沽清 / 恢复在售」</span>
+          <button type="button" class="pos-btn-action" style="padding:4px 12px;font-size:12px;" onclick="toggleDishManageMode(false)">完成并返回点单</button>
+        </div>
+
+        <!-- 菜品平铺触控大方格 -->
+        <div class="pos-dish-grid" id="posDishGrid">
+          <!-- 动态菜品方块 -->
+        </div>
+
+        <!-- 4. 底部常驻导航与结账核心条 -->
+        <div class="pos-bottom-bar">
+          <div class="pos-bottom-left">
+            <button type="button" class="pos-bottom-nav-btn" id="btnPosMemberMgr" data-auth-required="1" onclick="openMemberManagerModal()">
+              <svg class="pos-ico" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              会员管理
+            </button>
+            <button type="button" class="pos-bottom-nav-btn" id="btnPosTodayOrders" data-auth-required="1" onclick="openTodayOrdersModal('all')">
+              <svg class="pos-ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+              今日账单流水
+            </button>
+            <button type="button" class="pos-bottom-nav-btn pos-all-orders-btn" id="btnPosOnlineOrders" data-auth-required="1" onclick="openAllOrdersFromHeader()" title="查看今日所有订单及顾客线上来单">
+              <span class="pos-orders-pill-title">所有订单</span>
+              <span class="pos-orders-pill-sub">线上来单 <span class="pos-orders-unread-num" id="posOnlineOrderBadge">0</span></span>
+            </button>
+            <button type="button" class="pos-bottom-nav-btn" id="btnPosGoAdmin" data-auth-required="1" onclick="openAdminFromPos()">
+              <svg class="pos-ico" viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+              后台管理
+            </button>
+            <button type="button" class="pos-bottom-nav-btn" id="btnPosDebugEntry" onclick="handleDebugEntryClick()">
+              <svg class="pos-ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              调试模式
+            </button>
+          </div>
+          <div class="pos-bottom-right">
+            <button type="button" class="pos-checkout-btn" id="btnPosCheckout" onclick="openCheckoutModal()">
+              <span class="checkout-sum" id="btnCheckoutSumText">结账收款 ₽ 0.0</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 轻提示 Toast 容器 -->
+  <div class="pos-toast-box" id="posToastBox"></div>
+
+  <!-- ================= 弹窗集合 ================= -->
+
+  <!-- 1. 结账弹窗（含混合支付与现场秒充） -->
+  <div class="pos-modal-mask" id="checkoutModal">
+    <div class="pos-modal-box modal-checkout">
+      <div class="pos-modal-head">
+        <h3>前台结账收款</h3>
+        <button type="button" class="pos-modal-close" onclick="closeCheckoutModal()">✕</button>
+      </div>
+      <div class="pos-checkout-body">
+        <div class="checkout-left">
+          <div class="checkout-meta-card">
+            <div class="meta-line"><span>桌号/模式：</span><b id="chkTableText">1号桌</b></div>
+            <div class="meta-line"><span>应收总金额：</span><b class="highlight-price" id="chkTotalPayable">0.0 ₽</b></div>
+            <div class="meta-line"><span>关联会员：</span><span id="chkMemberInfo">散客（无折扣）</span></div>
+          </div>
+
+          <!-- 支付方式选择 -->
+          <div class="pay-methods-grid">
+            <button type="button" class="pay-method-btn active" id="chkMemberPayBtn" data-method="member" onclick="selectPayMethod('member')">
+              <span class="pay-icon"><svg class="pos-ico-lg" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></span>
+              <span class="pay-name">会员卡余额</span>
+              <span class="pay-desc" id="chkMemberBalanceDesc">余额: 0 ₽</span>
+            </button>
+            <button type="button" class="pay-method-btn" data-method="cash" onclick="selectPayMethod('cash')">
+              <span class="pay-icon"><svg class="pos-ico-lg" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></svg></span>
+              <span class="pay-name">现金 (Наличные)</span>
+              <span class="pay-desc">支持找零计算</span>
+            </button>
+            <button type="button" class="pay-method-btn" data-method="card" onclick="selectPayMethod('card')">
+              <span class="pay-icon"><svg class="pos-ico-lg" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="8" y1="7" x2="16" y2="7"/><line x1="8" y1="11" x2="16" y2="11"/><line x1="8" y1="15" x2="12" y2="15"/></svg></span>
+              <span class="pay-name">银行卡 / 刷卡</span>
+              <span class="pay-desc">POS 终端支付</span>
+            </button>
+            <button type="button" class="pay-method-btn" data-method="sbp" onclick="selectPayMethod('sbp')">
+              <span class="pay-icon"><svg class="pos-ico-lg" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg></span>
+              <span class="pay-name">СБП / 扫码转账</span>
+              <span class="pay-desc">微信/支付宝/SBP</span>
+            </button>
+          </div>
+
+          <!-- 会员余额充足时的扣款明细预览 -->
+          <div class="member-sufficient-box" id="memberSufficientBox" style="display:none;">
+            <div class="sufficient-row"><span>当前卡内余额：</span><b id="sufCurBalText">0.0 ₽</b></div>
+            <div class="sufficient-row"><span>本次账单扣款：</span><b style="color:#DC2626;" id="sufDeductText">-0.0 ₽</b></div>
+            <div class="sufficient-row total"><span>扣款后卡内剩余：</span><b style="color:#16A34A;" id="sufRemainText">0.0 ₽</b></div>
+          </div>
+
+          <!-- 会员余额不足时的警告 & 方案 A / B 入口（零滚轮一屏显示，点击弹出独立步骤窗口） -->
+          <div class="member-insufficient-box" id="memberInsufficientBox" style="display:none;">
+            <div class="insufficient-title" style="display:flex;align-items:center;gap:6px;"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> 会员余额不足以全额抵扣本次账单！</div>
+            <div class="insufficient-detail" id="insufficientDetailText">
+              当前卡内余额：<b>0 ₽</b>，本次账单：<b>0 ₽</b>，尚缺：<b>0 ₽</b>
+            </div>
+            <div class="insufficient-btn-pair">
+              <button type="button" class="choice-entry-btn choice-a" onclick="openSplitCheckoutModal()">
+                <div class="entry-title">方案 A：组合结账 →</div>
+                <div class="entry-sub">扣光余额 <b id="splitDeductBalText">0 ₽</b>，余款 <b id="splitRemainText">0 ₽</b> 现金/刷卡/СБП补齐</div>
+              </button>
+              <button type="button" class="choice-entry-btn choice-b" onclick="openCheckoutRechargeModal('diff')">
+                <div class="entry-title">方案 B：现场秒充 →</div>
+                <div class="entry-sub">先充值再全额扣款（弹窗核算充值后余额与剩余）</div>
+              </button>
+            </div>
+          </div>
+
+          <!-- 现金支付找零计算器（仅纯现金支付时展示在主结账屏） -->
+          <div class="cash-calc-box" id="cashCalcBox" style="display:none;">
+            <div class="cash-calc-header" id="cashCalcTitle">现金收款与找零计算（应收 0.0 ₽）</div>
+            <div class="cash-row">
+              <span>顾客实付现金 (₽)：</span>
+              <input type="number" id="cashPaidInput" class="pos-cash-input" placeholder="输入金额" onfocus="setCheckoutKeypadTarget('cashPaidInput')" oninput="calculateCashChange()" />
+            </div>
+            <div class="quick-cash-row">
+              <button type="button" class="quick-cash-btn" onclick="fillCashQuick(500)">500</button>
+              <button type="button" class="quick-cash-btn" onclick="fillCashQuick(1000)">1000</button>
+              <button type="button" class="quick-cash-btn" onclick="fillCashQuick(2000)">2000</button>
+              <button type="button" class="quick-cash-btn" onclick="fillCashQuick(5000)">5000</button>
+              <button type="button" class="quick-cash-btn" id="btnCashQuickExact" onclick="fillCashQuick('exact')">正好</button>
+            </div>
+            <div class="change-row">
+              <span>应找零：</span>
+              <b class="change-amount" id="cashChangeText">0.0 ₽</b>
+            </div>
+          </div>
+        </div>
+
+        <!-- 结账确认动作区 -->
+        <div class="checkout-right">
+          <div class="checkout-keypad">
+            <button type="button" class="kp-btn" onclick="checkoutKeypadPress('7')">7</button>
+            <button type="button" class="kp-btn" onclick="checkoutKeypadPress('8')">8</button>
+            <button type="button" class="kp-btn" onclick="checkoutKeypadPress('9')">9</button>
+            <button type="button" class="kp-btn" onclick="checkoutKeypadPress('4')">4</button>
+            <button type="button" class="kp-btn" onclick="checkoutKeypadPress('5')">5</button>
+            <button type="button" class="kp-btn" onclick="checkoutKeypadPress('6')">6</button>
+            <button type="button" class="kp-btn" onclick="checkoutKeypadPress('1')">1</button>
+            <button type="button" class="kp-btn" onclick="checkoutKeypadPress('2')">2</button>
+            <button type="button" class="kp-btn" onclick="checkoutKeypadPress('3')">3</button>
+            <button type="button" class="kp-btn" onclick="checkoutKeypadPress('0')">0</button>
+            <button type="button" class="kp-btn" onclick="checkoutKeypadPress('.')">.</button>
+            <button type="button" class="kp-btn kp-back" onclick="checkoutKeypadPress('back')">⌫</button>
+          </div>
+          <button type="button" class="btn-confirm-pay" id="btnExecuteCheckout" onclick="executeCheckoutOrder()">
+            确认结账收款 (₽ <span id="btnPaySum">0.0</span>)
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1A. 方案 A：组合结账独立向导弹窗（一屏全览，自带数字键盘，无滚轮） -->
+  <div class="pos-modal-mask" id="splitCheckoutModal">
+    <div class="pos-modal-box modal-checkout">
+      <div class="pos-modal-head">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <button type="button" class="pos-btn-back" onclick="closeSplitCheckoutModal()">← 返回重选</button>
+          <h3 id="splitModalTitle">方案 A：组合结账（先扣卡内余额，余款补齐）</h3>
+        </div>
+        <button type="button" class="pos-modal-close" onclick="closeSplitCheckoutModal()">✕</button>
+      </div>
+      <div class="pos-checkout-body">
+        <div class="checkout-left">
+          <div class="rec-ledger-preview" style="margin-top:0;">
+            <div class="ledger-step"><span>本次账单总额：</span><b id="spTotalPayable">0.0 ₽</b></div>
+            <div class="ledger-step"><span>① 扣除卡内全部余额：</span><b style="color:#0284C7;" id="spMemberDeduct">-0.0 ₽</b></div>
+            <div class="ledger-step ledger-final" style="color:#DC2626;"><span>② 余款尚需现场补齐：</span><b id="spRemainNeed">0.0 ₽</b></div>
+          </div>
+
+          <div class="form-group">
+            <label>选择余款补齐方式</label>
+            <div class="split-pay-pills">
+              <button type="button" class="split-sub-btn active" data-split-method="cash" onclick="selectSplitSubMethod('cash')"><svg class="pos-ico" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg> 现金补齐 (算找零)</button>
+              <button type="button" class="split-sub-btn" data-split-method="card" onclick="selectSplitSubMethod('card')"><svg class="pos-ico" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/></svg> 银行卡 / 刷卡</button>
+              <button type="button" class="split-sub-btn" data-split-method="sbp" onclick="selectSplitSubMethod('sbp')"><svg class="pos-ico" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg> СБП / 扫码</button>
+            </div>
+          </div>
+
+          <div class="cash-calc-box" id="splitCashCalcBox">
+            <div class="cash-calc-header" id="splitCashCalcTitle">现金补差找零计算（需补 0.0 ₽）</div>
+            <div class="cash-row">
+              <span>顾客实付现金 (₽)：</span>
+              <input type="number" id="splitCashPaidInput" class="pos-cash-input" placeholder="输入金额" onfocus="setSplitKeypadTarget('splitCashPaidInput')" oninput="calculateSplitCashChange()" />
+            </div>
+            <div class="quick-cash-row">
+              <button type="button" class="quick-cash-btn" onclick="fillSplitCashQuick(500)">500</button>
+              <button type="button" class="quick-cash-btn" onclick="fillSplitCashQuick(1000)">1000</button>
+              <button type="button" class="quick-cash-btn" onclick="fillSplitCashQuick(2000)">2000</button>
+              <button type="button" class="quick-cash-btn" onclick="fillSplitCashQuick(5000)">5000</button>
+              <button type="button" class="quick-cash-btn" id="btnSplitCashExact" onclick="fillSplitCashQuick('exact')">正好</button>
+            </div>
+            <div class="change-row">
+              <span>应找零：</span>
+              <b class="change-amount" id="splitCashChangeText">0.0 ₽</b>
+            </div>
+          </div>
+
+          <div class="member-sufficient-box" id="splitNonCashTipBox" style="display:none;background:#EFF6FF;border-color:#93C5FD;color:#1E3A8A;">
+            <div style="font-weight:800;font-size:14px;" id="splitNonCashTipTitle">请通过刷卡/扫码终端收取余款</div>
+            <div style="font-size:12.5px;">确认客户已完成余款支付后，点击右侧绿色按钮即可扣除卡内余额并出单。</div>
+          </div>
+        </div>
+
+        <div class="checkout-right">
+          <div class="checkout-keypad">
+            <button type="button" class="kp-btn" onclick="splitKeypadPress('7')">7</button>
+            <button type="button" class="kp-btn" onclick="splitKeypadPress('8')">8</button>
+            <button type="button" class="kp-btn" onclick="splitKeypadPress('9')">9</button>
+            <button type="button" class="kp-btn" onclick="splitKeypadPress('4')">4</button>
+            <button type="button" class="kp-btn" onclick="splitKeypadPress('5')">5</button>
+            <button type="button" class="kp-btn" onclick="splitKeypadPress('6')">6</button>
+            <button type="button" class="kp-btn" onclick="splitKeypadPress('1')">1</button>
+            <button type="button" class="kp-btn" onclick="splitKeypadPress('2')">2</button>
+            <button type="button" class="kp-btn" onclick="splitKeypadPress('3')">3</button>
+            <button type="button" class="kp-btn" onclick="splitKeypadPress('0')">0</button>
+            <button type="button" class="kp-btn" onclick="splitKeypadPress('.')">.</button>
+            <button type="button" class="kp-btn kp-back" onclick="splitKeypadPress('back')">⌫</button>
+          </div>
+          <button type="button" class="btn-confirm-pay" id="btnConfirmSplitCheckout" style="height:72px;" onclick="executeSplitCheckoutOrder()">
+            确认组合结账
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1B. 方案 B：现场秒充并扣款核算弹窗（一屏全览，自带数字键盘，无滚轮） -->
+  <div class="pos-modal-mask" id="quickRechargeModal">
+    <div class="pos-modal-box modal-checkout">
+      <div class="pos-modal-head">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <button type="button" class="pos-btn-back" onclick="closeCheckoutRechargeModal()">← 返回重选</button>
+          <h3 id="quickRecModalTitle">方案 B：会员现场秒充并核销本单</h3>
+        </div>
+        <button type="button" class="pos-modal-close" onclick="closeCheckoutRechargeModal()">✕</button>
+      </div>
+      <div class="pos-checkout-body">
+        <div class="checkout-left" style="gap:8px;">
+          <div class="quick-rec-presets">
+            <button type="button" class="btn-rec-opt" onclick="applyQuickRechargePreset('diff')">补齐差额 (<span id="qRecDiffBtnVal">0</span> ₽)</button>
+            <button type="button" class="btn-rec-opt" onclick="applyQuickRechargePreset(2000, 200)">充 2000 送 200</button>
+            <button type="button" class="btn-rec-opt" onclick="applyQuickRechargePreset(5000, 600)">充 5000 送 600</button>
+            <button type="button" class="btn-rec-opt" onclick="applyQuickRechargePreset(10000, 1500)">充 10000 送 1500</button>
+          </div>
+
+          <div class="form-grid" style="gap:8px;">
+            <div class="form-group">
+              <label>本次实收充值 (₽) *</label>
+              <input type="number" id="quickRecActual" class="pos-input" style="font-size:16px;font-weight:800;padding:6px 8px;" onfocus="setRechargeKeypadTarget('quickRecActual')" oninput="updateQuickRechargePreview()" />
+            </div>
+            <div class="form-group">
+              <label>本次赠送金额 (₽)</label>
+              <input type="number" id="quickRecGift" class="pos-input" style="font-size:16px;font-weight:800;padding:6px 8px;" value="0" onfocus="setRechargeKeypadTarget('quickRecGift')" oninput="updateQuickRechargePreview()" />
+            </div>
+          </div>
+
+          <div class="split-pay-pills" style="margin-top:0;">
+            <button type="button" class="split-sub-btn active" data-rec-pay="现金" onclick="selectQuickRecPayMethod('现金')"><svg class="pos-ico" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></svg> 现金充值</button>
+            <button type="button" class="split-sub-btn" data-rec-pay="刷卡" onclick="selectQuickRecPayMethod('刷卡')"><svg class="pos-ico" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/></svg> 刷卡充值</button>
+            <button type="button" class="split-sub-btn" data-rec-pay="СБП" onclick="selectQuickRecPayMethod('СБП')"><svg class="pos-ico" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg> СБП 充值</button>
+          </div>
+
+          <!-- 现金充值找零紧凑条 -->
+          <div class="cash-calc-box" id="quickRecCashBox" style="padding:8px 10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+              <span style="font-size:12.5px;font-weight:700;">顾客实付现金:</span>
+              <input type="number" id="quickRecCashPaid" class="pos-cash-input" style="width:130px;padding:4px 8px;font-size:15px;" placeholder="实付金额" onfocus="setRechargeKeypadTarget('quickRecCashPaid')" oninput="updateQuickRechargePreview()" />
+              <span style="font-size:12.5px;">找零: <b id="quickRecCashChangeText" style="color:#16A34A;font-family:monospace;">0.0 ₽</b></span>
+            </div>
+            <div class="quick-cash-row" style="margin-bottom:0;">
+              <button type="button" class="quick-cash-btn" onclick="fillQuickRecCash(1000)">1000</button>
+              <button type="button" class="quick-cash-btn" onclick="fillQuickRecCash(2000)">2000</button>
+              <button type="button" class="quick-cash-btn" onclick="fillQuickRecCash(5000)">5000</button>
+              <button type="button" class="quick-cash-btn" onclick="fillQuickRecCash(10000)">10000</button>
+              <button type="button" class="quick-cash-btn" onclick="fillQuickRecCash('exact')">正好</button>
+            </div>
+          </div>
+
+          <!-- 三步账目预览：充值多少 -> 共计剩余 -> 扣本单后还剩多少 -->
+          <div class="rec-ledger-preview" id="quickRecLedgerPreview" style="margin-top:0;padding:8px 10px;gap:4px;">
+            <div class="ledger-step"><span>① 原卡内余额：</span><b id="qRecOrigBal">0.0 ₽</b></div>
+            <div class="ledger-step"><span>② 本次实充 + 赠送：</span><b style="color:#0284C7;" id="qRecAddAmt">+0.0 ₽</b></div>
+            <div class="ledger-step ledger-subtotal"><span>= 充值后共计余额：</span><b style="color:#0F172A;font-size:15px;" id="qRecAfterRecBal">0.0 ₽</b></div>
+            <div class="ledger-step"><span>③ 下一步扣除本次消费：</span><b style="color:#DC2626;" id="qRecOrderCost">-0.0 ₽</b></div>
+            <div class="ledger-step ledger-final" style="font-size:15px;"><span>= 扣款后卡内还剩余：</span><b id="qRecFinalRemain">0.0 ₽</b></div>
+            <div id="qRecShortWarn" class="ledger-warn" style="display:none;"></div>
+          </div>
+        </div>
+
+        <div class="checkout-right">
+          <div class="checkout-keypad">
+            <button type="button" class="kp-btn" onclick="rechargeKeypadPress('7')">7</button>
+            <button type="button" class="kp-btn" onclick="rechargeKeypadPress('8')">8</button>
+            <button type="button" class="kp-btn" onclick="rechargeKeypadPress('9')">9</button>
+            <button type="button" class="kp-btn" onclick="rechargeKeypadPress('4')">4</button>
+            <button type="button" class="kp-btn" onclick="rechargeKeypadPress('5')">5</button>
+            <button type="button" class="kp-btn" onclick="rechargeKeypadPress('6')">6</button>
+            <button type="button" class="kp-btn" onclick="rechargeKeypadPress('1')">1</button>
+            <button type="button" class="kp-btn" onclick="rechargeKeypadPress('2')">2</button>
+            <button type="button" class="kp-btn" onclick="rechargeKeypadPress('3')">3</button>
+            <button type="button" class="kp-btn" onclick="rechargeKeypadPress('0')">0</button>
+            <button type="button" class="kp-btn" onclick="rechargeKeypadPress('.')">.</button>
+            <button type="button" class="kp-btn kp-back" onclick="rechargeKeypadPress('back')">⌫</button>
+          </div>
+          <button type="button" class="btn-confirm-pay" id="btnSubmitQuickRec" style="height:72px;" onclick="submitQuickRecharge()">
+            确认充值并扣除本单
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. 会员选择/查询弹窗 -->
+  <div class="pos-modal-mask" id="memberSearchModal">
+    <div class="pos-modal-box modal-md">
+      <div class="pos-modal-head">
+        <h3>选择 / 查找会员</h3>
+        <button type="button" class="pos-modal-close" onclick="closeMemberSearchModal()">✕</button>
+      </div>
+      <div class="pos-modal-body">
+        <div class="search-bar-row">
+          <input type="text" id="memSearchInput" class="pos-search-input" placeholder="输入手机号后4位/完整号码或姓名" oninput="searchMembersDebounced()" />
+          <button type="button" class="pos-btn-action" onclick="searchMembersNow()">查询</button>
+          <button type="button" class="pos-btn-action pos-btn-green" onclick="openQuickCreateMember()">+ 新增会员</button>
+        </div>
+        <div class="mem-search-list" id="memSearchResultList">
+          <!-- 会员卡片列表 -->
+        </div>
+        <div class="modal-foot-actions">
+          <button type="button" class="pos-btn-gray" onclick="detachMemberFromCart()">设为散客 (不使用会员)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. 独立会员管理面板（查卡/开卡/日常充值/流水） -->
+  <div class="pos-modal-mask" id="memberManagerModal">
+    <div class="pos-modal-box modal-lg">
+      <div class="pos-modal-head">
+        <h3>前台会员管理</h3>
+        <button type="button" class="pos-modal-close" onclick="closeMemberManagerModal()">✕</button>
+      </div>
+      <div class="pos-modal-body">
+        <div class="manager-top-nav">
+          <button type="button" class="pos-tab-pill active" id="tabMgrList" onclick="switchMgrTab('list')">会员查询与充值</button>
+          <button type="button" class="pos-tab-pill" id="tabMgrCreate" onclick="switchMgrTab('create')">3秒极速开卡</button>
+        </div>
+
+        <!-- 列表与充值子页 -->
+        <div id="mgrSectionList">
+          <div class="search-bar-row">
+            <input type="text" id="mgrFilterInput" class="pos-search-input" placeholder="输入会员手机号或姓名筛选..." oninput="filterMgrMembers()" />
+            <button type="button" class="pos-btn-action" onclick="refreshMembersCache(true)">刷新云端数据</button>
+          </div>
+          <div class="pos-table-scroll">
+            <table class="pos-data-table">
+              <thead>
+                <tr>
+                  <th>卡号/姓名</th>
+                  <th>手机号</th>
+                  <th>当前余额</th>
+                  <th>累计充值</th>
+                  <th>折扣</th>
+                  <th>状态</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="mgrMembersTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 快速开卡子页 -->
+        <div id="mgrSectionCreate" style="display:none;">
+          <div class="form-grid">
+            <div class="form-group">
+              <label>会员姓名 *</label>
+              <input type="text" id="newMemName" class="pos-input" placeholder="如：张三 / Ivan" />
+            </div>
+            <div class="form-group">
+              <label>手机号码 *</label>
+              <input type="tel" id="newMemPhone" class="pos-input" placeholder="如：+7 999 123-45-67" />
+            </div>
+            <div class="form-group">
+              <label>专属折扣 (%)</label>
+              <input type="number" id="newMemDiscount" class="pos-input" value="100" placeholder="100为不打折，90为9折" />
+            </div>
+            <div class="form-group">
+              <label>首次充值金额 (₽，可为0)</label>
+              <input type="number" id="newMemInitRecharge" class="pos-input" value="0" />
+            </div>
+            <div class="form-group">
+              <label>首次赠送金额 (₽)</label>
+              <input type="number" id="newMemInitGift" class="pos-input" value="0" />
+            </div>
+            <div class="form-group">
+              <label>备注偏好</label>
+              <input type="text" id="newMemNote" class="pos-input" placeholder="如：免葱蒜 / 常客" />
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="pos-btn-action pos-btn-green" id="btnQuickCreateMember" onclick="submitQuickCreateMember()">确认创建会员卡</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. 单独充值弹窗 -->
+  <div class="pos-modal-mask" id="memberRechargeModal">
+    <div class="pos-modal-box modal-sm">
+      <div class="pos-modal-head">
+        <h3 id="rechargeTargetTitle">会员日常充值</h3>
+        <button type="button" class="pos-modal-close" onclick="closeMemberRechargeModal()">✕</button>
+      </div>
+      <div class="pos-modal-body">
+        <div class="form-group" style="margin-bottom:10px;">
+          <label>实收充值金额 (₽) *</label>
+          <input type="number" id="recFormActual" class="pos-input" placeholder="输入收款金额" />
+        </div>
+        <div class="form-group" style="margin-bottom:10px;">
+          <label>本次赠送金额 (₽)</label>
+          <input type="number" id="recFormGift" class="pos-input" value="0" />
+        </div>
+        <div class="form-group">
+          <label>收款方式</label>
+          <select id="recFormMethod" class="pos-input">
+            <option value="现金">现金</option>
+            <option value="刷卡">刷卡 (POS)</option>
+            <option value="СБП">СБП / 扫码转账</option>
+          </select>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="pos-btn-gray" onclick="closeMemberRechargeModal()">取消</button>
+          <button type="button" class="pos-btn-action pos-btn-green" id="btnNormalRecharge" onclick="submitNormalRecharge()">确认充值入账</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. 挂单/取单弹窗 -->
+  <div class="pos-modal-mask" id="pendingOrdersModal">
+    <div class="pos-modal-box modal-md">
+      <div class="pos-modal-head">
+        <h3>暂存挂单列表</h3>
+        <button type="button" class="pos-modal-close" onclick="closePendingOrdersModal()">✕</button>
+      </div>
+      <div class="pos-modal-body">
+        <div class="pending-orders-list" id="pendingOrdersList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. 所有订单弹窗 -->
+  <div class="pos-modal-mask" id="todayOrdersModal">
+    <div class="pos-modal-box modal-lg">
+      <div class="pos-modal-head">
+        <h3>所有订单</h3>
+        <button type="button" class="pos-modal-close" onclick="closeTodayOrdersModal()">✕</button>
+      </div>
+      <div class="pos-modal-body">
+        <div class="orders-control-panel" id="todayOrdersSyncBanner">
+          <div class="orders-tabs-row">
+            <button type="button" class="orders-tab-btn active" id="btnFilterOrdersAll" onclick="setOrdersModalFilter('all')">所有本地订单</button>
+            <button type="button" class="orders-tab-btn" id="btnFilterOrdersPending" onclick="setOrdersModalFilter('pending')">未上传订单</button>
+            <button type="button" class="orders-tab-btn" id="btnFilterOrdersOnline" onclick="setOrdersModalFilter('online')">
+              <svg class="pos-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+              <span>线上来单 (<span id="onlineOrdersTabCount">0</span>)</span>
+            </button>
+          </div>
+          <div class="orders-subbar">
+            <div class="orders-subbar-info">
+              <div class="orders-subbar-main" id="todayOrdersBannerSummary">今日本地：<b id="todayLocalCount">0</b> 单 ｜ 未上传：<b id="todayPendingCount">0</b> 单</div>
+              <div class="orders-subbar-desc" id="todayLastSyncText">每日 22:30 自动同步，支持随时手动备份</div>
+            </div>
+            <button type="button" class="orders-action-btn" id="btnTodayOrdersAction" onclick="handleTodayOrdersHeaderAction()">立即备份未传订单</button>
+          </div>
+        </div>
+        <div class="pos-table-scroll">
+          <table class="pos-data-table">
+              <thead>
+                <tr>
+                  <th>单号</th>
+                  <th>时间</th>
+                  <th>桌号/模式</th>
+                  <th>菜品摘要</th>
+                  <th>支付方式</th>
+                  <th>金额 (₽)</th>
+                  <th>状态</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+            <tbody id="todayOrdersTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 7. 数字小键盘通用弹窗（用于单品改量/改价） -->
+  <div class="pos-modal-mask" id="keypadModal">
+    <div class="pos-modal-box modal-sm">
+      <div class="pos-modal-head">
+        <h3 id="keypadModalTitle">输入数值</h3>
+        <button type="button" class="pos-modal-close" onclick="closeKeypadModal()">✕</button>
+      </div>
+      <div class="pos-modal-body">
+        <input type="text" id="keypadDisplay" class="keypad-screen-input" readonly />
+        <div class="touch-keypad-grid">
+          <button type="button" onclick="keypadNumPress('7')">7</button>
+          <button type="button" onclick="keypadNumPress('8')">8</button>
+          <button type="button" onclick="keypadNumPress('9')">9</button>
+          <button type="button" onclick="keypadNumPress('4')">4</button>
+          <button type="button" onclick="keypadNumPress('5')">5</button>
+          <button type="button" onclick="keypadNumPress('6')">6</button>
+          <button type="button" onclick="keypadNumPress('1')">1</button>
+          <button type="button" onclick="keypadNumPress('2')">2</button>
+          <button type="button" onclick="keypadNumPress('3')">3</button>
+          <button type="button" onclick="keypadNumPress('0')">0</button>
+          <button type="button" onclick="keypadNumPress('.')">.</button>
+          <button type="button" class="kp-back" onclick="keypadNumPress('back')">⌫</button>
+        </div>
+        <div class="modal-foot-actions">
+          <button type="button" class="pos-btn-gray" onclick="closeKeypadModal()">取消</button>
+          <button type="button" class="pos-btn-blue" onclick="submitKeypadModal()">确认</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 8. 口味备注弹窗 -->
+  <div class="pos-modal-mask" id="remarkModal">
+    <div class="pos-modal-box modal-sm">
+      <div class="pos-modal-head">
+        <h3>菜品口味备注</h3>
+        <button type="button" class="pos-modal-close" onclick="closeRemarkModal()">✕</button>
+      </div>
+      <div class="pos-modal-body">
+        <div class="quick-tags-grid">
+          <button type="button" class="tag-opt" onclick="appendRemarkTag('微辣')">微辣</button>
+          <button type="button" class="tag-opt" onclick="appendRemarkTag('中辣')">中辣</button>
+          <button type="button" class="tag-opt" onclick="appendRemarkTag('特辣')">特辣</button>
+          <button type="button" class="tag-opt" onclick="appendRemarkTag('不要辣')">不要辣</button>
+          <button type="button" class="tag-opt" onclick="appendRemarkTag('少放盐')">少放盐</button>
+          <button type="button" class="tag-opt" onclick="appendRemarkTag('不要香菜')">不要香菜</button>
+          <button type="button" class="tag-opt" onclick="appendRemarkTag('多加汤')">多加汤</button>
+          <button type="button" class="tag-opt" onclick="clearRemarkInput()">清空备注</button>
+        </div>
+        <input type="text" id="remarkTextInput" class="pos-input" placeholder="或手动输入特殊要求" />
+        <div class="modal-foot-actions">
+          <button type="button" class="pos-btn-gray" onclick="closeRemarkModal()">取消</button>
+          <button type="button" class="pos-btn-blue" onclick="saveCartRemark()">确定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 9. 打烊交班强制确认弹窗 -->
+  <div class="pos-modal-mask" id="shiftCloseModal">
+    <div class="pos-modal-box modal-md">
+      <div class="pos-modal-head">
+        <h3>交班打烊与云端对账确认</h3>
+        <button type="button" class="pos-modal-close" onclick="closeShiftCloseModal()">✕</button>
+      </div>
+      <div class="pos-modal-body" id="shiftCloseBody">
+        <!-- 动态显示未上传订单警告或可以安全关闭的信息 -->
+      </div>
+    </div>
+  </div>
+
+  <!-- 10. POS 收银员独立登录 / 鉴权弹窗（独立会话，店主与运营账号均可登录） -->
+  <div class="pos-modal-mask" id="posLoginModal">
+    <div class="pos-modal-box modal-sm">
+      <div class="pos-modal-head">
+        <h3>POS 账号登录</h3>
+        <button type="button" class="pos-modal-close" id="btnClosePosLogin" onclick="closePosLoginModal()">✕</button>
+      </div>
+      <div class="pos-modal-body">
+        <p style="font-size:12.5px;color:#475569;margin-bottom:10px;line-height:1.5;">
+          POS 独立登录（店主及运营账号均可登录），用于完整前台、云端备份及管理操作。<br/>
+          <span style="color:#B45309;font-size:11.5px;">提示：「仅离线收银」为后台可控受限模式，默认允许线上来单播报与会员查询扣款，其余权限由店主在后台账号管理中配置。</span>
+        </p>
+        <div id="posLoginCurrentInfo" style="display:none;margin-bottom:10px;padding:7px 10px;background:#F0FDF4;border:1px solid #86EFAC;border-radius:6px;font-size:12px;font-weight:700;color:#15803D;"></div>
+        <div class="form-group" style="margin-bottom:10px;">
+          <label>店主 / 运营账号邮箱</label>
+          <input type="email" id="posLoginEmail" class="pos-input" autocomplete="username" placeholder="输入邮箱" onkeydown="if(event.key==='Enter') document.getElementById('posLoginPwd').focus()" />
+        </div>
+        <div class="form-group" style="margin-bottom:10px;">
+          <label>登录密码</label>
+          <input type="password" id="posLoginPwd" class="pos-input" autocomplete="current-password" placeholder="输入密码" onkeydown="if(event.key==='Enter') submitPosLogin()" />
+        </div>
+        <div id="posLoginError" style="color:#DC2626;font-size:12.5px;min-height:18px;margin-bottom:8px;"></div>
+        <div class="modal-foot-actions" style="justify-content:space-between;">
+          <button type="button" class="pos-btn-gray" id="btnPosLogout" style="display:none;" onclick="posLogout()">退出当前账号</button>
+          <div style="display:flex;gap:8px;margin-left:auto;">
+            <button type="button" class="pos-btn-gray" id="btnPosLoginOffline" onclick="closePosLoginModal()">仅离线收银 (受限)</button>
+            <button type="button" class="pos-btn-action pos-btn-green" id="btnPosLoginSubmit" onclick="submitPosLogin()">登录进入 POS</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 11. POS 调试者模式密码验证弹窗（与 index.html 一致） -->
+  <div class="pos-modal-mask" id="posDebugAuthModal">
+    <div class="pos-modal-box modal-sm">
+      <div class="pos-modal-head">
+        <h3 style="display:flex;align-items:center;gap:6px;"><svg class="pos-ico" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> 调试者模式验证</h3>
+        <button type="button" class="pos-modal-close" onclick="closePosDebugAuthModal()">✕</button>
+      </div>
+      <div class="pos-modal-body">
+        <p style="font-size:12.5px;color:#475569;margin-bottom:10px;line-height:1.5;">
+          请输入调试者密码。开启后点单与结账均标记为<b>测试调试单</b>，不计入营业额统计，会员卡也不真实扣款。
+        </p>
+        <div class="form-group">
+          <label>调试密码</label>
+          <input type="password" id="posDebugAuthInput" class="pos-input" autocomplete="current-password" placeholder="请输入调试密码" onkeydown="if(event.key==='Enter') submitPosDebugAuth()" />
+        </div>
+        <div id="posDebugAuthErr" style="color:#DC2626;font-size:12.5px;min-height:18px;margin-top:6px;"></div>
+        <div class="modal-foot-actions">
+          <button type="button" class="pos-btn-gray" onclick="closePosDebugAuthModal()">取消</button>
+          <button type="button" class="pos-btn-action" id="btnPosDebugSubmit" style="background:#6D28D9;" onclick="submitPosDebugAuth()">验证并开启</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 12. POS 前台快捷新增菜品弹窗 -->
+  <div class="pos-modal-mask" id="posAddDishModal">
+    <div class="pos-modal-box modal-md">
+      <div class="pos-modal-head">
+        <h3>+ POS 前台快捷新增菜品</h3>
+        <button type="button" class="pos-modal-close" onclick="closePosAddDishModal()">✕</button>
+      </div>
+      <div class="pos-modal-body">
+        <div class="form-grid">
+          <div class="form-group">
+            <label>中文菜名 *</label>
+            <input type="text" id="posNewDishNameZh" class="pos-input" placeholder="如：鱼香肉丝" />
+          </div>
+          <div class="form-group">
+            <label>俄文菜名（留空可点 AI 翻译）</label>
+            <div style="display:flex;gap:6px;">
+              <input type="text" id="posNewDishNameRu" class="pos-input" placeholder="留空自动生成或兜底" />
+              <button type="button" class="pos-btn-action" id="btnPosAiTransDish" onclick="aiTranslatePosNewDish()" style="padding:6px 10px;font-size:12px;">AI翻译</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>选择已有分类（或下方新建）</label>
+            <select id="posNewDishCatSelect" class="pos-input" onchange="onPosDishCatSelectChange()"></select>
+          </div>
+          <div class="form-group">
+            <label>价格 (₽) *</label>
+            <input type="number" id="posNewDishPrice" class="pos-input" placeholder="例如：480" min="1" />
+          </div>
+          <div class="form-group">
+            <label>中文分类名（选填）</label>
+            <input type="text" id="posNewDishCatZh" class="pos-input" placeholder="如：精品小炒" />
+          </div>
+          <div class="form-group">
+            <label>俄文分类名（选填）</label>
+            <input type="text" id="posNewDishCatRu" class="pos-input" placeholder="如：Горячие блюда" />
+          </div>
+        </div>
+        <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;">
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;cursor:pointer;">
+            <input type="checkbox" id="posNewDishHasSpice" /> 可选辣度
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;cursor:pointer;">
+            <input type="checkbox" id="posNewDishIsHot" /> 设为招牌
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;cursor:pointer;">
+            <input type="checkbox" id="posNewDishAvailable" checked /> 立即上架在售
+          </label>
+        </div>
+        <div id="posNewDishStatus" style="font-size:12px;color:#64748b;margin-top:8px;min-height:16px;"></div>
+        <div class="modal-foot-actions">
+          <button type="button" class="pos-btn-gray" onclick="closePosAddDishModal()">取消</button>
+          <button type="button" class="pos-btn-action pos-btn-green" id="btnPosAddDishSubmit" onclick="submitPosNewDish()">保存并同步上架</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 核心脚本依赖 -->
+  <script src="assets/config.js?v=20261206_07"></script>
+  <script src="assets/pos-app.js?v=20261206_16"></script>
+</body>
+</html>

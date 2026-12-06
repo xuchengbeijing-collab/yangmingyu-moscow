@@ -6,15 +6,18 @@
   <title>杨铭宇黄焖鸡 · 商家后台</title>
   <link rel="icon" type="image/png" href="mascot.png" />
   <link rel="apple-touch-icon" href="mascot.png" />
-  <link rel="stylesheet" href="assets/admin.css?v=20261204v" />
+  <link rel="stylesheet" href="assets/admin.css?v=20261206v2" />
   <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 </head>
 <body>
   <div id="loginView" class="login-box" style="display:none;">
     <h2>Вход / 商家登录</h2>
-    <p style="font-size:12.5px;color:#64748b;margin-top:6px;">请使用在 Supabase Authentication 创建的店长账号登录</p>
+    <p style="font-size:12.5px;color:#64748b;margin-top:6px;">请使用店主或运营账号邮箱登录</p>
     <input type="email" id="loginEmail" autocomplete="username" placeholder="管理员邮箱 / Email" style="margin-bottom:8px;" onkeydown="if(event.key==='Enter') document.getElementById('loginPwd').focus()" />
-    <input type="password" id="loginPwd" autocomplete="current-password" placeholder="密码 / Пароль" style="margin-top:0;" onkeydown="if(event.key==='Enter') doLogin()" />
+    <div class="pwd-input-wrap">
+      <input type="password" id="loginPwd" autocomplete="current-password" placeholder="密码 / Пароль" onkeydown="if(event.key==='Enter') doLogin()" />
+      <button type="button" class="pwd-eye-btn" aria-label="显示或隐藏密码" title="显示/隐藏密码" onclick="togglePasswordVisibility('loginPwd', this)"></button>
+    </div>
     <div id="loginError" style="color:#dc2626;font-size:13px;min-height:18px;margin-bottom:8px;text-align:left;"></div>
     <button class="btn btn-blue" id="btnLogin" style="width:100%" onclick="doLogin()">Войти / 登录</button>
   </div>
@@ -26,18 +29,21 @@
         <h3>杨铭宇黄焖鸡莫斯科西南店 · 接单后台</h3>
       </div>
       <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <span id="adminRoleBadge" class="role-badge owner">店主</span>
         <span id="adminUserEmail" style="font-size:12px;color:#94a3b8;"></span>
-        <button class="btn btn-amber" onclick="switchTab('scan')">📷 扫码核销</button>
-        <button class="btn btn-green" id="orderMonitorBtn" onclick="toggleOrderMonitor()">🔔 后台订单提示：开</button>
+        <button class="btn btn-amber" id="topScanShortcutBtn" onclick="switchTab('scan')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg> 扫码核销</button>
+        <button class="btn btn-green" id="orderMonitorBtn" onclick="toggleOrderMonitor()"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg> 后台订单提示：开</button>
         <button class="btn btn-gray" onclick="logout()">退出</button>
       </div>
     </header>
 
     <div class="tabs">
-      <button class="tab-btn active" id="tabOrders" onclick="switchTab('orders')">🔔 接单与流水</button>
-      <button class="tab-btn" id="tabMenu" onclick="switchTab('menu')">🍲 菜单管理</button>
-      <button class="tab-btn" id="tabPromo" onclick="switchTab('promo')">🎁 抽奖与验券</button>
-      <button class="tab-btn" id="tabSettings" onclick="switchTab('settings')">⚙️ 门店与收款</button>
+      <button class="tab-btn active" id="tabOrders" onclick="switchTab('orders')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg> 接单与流水</button>
+      <button class="tab-btn" id="tabMenu" onclick="switchTab('menu')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg> 菜单管理</button>
+      <button class="tab-btn" id="tabPromo" onclick="switchTab('promo')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg> 抽奖与验券</button>
+      <button class="tab-btn" id="tabMembers" onclick="switchTab('members')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> 会员管理</button>
+      <button class="tab-btn" id="tabSettings" onclick="switchTab('settings')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> 门店与收款</button>
+      <button class="tab-btn" id="tabAccounts" onclick="switchTab('accounts')" style="display:none;"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> 账号管理</button>
     </div>
 
     <div class="wrap">
@@ -47,11 +53,11 @@
           <button type="button" class="sub-tab-btn active" id="subTabToday" onclick="switchOrdersSubTab('today')">今日订单</button>
           <button type="button" class="sub-tab-btn" id="subTabHistory" onclick="switchOrdersSubTab('history')">历史订单（近30天）</button>
           <button type="button" class="sub-tab-btn" id="subTabDaily" onclick="switchOrdersSubTab('daily')">每日营业额</button>
-          <button type="button" class="sub-tab-btn" id="subTabAnalytics" onclick="switchOrdersSubTab('analytics')">📊 统计分析</button>
+          <button type="button" class="sub-tab-btn" id="subTabAnalytics" onclick="switchOrdersSubTab('analytics')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> 统计分析</button>
         </div>
 
         <div id="todaySection">
-          <div class="stats-bar">
+          <div class="stats-bar" id="todayStatsBar">
             <div class="stat-card">
               <div class="stat-label">今日线上订单总金额（不含已取消）</div>
               <div class="stat-val" id="todayTotalAmount">0 ₽</div>
@@ -90,20 +96,50 @@
               <button type="button" class="pill-btn" id="anaRange90" onclick="loadOrderAnalytics(90)">近 90 天</button>
               <button type="button" class="pill-btn" id="anaRange0" onclick="loadOrderAnalytics(0)">全部历史</button>
             </div>
-            <button type="button" class="btn btn-gray" style="padding:6px 12px;font-size:12.5px;" onclick="loadOrderAnalytics()">🔄 刷新统计</button>
+            <button type="button" class="btn btn-gray" style="padding:6px 12px;font-size:12.5px;" onclick="loadOrderAnalytics()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> 刷新统计</button>
           </div>
           <div id="analyticsBody"></div>
         </div>
       </div>
 
       <div id="menuSection" style="display:none;">
-        <div class="sub-tabs">
-          <button type="button" class="sub-tab-btn active" id="subTabExistingMenu" onclick="switchMenuSubTab('existing')">📋 已有菜品</button>
-          <button type="button" class="sub-tab-btn" id="subTabAddMenu" onclick="switchMenuSubTab('add')">➕ 新增菜品</button>
+        <div class="sub-tabs" style="justify-content:space-between;align-items:center;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="sub-tab-btn active" id="subTabExistingMenu" onclick="switchMenuSubTab('existing')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg> 已有菜品</button>
+            <button type="button" class="sub-tab-btn" id="subTabAddMenu" onclick="switchMenuSubTab('add')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> 新增菜品</button>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <span id="adminMenuVersionBadge" style="font-size:12px;color:#64748b;font-weight:600;">版本心跳: -</span>
+            <button type="button" class="btn btn-gray" id="btnSyncPosMenuVer" style="padding:5px 10px;font-size:12px;" onclick="bumpAdminMenuVersion(true)">🔄 推送同步到 POS</button>
+            <a href="pos.html" target="_blank" class="btn btn-blue" style="padding:5px 10px;font-size:12px;text-decoration:none;">🖥️ 打开 POS 收银台</a>
+          </div>
         </div>
 
         <div id="addMenuSubSection" style="display:none;">
         <div class="menu-form" id="menuForm">
+          <!-- 手机端 AI 语音一句话录菜卡片 -->
+          <div class="voice-dish-box" id="voiceDishBox">
+            <div class="voice-dish-head">
+              <div>
+                <div style="font-size:14px;font-weight:800;color:#7C2D12;display:flex;align-items:center;gap:6px;">
+                  <span>🎙️ 手机 AI 语音一句话录菜</span>
+                  <span id="voiceDishModeBadge" style="font-size:11px;padding:2px 6px;border-radius:999px;background:#FFEDD5;color:#9A3412;">支持语音/口述自动拆解+俄文翻译</span>
+                </div>
+                <div style="font-size:12px;color:#78350F;margin-top:2px;">
+                  对着手机麦克风说一句话（如：<b>“精品小炒，辣子鸡丁，520卢布，送配汤”</b>），AI 自动提取分类、菜名、价格并翻译俄文。
+                </div>
+              </div>
+              <button type="button" class="voice-mic-btn" id="btnVoiceDishMic" onclick="toggleVoiceDishCapture()">
+                🎙️ 按住 / 点击语音录菜
+              </button>
+            </div>
+            <div class="voice-dish-input-row">
+              <input id="voiceDishTranscript" placeholder="语音识别文字将显示在这里（也可直接输入或使用手机键盘听写）" />
+              <button type="button" class="btn btn-amber" id="btnVoiceDishParse" onclick="parseVoiceDishText()">✨ AI 解析填表</button>
+            </div>
+            <div id="voiceDishStatus" style="font-size:12px;font-weight:600;color:#64748b;min-height:16px;"></div>
+          </div>
+
           <input id="mNameZh" placeholder="中文菜名 (可只填中文，如: 黄焖鸡)" />
           <input id="mName" placeholder="俄文菜名 (AI可自动生成，也可手动改)" />
           <input id="mCatZh" placeholder="中文分类 (如: 黄焖系列（现做）)" onchange="autoMatchExistingCatRu('mCatZh', 'mCat')" />
@@ -112,7 +148,7 @@
           <input id="mDescZh" placeholder="中文简介/小字 (选填)" />
           <input id="mDesc" placeholder="俄文简介/小字 (选填，可AI生成)" />
           <div style="grid-column:1 / -1;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#FEF7EC;border:1px dashed #F59E0B;border-radius:10px;padding:9px 12px;">
-            <button type="button" class="btn btn-amber" id="btnAiTranslateNew" onclick="aiTranslateMenuForm('new')">🤖 根据中文 AI 生成俄文</button>
+            <button type="button" class="btn btn-amber" id="btnAiTranslateNew" onclick="aiTranslateMenuForm('new')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4v2a4 4 0 0 1-8 0V6a4 4 0 0 1 4-4Z"/><path d="M16 14H8a4 4 0 0 0-4 4v2h16v-2a4 4 0 0 0-4-4Z"/></svg> 根据中文 AI 生成俄文</button>
             <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#78350F;cursor:pointer;">
               <input id="mAutoTranslateOnAdd" type="checkbox" checked style="width:16px;height:16px;" />
               <span>只填中文直接点添加时，自动生成俄文</span>
@@ -123,7 +159,7 @@
             <div class="upload-row">
               <img id="mImgPreview" class="upload-thumb" style="display:none;" alt="菜品预览" />
               <label class="upload-btn">
-                📷 手机选图 / 拍照上传菜品图
+                <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg> 手机选图 / 拍照上传菜品图
                 <input id="mImgFile" type="file" accept="image/*" style="display:none;" onchange="handleDishFileUpload(this, 'mImgUrl', 'mImgPreview', 'mUploadStatus')" />
               </label>
               <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="clearDishImg('mImgUrl', 'mImgPreview', 'mUploadStatus')">清除图片</button>
@@ -133,19 +169,19 @@
           </div>
           <label style="display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;padding:8px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;cursor:pointer;">
             <input id="mIsHot" type="checkbox" style="width:18px;height:18px;" />
-            <span>🔥 设为招牌推荐</span>
+            <span><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> 设为招牌推荐</span>
           </label>
           <label style="display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;padding:8px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;cursor:pointer;">
             <input id="mIsAddon" type="checkbox" style="width:18px;height:18px;" />
-            <span>🥢 设为下单加购推荐 (配菜/饮料)</span>
+            <span><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg> 设为下单加购推荐 (配菜/饮料)</span>
           </label>
           <label style="display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;padding:8px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;cursor:pointer;">
             <input id="mHasSpice" type="checkbox" style="width:18px;height:18px;" />
-            <span>🌶️ 该菜品可选辣度 (4级)</span>
+            <span><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg> 该菜品可选辣度 (4级)</span>
           </label>
           <label style="display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;padding:8px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;cursor:pointer;">
             <input id="mIncludeInStats" type="checkbox" checked style="width:18px;height:18px;" />
-            <span>📊 纳入菜品统计占比与红黑榜</span>
+            <span><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> 纳入菜品统计占比与红黑榜</span>
           </label>
           <button class="btn btn-blue" onclick="addMenuItem()">+ 添加双语菜品</button>
         </div>
@@ -158,15 +194,15 @@
       <!-- 3. 抽奖与验券工作台（扫码核销 + 抽奖开关/奖池） -->
       <div id="promoSection" style="display:none;">
         <div class="sub-tabs">
-          <button type="button" class="sub-tab-btn active" id="subTabScan" onclick="switchPromoSubTab('scan')">📷 扫码核销</button>
-          <button type="button" class="sub-tab-btn" id="subTabLottery" onclick="switchPromoSubTab('lottery')">🎁 抽奖开关与奖池</button>
+          <button type="button" class="sub-tab-btn active" id="subTabScan" onclick="switchPromoSubTab('scan')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg> 扫码核销</button>
+          <button type="button" class="sub-tab-btn" id="subTabLottery" onclick="switchPromoSubTab('lottery')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg> 抽奖开关与奖池</button>
         </div>
 
       <div id="scanSection">
         <div class="scan-card">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
             <div>
-              <h3 style="margin-bottom:4px;">📷 手机摄像头扫码验券 / 核销</h3>
+              <h3 style="margin-bottom:4px;"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg> 手机摄像头扫码验券 / 核销</h3>
               <div style="font-size:13px;color:#64748b;">对准顾客手机上的优惠券二维码，系统会自动解析并校验真伪、生效期与核销状态。</div>
             </div>
             <div style="display:flex;gap:8px;">
@@ -181,7 +217,7 @@
 
           <div class="manual-verify-row">
             <input id="manualCodeInput" placeholder="也可手动输入 24 位优惠券编码" onkeydown="if(event.key==='Enter') verifyCouponInput()" />
-            <button class="btn btn-green" onclick="verifyCouponInput()">🔍 查询验券</button>
+            <button class="btn btn-green" onclick="verifyCouponInput()"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> 查询验券</button>
           </div>
 
           <div id="scanResultBox"></div>
@@ -192,13 +228,13 @@
         <div class="panel-card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
             <div>
-              <h3 style="margin:0;">🎁 抽奖活动总开关</h3>
+              <h3 style="margin:0;"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg> 抽奖活动总开关</h3>
               <div style="font-size:13px;color:#64748b;margin-top:4px;">开启后，商家在订单卡片点击「已收款 / 解锁抽奖」即可让顾客抽奖。</div>
             </div>
             <button class="btn btn-green" id="btnToggleLotteryEnabled" onclick="toggleLotteryEnabled()">加载中...</button>
           </div>
           <div style="margin-top:12px;padding-top:12px;border-top:1px solid #e2e8f0;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <span style="font-size:13px;font-weight:700;color:#334155;">🎯 抽奖最低消费 (₽)：</span>
+            <span style="font-size:13px;font-weight:700;color:#334155;"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg> 抽奖最低消费 (₽)：</span>
             <input id="lotteryMinAmountInput" type="number" min="0" step="50" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;width:100px;font-size:13px;" placeholder="1000" title="0表示不限金额" />
             <button class="btn btn-blue" style="padding:7px 14px;font-size:13px;" onclick="saveShopPromoSettings()">保存抽奖门槛</button>
             <span id="promoSaveMsg" style="font-size:12px;color:#16a34a;"></span>
@@ -207,7 +243,7 @@
 
         <div class="panel-card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-            <h3 style="margin:0;">🎯 奖项面值与中奖概率设置</h3>
+            <h3 style="margin:0;"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg> 奖项面值与中奖概率设置</h3>
             <span id="probSummary" style="font-size:13px;font-weight:700;color:#2563eb;"></span>
           </div>
           <div id="prizeList"></div>
@@ -235,7 +271,7 @@
         </div>
 
         <div class="panel-card">
-          <h3>🎫 预生成奖券放入奖池（控制发放总量）</h3>
+          <h3><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg> 预生成奖券放入奖池（控制发放总量）</h3>
           <div style="font-size:13px;color:#64748b;margin-bottom:10px;">提前生成指定数量的唯一编码存入数据库奖池，抽一张少一张，发完自动停止发放，杜绝超发。</div>
           <div class="form-grid">
             <select id="genPrizeSelect"></select>
@@ -247,8 +283,8 @@
 
         <div class="panel-card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-            <h3 style="margin:0;">📋 奖池与核销明细（最近 200 张）</h3>
-            <button class="btn btn-gray" style="padding:6px 12px;font-size:13px;" onclick="loadLotteryAdmin()">🔄 刷新</button>
+            <h3 style="margin:0;"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg> 奖池与核销明细（最近 200 张）</h3>
+            <button class="btn btn-gray" style="padding:6px 12px;font-size:13px;" onclick="loadLotteryAdmin()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> 刷新</button>
           </div>
           <div class="filter-pills">
             <button class="pill-btn active" id="fAll" onclick="setCouponFilter('all')">全部</button>
@@ -279,19 +315,19 @@
       <!-- 4. 门店与收款设置工作台 -->
       <div id="settingsSection" style="display:none;">
         <div class="sub-tabs">
-          <button type="button" class="sub-tab-btn active" id="subTabStoreInfo" onclick="switchSettingsSubTab('storeInfo')">🏪 门店信息</button>
-          <button type="button" class="sub-tab-btn" id="subTabPayConfig" onclick="switchSettingsSubTab('payConfig')">💳 收款与费率</button>
-          <button type="button" class="sub-tab-btn" id="subTabBrandIcon" onclick="switchSettingsSubTab('brandIcon')">🎨 品牌图标</button>
-          <button type="button" class="sub-tab-btn" id="subTabSecurityDebug" onclick="switchSettingsSubTab('securityDebug')">🧪 安全调试</button>
+          <button type="button" class="sub-tab-btn active" id="subTabStoreInfo" onclick="switchSettingsSubTab('storeInfo')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg> 门店信息</button>
+          <button type="button" class="sub-tab-btn" id="subTabPayConfig" onclick="switchSettingsSubTab('payConfig')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg> 收款与费率</button>
+          <button type="button" class="sub-tab-btn" id="subTabBrandIcon" onclick="switchSettingsSubTab('brandIcon')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg> 品牌图标</button>
+          <button type="button" class="sub-tab-btn" id="subTabSecurityDebug" onclick="switchSettingsSubTab('securityDebug')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> 安全调试</button>
         </div>
 
         <div id="storeInfoSubSection">
         <div class="panel-card">
-          <h3>🏪 门店基础信息、营业时间与速递发货点（点餐页实时生效）</h3>
+          <h3><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg> 门店基础信息、营业时间与速递发货点（点餐页实时生效）</h3>
           <p style="font-size:13px;color:#64748b;margin-bottom:12px;">店面展示地址（用于门店卡片与 Yandex Maps 定位）与 Yandex 速递发货坐标分开记录；门牌末尾括号内的指引文字仅作页面展示，不带链接也不参与地图搜索。</p>
           <div class="form-grid" style="margin-bottom:10px;">
             <div style="grid-column:1 / -1;">
-              <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">🏪 门店展示地址（点击跳转 Yandex Maps；如：Москва, проспект Вернадского, 105, корп. 4（张亮麻辣烫旁））</label>
+              <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg> 门店展示地址（点击跳转 Yandex Maps；如：Москва, проспект Вернадского, 105, корп. 4（张亮麻辣烫旁））</label>
               <input id="shopAddressInput" style="width:100%;" placeholder="Москва, проспект Вернадского, 105, корп. 4（张亮麻辣烫旁）" />
             </div>
             <div>
@@ -299,11 +335,11 @@
               <input id="shopPhoneInput" style="width:100%;" placeholder="+79111341696" />
             </div>
             <div>
-              <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">📍 营业时间</label>
+              <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg> 营业时间</label>
               <input id="shopHoursInput" style="width:100%;" placeholder="10:30 - 22:00" />
             </div>
             <div style="grid-column:1 / -1;">
-              <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">✈️ Telegram 福利群链接（选填）</label>
+              <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg> Telegram 福利群链接（选填）</label>
               <input id="telegramUrlInput" style="width:100%;" placeholder="https://t.me/你的频道或群（选填）" />
             </div>
             <div>
@@ -315,22 +351,22 @@
               <input id="shopMetroRuInput" style="width:100%;" placeholder="м. Юго-Западная (вых.8)" />
             </div>
             <div style="grid-column:1 / -1;">
-              <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">🚚 Yandex 速递发货点（纬度, 经度）</label>
+              <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg> Yandex 速递发货点（纬度, 经度）</label>
               <input id="courierDispatchInput" style="width:100%;" placeholder="55.663464, 37.484221" />
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
-            <button type="button" class="btn btn-blue" onclick="saveStoreBasicSettings()">💾 保存门店信息与速递坐标</button>
+            <button type="button" class="btn btn-blue" onclick="saveStoreBasicSettings()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> 保存门店信息与速递坐标</button>
             <span id="storeBasicSaveMsg" style="font-size:13px;color:#16a34a;font-weight:600;"></span>
           </div>
           <div class="asset-card" style="margin-bottom:0;">
-            <div style="font-weight:700;margin-bottom:8px;">💬 店主微信二维码（展示在「门店地址与福利社群」页面）</div>
+            <div style="font-weight:700;margin-bottom:8px;"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg> 店主微信二维码（展示在「门店地址与福利社群」页面）</div>
             <div class="upload-row">
               <img id="previewHostQr" class="asset-qr-preview" src="host.png" alt="店主微信二维码" onerror="this.style.opacity='0.35'" />
               <div style="flex:1;min-width:200px;">
                 <div class="upload-row">
                   <label class="upload-btn">
-                    📤 上传店主微信二维码
+                    <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> 上传店主微信二维码
                     <input type="file" accept="image/*" style="display:none;" onchange="uploadStaticSettingImage(this, 'host_qr_url', 'host-qr', 'previewHostQr', 'statusHostQr', true)" />
                   </label>
                   <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="resetStaticSettingImage('host_qr_url', 'host.png', 'previewHostQr', 'statusHostQr')">恢复默认 host.png</button>
@@ -344,16 +380,16 @@
 
         <div id="payConfigSubSection" style="display:none;">
         <div class="panel-card">
-          <h3>💳 汇率、打包费、收款方式与 AI 核验</h3>
+          <h3><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg> 汇率、打包费、收款方式与 AI 核验</h3>
           <div class="rate-inline-grid">
-            <b>💱 汇率：</b>
+            <b><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg> 汇率：</b>
             <span>1 ¥ =</span>
             <input type="number" step="0.01" id="rateInput" value="13.5" />
             <span>₽</span>
             <button class="btn btn-blue" style="padding:6px 12px;font-size:13px;" onclick="saveRate()">保存汇率</button>
             <span id="rateStatus" style="font-size:12px;color:#16a34a;"></span>
             <span style="border-left:1px solid #DECBB4;height:18px;margin:0 4px;"></span>
-            <b>📦 打包费：</b>
+            <b><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg> 打包费：</b>
             <input type="number" min="0" step="10" id="packagingFeeInput" value="100" style="width:78px;" title="0表示免打包费" />
             <span>₽</span>
             <button class="btn btn-blue" style="padding:6px 12px;font-size:13px;" onclick="savePackagingFee()">保存打包费</button>
@@ -368,7 +404,7 @@
               <div style="flex:1;min-width:200px;">
                 <div class="upload-row">
                   <label class="upload-btn">
-                    📤 上传微信收款码
+                    <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> 上传微信收款码
                     <input type="file" accept="image/*" style="display:none;" onchange="uploadStaticSettingImage(this, 'wechat_pay_qr_url', 'wechat-qr', 'previewWechatQr', 'statusWechatQr', true)" />
                   </label>
                   <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="resetStaticSettingImage('wechat_pay_qr_url', 'pay_qr.png', 'previewWechatQr', 'statusWechatQr')">恢复默认 pay_qr.png</button>
@@ -385,7 +421,7 @@
               <div style="flex:1;min-width:200px;">
                 <div class="upload-row">
                   <label class="upload-btn">
-                    📤 上传支付宝收款码
+                    <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> 上传支付宝收款码
                     <input type="file" accept="image/*" style="display:none;" onchange="uploadStaticSettingImage(this, 'alipay_qr_url', 'alipay-qr', 'previewAlipayQr', 'statusAlipayQr', true)" />
                   </label>
                   <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="resetStaticSettingImage('alipay_qr_url', '', 'previewAlipayQr', 'statusAlipayQr')">清除二维码</button>
@@ -416,7 +452,7 @@
               <div style="flex:1;min-width:200px;">
                 <div class="upload-row">
                   <label class="upload-btn">
-                    📤 可选：上传银行 СБП 二维码
+                    <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> 可选：上传银行 СБП 二维码
                     <input type="file" accept="image/*" style="display:none;" onchange="uploadStaticSettingImage(this, 'bank_qr_url', 'bank-qr', 'previewBankQr', 'statusBankQr', true)" />
                   </label>
                   <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="resetStaticSettingImage('bank_qr_url', '', 'previewBankQr', 'statusBankQr')">清除二维码</button>
@@ -427,7 +463,7 @@
           </div>
 
           <div class="asset-card">
-            <div style="font-weight:700;margin-bottom:6px;">4. 🤖 AI 付款截图自动核验（多模型免费额度自动切换）</div>
+            <div style="font-weight:700;margin-bottom:6px;">4. <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4v2a4 4 0 0 1-8 0V6a4 4 0 0 1 4-4Z"/><path d="M16 14H8a4 4 0 0 0-4 4v2h16v-2a4 4 0 0 0-4-4Z"/></svg> AI 付款截图自动核验（多模型免费额度自动切换）</div>
             <div class="edit-field" style="margin-bottom:0;">
               <label>收款方核对关键词（多个用英文或中文逗号隔开，如微信名、支付宝名、收款手机号或姓名尾字；留空则只核对金额）</label>
               <input id="proofAiRecipientsInput" placeholder="杨铭宇,黄焖鸡,+79111341696,Сбер,Т-Банк" />
@@ -435,7 +471,7 @@
           </div>
 
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-blue" onclick="saveAssetsTextSettings()">💾 保存收款与 AI 核验设置</button>
+            <button type="button" class="btn btn-blue" onclick="saveAssetsTextSettings()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> 保存收款与 AI 核验设置</button>
             <span id="assetsTextSaveMsg" style="font-size:13px;color:#16a34a;font-weight:600;"></span>
           </div>
         </div>
@@ -443,7 +479,7 @@
 
         <div id="brandIconSubSection" style="display:none;">
         <div class="panel-card">
-          <h3>🎨 品牌吉祥物头像（同时作为后台与点餐页图标）</h3>
+          <h3><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg> 品牌吉祥物头像（同时作为后台与点餐页图标）</h3>
           <div class="asset-card" style="margin-bottom:0;">
             <div style="font-weight:700;margin-bottom:8px;">小鸡吉祥物头像 & 奖券徽章</div>
             <div class="upload-row">
@@ -451,7 +487,7 @@
               <div style="flex:1;min-width:200px;">
                 <div class="upload-row">
                   <label class="upload-btn">
-                    📤 上传吉祥物图片
+                    <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> 上传吉祥物图片
                     <input type="file" accept="image/*" style="display:none;" onchange="uploadStaticSettingImage(this, 'mascot_url', 'mascot', 'previewMascot', 'statusMascot', true)" />
                   </label>
                   <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="resetStaticSettingImage('mascot_url', 'mascot.png', 'previewMascot', 'statusMascot')">恢复默认 mascot.png</button>
@@ -465,15 +501,141 @@
 
         <div id="securityDebugSubSection" style="display:none;">
         <div class="panel-card">
-          <h3>🧪 调试者模式密码设置（顾客页进入调试前验证）</h3>
-          <p style="font-size:13px;color:#64748b;margin-bottom:10px;">顾客端通过 <code>?debug=1</code> 或连点 5 次店名进入调试模式前，必须输入此处设置的密码（以加盐 SHA-256 哈希存于后端，前端源码无明文密码）。</p>
-          <div id="debugPwdStatusText" style="font-size:13px;font-weight:700;color:#64748b;margin-bottom:10px;">正在检查配置状态...</div>
+          <h3><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> 调试者模式密码设置（顾客页进入调试前验证）</h3>
+          <div id="debugPwdStatusText" style="display:none;font-size:13px;font-weight:700;color:#64748b;margin-bottom:10px;"></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <input id="debugPwdInput" type="password" autocomplete="new-password" placeholder="输入新调试密码（至少 4 位）" style="flex:1;min-width:200px;padding:9px 10px;border:1px solid #DECBB4;border-radius:8px;font-size:14px;" />
-            <button type="button" class="btn btn-blue" onclick="saveDebugPassword()">💾 保存调试密码</button>
+            <button type="button" class="btn btn-blue" onclick="saveDebugPassword()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> 保存调试密码</button>
             <span id="debugPwdSaveMsg" style="font-size:13px;color:#16a34a;font-weight:600;"></span>
           </div>
         </div>
+        </div>
+      </div>
+
+      <!-- 5. 会员储值与消费管理工作台 -->
+      <div id="membersSection" style="display:none;">
+        <div class="stats-bar" id="membersKpiBar">
+          <div class="stat-card">
+            <div class="stat-label">会员总数</div>
+            <div class="stat-val" id="memberKpiCount">0 人</div>
+          </div>
+          <div class="stat-card" style="border-left-color:#16A34A;">
+            <div class="stat-label">当前总剩余储值</div>
+            <div class="stat-val" id="memberKpiBalance" style="color:#15803D;">0 ₽</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">累计实充总额</div>
+            <div class="stat-val" id="memberKpiRecharged">0 ₽</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">累计消费总额</div>
+            <div class="stat-val" id="memberKpiSpent">0 ₽</div>
+          </div>
+        </div>
+
+        <div class="panel-card" style="padding:14px 16px;">
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:10px;">
+            <input id="memberSearchInput" placeholder="搜索姓名 / 手机号 / 卡号..." oninput="renderMembersList()" style="flex:1;min-width:220px;padding:9px 12px;border:1px solid #DECBB4;border-radius:8px;font-size:14px;" />
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-amber" id="btnAddMemberOpen" onclick="openAddMemberModal()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> 新增会员</button>
+              <button type="button" class="btn btn-gray" onclick="loadMembersAdmin()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> 刷新</button>
+            </div>
+          </div>
+          <div class="filter-pills" style="margin-bottom:0;">
+            <button type="button" class="pill-btn active" id="mFilterAll" onclick="setMemberFilter('all')">全部会员</button>
+            <button type="button" class="pill-btn" id="mFilterBal" onclick="setMemberFilter('has_balance')">有剩余余额</button>
+            <button type="button" class="pill-btn" id="mFilterFrozen" onclick="setMemberFilter('frozen')">已冻结</button>
+          </div>
+        </div>
+
+        <div id="membersListContainer"></div>
+      </div>
+
+      <!-- 6. 账号管理（所有账号可修改密码；运营管理仅店主可见） -->
+      <div id="accountsSection" style="display:none;">
+        <div class="sub-tabs">
+          <button type="button" class="sub-tab-btn active" id="subTabAccountPassword" onclick="switchAccountsSubTab('password')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> 修改密码</button>
+          <button type="button" class="sub-tab-btn" id="subTabOperators" style="display:none;" onclick="switchAccountsSubTab('operators')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> 运营管理（仅店主）</button>
+          <button type="button" class="sub-tab-btn" id="subTabPosOfflinePerms" style="display:none;" onclick="switchAccountsSubTab('posOffline')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg> POS 离线端权限（仅店主）</button>
+        </div>
+
+        <!-- 6.1 修改密码（店主 / 运营均可用） -->
+        <div id="accountPasswordSubSection">
+          <div class="panel-card">
+            <h3><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> 当前登录账号</h3>
+            <div id="myAccountInfoBox" class="account-meta-grid">正在读取账号信息...</div>
+          </div>
+
+          <div class="panel-card">
+            <h3><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> 修改登录密码</h3>
+            <p style="font-size:12.5px;color:#64748b;margin-bottom:14px;">店主账号与运营账号均可在此修改自己的登录密码；需先验证当前密码，并输入两遍新密码确认，也可以点击输入框右侧的眼睛图标查看明文。</p>
+            <div style="max-width:420px;">
+              <div class="edit-field">
+                <label for="myOldPwdInput">当前密码（老密码）*</label>
+                <div class="pwd-input-wrap">
+                  <input id="myOldPwdInput" type="password" autocomplete="current-password" placeholder="请输入当前登录密码" oninput="onMyPasswordInput()" onkeydown="if(event.key==='Enter') document.getElementById('myNewPwdInput').focus()" />
+                  <button type="button" class="pwd-eye-btn" aria-label="显示或隐藏当前密码" title="显示/隐藏密码" onclick="togglePasswordVisibility('myOldPwdInput', this)"></button>
+                </div>
+              </div>
+              <div class="edit-field">
+                <label for="myNewPwdInput">新密码 *（至少 6 位）</label>
+                <div class="pwd-input-wrap">
+                  <input id="myNewPwdInput" type="password" autocomplete="new-password" placeholder="请输入新密码（至少 6 位）" oninput="onMyPasswordInput()" onkeydown="if(event.key==='Enter') document.getElementById('myConfirmPwdInput').focus()" />
+                  <button type="button" class="pwd-eye-btn" aria-label="显示或隐藏新密码" title="显示/隐藏密码" onclick="togglePasswordVisibility('myNewPwdInput', this)"></button>
+                </div>
+              </div>
+              <div class="edit-field">
+                <label for="myConfirmPwdInput">确认新密码 *</label>
+                <div class="pwd-input-wrap">
+                  <input id="myConfirmPwdInput" type="password" autocomplete="new-password" placeholder="请再次输入新密码" oninput="onMyPasswordInput()" onkeydown="if(event.key==='Enter') changeMyPassword()" />
+                  <button type="button" class="pwd-eye-btn" aria-label="显示或隐藏确认密码" title="显示/隐藏密码" onclick="togglePasswordVisibility('myConfirmPwdInput', this)"></button>
+                </div>
+              </div>
+              <div id="myPwdMsg" style="font-size:13px;min-height:20px;margin:6px 0 12px;font-weight:600;"></div>
+              <button type="button" class="btn btn-blue" id="btnChangeMyPwd" onclick="changeMyPassword()">确认修改密码</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 6.2 运营管理（仅店主可见） -->
+        <div id="operatorsSubSection" style="display:none;">
+          <div class="panel-card" style="padding:14px 16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div>
+                <h3 style="margin:0;"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> 运营账户与权限管理（仅店主可见）</h3>
+                <p style="font-size:12.5px;color:#64748b;margin-top:4px;">为每位员工开设独立账号并按岗位勾选权限。规则：没有“查看”权限的页面（如营业额、历史订单、统计）对其完全隐藏；能看到的页面里没有权限的按钮会置灰，点击提示“请联系店主处理”。所有权限同时在数据库层强制校验，绕过页面也无法越权。</p>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-amber" onclick="openCreateOperatorModal()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> 新增运营账户</button>
+                <button type="button" class="btn btn-gray" onclick="loadOperatorsAdmin()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> 刷新</button>
+              </div>
+            </div>
+          </div>
+          <div id="operatorsListContainer"></div>
+        </div>
+
+        <!-- 6.3 POS 离线/未登录用户权限管理（仅店主可见） -->
+        <div id="posOfflinePermsSubSection" style="display:none;">
+          <div class="panel-card" style="padding:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+              <div>
+                <h3 style="margin:0;"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg> POS 端离线 / 未登录用户权限管理（仅店主可见）</h3>
+                <p style="font-size:12.5px;color:#64748b;margin-top:4px;line-height:1.5;">设置 POS 收银机在未登录员工账号、点击「仅离线收银」进入受限模式时允许使用的功能。保存后约 8 秒内自动同步到前台 POS 并在数据库层同步生效。</p>
+              </div>
+              <button type="button" class="btn btn-gray" onclick="loadPosOfflinePermsAdmin()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> 刷新读取</button>
+            </div>
+            <div class="perm-preset-bar" style="margin-bottom:12px;">
+              <span style="font-size:12.5px;font-weight:700;color:#5C432D;">快捷策略：</span>
+              <button type="button" class="btn btn-gray" style="padding:5px 10px;font-size:12px;" onclick="applyPosOfflinePreset('default')">推荐默认（允许听单 + 会员查询扣款）</button>
+              <button type="button" class="btn btn-gray" style="padding:5px 10px;font-size:12px;" onclick="applyPosOfflinePreset('strict')">极简纯收银（全部锁定）</button>
+              <button type="button" class="btn btn-gray" style="padding:5px 10px;font-size:12px;" onclick="applyPosOfflinePreset('all')">全部开放</button>
+            </div>
+            <div id="posOfflinePermsGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-bottom:14px;"></div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:10px;border-top:1px solid #EFE6DA;">
+              <div id="posOfflinePermsMsg" style="font-size:13px;font-weight:600;color:#64748b;"></div>
+              <button type="button" class="btn btn-blue" id="btnSavePosOfflinePerms" onclick="savePosOfflinePerms()">保存 POS 离线端权限</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -511,7 +673,7 @@
         <input id="eDesc" />
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0 12px;padding:8px 10px;background:#FEF7EC;border:1px dashed #F59E0B;border-radius:8px;">
-        <button type="button" class="btn btn-amber" style="padding:6px 12px;font-size:12.5px;" id="btnAiTranslateEdit" onclick="aiTranslateMenuForm('edit')">🤖 根据中文 AI 生成/更新俄文</button>
+        <button type="button" class="btn btn-amber" style="padding:6px 12px;font-size:12.5px;" id="btnAiTranslateEdit" onclick="aiTranslateMenuForm('edit')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4v2a4 4 0 0 1-8 0V6a4 4 0 0 1 4-4Z"/><path d="M16 14H8a4 4 0 0 0-4 4v2h16v-2a4 4 0 0 0-4-4Z"/></svg> 根据中文 AI 生成/更新俄文</button>
         <span id="eTranslateStatus" style="font-size:12px;font-weight:600;color:#64748b;"></span>
       </div>
       <div class="edit-field">
@@ -519,7 +681,7 @@
         <div class="upload-row">
           <img id="eImgPreview" class="upload-thumb" style="display:none;" alt="菜品预览" />
           <label class="upload-btn">
-            📷 选择 / 拍照上传
+            <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg> 选择 / 拍照上传
             <input id="eImgFile" type="file" accept="image/*" style="display:none;" onchange="handleDishFileUpload(this, 'eImgUrl', 'eImgPreview', 'eUploadStatus')" />
           </label>
           <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="clearDishImg('eImgUrl', 'eImgPreview', 'eUploadStatus')">清除</button>
@@ -530,25 +692,25 @@
       <div class="edit-field">
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
           <input id="eIsHot" type="checkbox" style="width:18px;height:18px;" />
-          <span>🔥 设为招牌推荐</span>
+          <span><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg> 设为招牌推荐</span>
         </label>
       </div>
       <div class="edit-field">
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
           <input id="eIsAddon" type="checkbox" style="width:18px;height:18px;" />
-          <span>🥢 设为下单加购推荐 (配菜/饮料)</span>
+          <span><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg> 设为下单加购推荐 (配菜/饮料)</span>
         </label>
       </div>
       <div class="edit-field">
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
           <input id="eHasSpice" type="checkbox" style="width:18px;height:18px;" />
-          <span>🌶️ 该菜品可选辣度 (4级)</span>
+          <span><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg> 该菜品可选辣度 (4级)</span>
         </label>
       </div>
       <div class="edit-field">
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
           <input id="eIncludeInStats" type="checkbox" checked style="width:18px;height:18px;" />
-          <span>📊 纳入菜品统计占比与红黑榜</span>
+          <span><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> 纳入菜品统计占比与红黑榜</span>
         </label>
       </div>
       <div class="modal-actions">
@@ -560,13 +722,13 @@
 
   <div class="modal-bg" id="renameCatModal">
     <div class="modal-box">
-      <h3>✏️ 批量修改分类（系列）名称</h3>
+      <h3><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg> 批量修改分类（系列）名称</h3>
       <p style="font-size:13px;color:#64748b;margin-bottom:12px;">将同步更新该分类下所有菜品的分类名称。</p>
       <div class="edit-field">
         <label>中文系列名</label>
         <div style="display:flex;gap:8px;align-items:center;">
           <input id="rcNameZh" placeholder="如：黄焖系列（现做）" style="flex:1;" />
-          <button type="button" class="btn btn-amber" id="btnAiTranslateCat" style="padding:7px 11px;font-size:12px;white-space:nowrap;" onclick="aiTranslateRenameCategory()">🤖 AI 译俄文</button>
+          <button type="button" class="btn btn-amber" id="btnAiTranslateCat" style="padding:7px 11px;font-size:12px;white-space:nowrap;" onclick="aiTranslateRenameCategory()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4v2a4 4 0 0 1-8 0V6a4 4 0 0 1 4-4Z"/><path d="M16 14H8a4 4 0 0 0-4 4v2h16v-2a4 4 0 0 0-4-4Z"/></svg> AI 译俄文</button>
         </div>
         <div id="rcTranslateStatus" style="font-size:12px;font-weight:600;color:#64748b;margin-top:4px;"></div>
       </div>
@@ -581,10 +743,162 @@
     </div>
   </div>
 
-  <script src="assets/config.js?v=20261204v"></script>
-  <script src="assets/admin-audio.js?v=20261204v"></script>
-  <script src="assets/admin-orders.js?v=20261204v"></script>
-  <script src="assets/admin-menu-lottery.js?v=20261204v"></script>
-  <script src="assets/admin-app.js?v=20261204v"></script>
+  <!-- 新增/编辑会员弹窗 -->
+  <div class="modal-bg" id="memberFormModal">
+    <div class="modal-box">
+      <h3 id="memberModalTitle">新增会员</h3>
+      <div class="edit-field">
+        <label>姓名 / 称呼 *</label>
+        <input id="mFormName" placeholder="例如：张先生 / Аня" />
+      </div>
+      <div class="edit-field">
+        <label>手机号 *</label>
+        <input id="mFormPhone" placeholder="例如：+79111234567（必填）" />
+      </div>
+      <div id="mFormInitRechargeWrap">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <div class="edit-field">
+            <label>充值金额 (₽)</label>
+            <input id="mFormInitAmount" type="number" min="0" placeholder="例如：5000" />
+          </div>
+          <div class="edit-field">
+            <label>赠送金额 (₽，选填)</label>
+            <input id="mFormInitGift" type="number" min="0" placeholder="0" />
+          </div>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div class="edit-field">
+          <label>会员折扣（100=原价，90=9折）</label>
+          <input id="mFormDiscount" type="number" min="10" max="100" value="100" />
+        </div>
+        <div class="edit-field">
+          <label>会员卡号（自动生成）</label>
+          <input id="mFormNo" />
+        </div>
+      </div>
+      <div class="edit-field" id="mFormWechatWrap" style="display:none;">
+        <input id="mFormWechat" />
+      </div>
+      <div class="edit-field" id="mFormStatusWrap" style="display:none;">
+        <select id="mFormStatus">
+          <option value="active">正常使用</option>
+          <option value="frozen">已冻结</option>
+        </select>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-gray" onclick="closeMemberFormModal()">取消</button>
+        <button class="btn btn-blue" onclick="saveMemberForm()">确认保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 会员充值 / 消费扣款弹窗 -->
+  <div class="modal-bg" id="memberAdjustModal">
+    <div class="modal-box">
+      <h3 id="adjustModalTitle">会员充值</h3>
+      <div id="adjustMemberSummary" style="font-size:13px;color:#5C432D;background:#FDF7EC;border-radius:8px;padding:8px 10px;margin-bottom:12px;font-weight:600;"></div>
+      <div class="edit-field" id="adjOrigPriceWrap" style="display:none;">
+        <label>菜品原价 (₽)（输入后自动按会员折扣计算扣款）</label>
+        <input id="adjOrigPriceInput" type="number" min="0" placeholder="输入原价自动算折后价" oninput="calcDiscountedConsume()" />
+      </div>
+      <div class="edit-field">
+        <label id="adjAmountLabel">实收充值金额 (₽)</label>
+        <input id="adjAmountInput" type="number" min="0" placeholder="输入金额" />
+      </div>
+      <div class="edit-field" id="adjGiftWrap">
+        <label>本次赠送金额 (₽)（选填，例如充 5000 送 500）</label>
+        <input id="adjGiftInput" type="number" min="0" placeholder="0" />
+      </div>
+      <div class="edit-field" id="adjOrderNoWrap" style="display:none;">
+        <label>关联订单号（选填）</label>
+        <input id="adjOrderNoInput" placeholder="如：20261205-012" />
+      </div>
+      <div class="edit-field">
+        <label>备注（选填）</label>
+        <input id="adjNoteInput" placeholder="如：店庆充送 / 堂食消费" />
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-gray" onclick="closeMemberAdjustModal()">取消</button>
+        <button class="btn btn-green" onclick="submitMemberAdjust()">确认提交</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 会员消费记录弹窗 -->
+  <div class="modal-bg" id="memberTxModal">
+    <div class="modal-box" style="max-width:820px;">
+      <h3 id="memberTxModalTitle">消费记录</h3>
+      <div style="overflow-x:auto;max-height:420px;">
+        <table class="stats-table" style="box-shadow:none;width:100%;table-layout:auto;">
+          <thead>
+            <tr>
+              <th style="white-space:nowrap;">时间 (MSK)</th>
+              <th style="white-space:nowrap;">类型</th>
+              <th style="white-space:nowrap;">变动金额</th>
+              <th style="white-space:nowrap;">变动后余额</th>
+              <th style="width:100%;min-width:160px;">备注</th>
+              <th style="white-space:nowrap;">经办人</th>
+            </tr>
+          </thead>
+          <tbody id="memberTxTableBody"></tbody>
+        </table>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-gray" onclick="closeMemberTxModal()">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 新增 / 编辑运营账户弹窗（仅店主可用） -->
+  <div class="modal-bg" id="operatorFormModal">
+    <div class="modal-box" style="max-width:860px;">
+      <h3 id="operatorModalTitle">新增运营账户</h3>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;">
+        <div class="edit-field">
+          <label>登录邮箱 *</label>
+          <input id="opEmailInput" type="email" autocomplete="off" placeholder="例如：cashier1@yourshop.ru" />
+        </div>
+        <div class="edit-field" id="opPasswordWrap">
+          <label>初始密码 *（至少 8 位）</label>
+          <input id="opPasswordInput" type="text" autocomplete="new-password" placeholder="当面告知员工" />
+        </div>
+        <div class="edit-field">
+          <label>显示名称</label>
+          <input id="opNameInput" placeholder="例如：收银-小王" />
+        </div>
+      </div>
+      <div class="perm-preset-bar">
+        <span style="font-size:12.5px;font-weight:700;color:#5C432D;">岗位模板：</span>
+        <span id="opPresetButtons" style="display:flex;gap:6px;flex-wrap:wrap;"></span>
+      </div>
+      <div class="perm-legend">
+        <span class="perm-lv lv-view">查看</span>
+        <span class="perm-lv lv-operate">日常操作</span>
+        <span class="perm-lv lv-config">配置</span>
+        <span class="perm-lv lv-money">涉及资金</span>
+        <span class="perm-lv lv-danger">高危</span>
+        <span style="color:#786452;">勾选某项会自动勾上它依赖的“查看”权限；鼠标停留可看说明</span>
+      </div>
+      <div id="opPermGroupsContainer" style="max-height:52vh;overflow-y:auto;padding-right:4px;"></div>
+      <div id="opPermSummary" style="font-size:12.5px;color:#5C432D;margin-top:6px;"></div>
+      <div id="opAccountActionsWrap" style="display:none;margin-top:12px;padding:10px 12px;border:1px solid #EFE6DA;border-radius:10px;background:#FDF7EC;">
+        <div style="font-size:12px;font-weight:700;color:#786452;margin-bottom:8px;">账号状态与安全操作</div>
+        <div id="opAccountActionsBtns" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-gray" onclick="closeOperatorFormModal()">取消</button>
+        <button class="btn btn-blue" id="btnSaveOperator" onclick="saveOperatorForm()">保存运营账户</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="assets/config.js?v=20261206v2"></script>
+  <script src="assets/admin-audio.js?v=20261206v2"></script>
+  <script src="assets/admin-orders.js?v=20261206v3"></script>
+  <script src="assets/admin-menu-lottery.js?v=20261206v2"></script>
+  <script src="assets/admin-members.js?v=20261206v2"></script>
+  <script src="assets/admin-operators.js?v=20261206v3"></script>
+  <script src="assets/admin-app.js?v=20261206v3"></script>
 </body>
 </html>
