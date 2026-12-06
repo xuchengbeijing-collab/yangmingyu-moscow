@@ -79,6 +79,49 @@ function attachTouchReorder(container, itemSelector, handleSelector, getOrderSig
   });
 }
 
+function updateAdminMenuVersionUI(ver) {
+  const badge = document.getElementById("adminMenuVersionBadge");
+  if (!badge) return;
+  if (!ver) {
+    badge.textContent = "版本心跳: 未同步";
+    return;
+  }
+  const shortVer = String(ver).slice(-6);
+  badge.textContent = `POS版本心跳: #${shortVer}`;
+  badge.style.color = "#15803d";
+}
+
+async function bumpAdminMenuVersion(isManual = false) {
+  const nextVer = String(Date.now());
+  const btn = document.getElementById("btnSyncPosMenuVer");
+  if (isManual && btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳ 正在推送...";
+  }
+  try {
+    const res = await authFetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
+      method: "POST",
+      headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
+      body: JSON.stringify({ key: "menu_version", value: nextVer })
+    });
+    if (res.ok) {
+      updateAdminMenuVersionUI(nextVer);
+      if (isManual && btn) {
+        btn.textContent = "✅ 已通知 POS";
+        setTimeout(() => { btn.textContent = "🔄 推送同步到 POS"; }, 2000);
+      }
+      return true;
+    } else if (isManual) {
+      alert("推送菜单版本失败：请确认已执行 supabase_upgrade_v12_pos.sql");
+    }
+  } catch (e) {
+    if (isManual) alert("网络异常，无法更新菜单版本号");
+  } finally {
+    if (isManual && btn) btn.disabled = false;
+  }
+  return false;
+}
+
 async function saveCategoryOrderFromDom() {
   const container = document.getElementById("menuAdminList");
   if (!container) return;
@@ -90,7 +133,8 @@ async function saveCategoryOrderFromDom() {
   setMenuSortStatus("正在保存分类顺序...");
   try {
     await saveSingleSetting("category_order", JSON.stringify(newOrder));
-    setMenuSortStatus("✅ 分类顺序已保存");
+    await bumpAdminMenuVersion(false);
+    setMenuSortStatus("✅ 分类顺序已保存并同步 POS");
   } catch (e) {
     setMenuSortStatus("保存分类顺序失败", true);
   }
@@ -123,7 +167,8 @@ async function saveDishOrderFromBody(bodyEl) {
     if (results.some(r => !r.ok)) {
       throw new Error("请先在 Supabase SQL Editor 执行 supabase_upgrade_v5_menu_sort.sql");
     }
-    setMenuSortStatus("✅ 菜品顺序已保存");
+    await bumpAdminMenuVersion(false);
+    setMenuSortStatus("✅ 菜品顺序已保存并同步 POS");
   } catch (e) {
     setMenuSortStatus(e.message || "保存失败", true);
     alert(e.message || "保存菜品顺序失败，请先执行 supabase_upgrade_v5_menu_sort.sql");
@@ -175,12 +220,10 @@ function renderAdminMenuList() {
     <div class="cat-toolbar">
       <div style="font-size:13px;color:#475569;font-weight:600;">
         共 ${groups.size} 个分类，${adminMenuItems.length} 道菜品
-        <span style="font-size:12px;color:#A6530A;margin-left:6px;">（按住 ⋮⋮ 可上下拖拽排序，也可点 ↑↓ 微调）</span>
         <span id="menuSortStatus" style="font-size:12px;font-weight:700;margin-left:6px;"></span>
       </div>
       <div style="display:flex;gap:8px;">
-        <button type="button" class="btn btn-gray" style="padding:5px 12px;font-size:12px;" onclick="setAllAdminCategories(false)">全部展开</button>
-        <button type="button" class="btn btn-gray" style="padding:5px 12px;font-size:12px;" onclick="setAllAdminCategories(true)">全部折叠</button>
+        <button type="button" class="btn btn-gray" style="padding:5px 12px;font-size:12px;" onclick="toggleAllAdminCategories()">${[...groups.keys()].every(key => expandedAdminCats.has(key)) ? '全部折叠' : '全部展开'}</button>
       </div>
     </div>
   `;
@@ -194,8 +237,8 @@ function renderAdminMenuList() {
     const includedCount = grp.items.filter(x => x.include_in_stats !== false).length;
     const allStatsOn = includedCount === grp.items.length;
     const statsLabel = allStatsOn
-      ? "📊 全系列计入统计"
-      : (includedCount === 0 ? "🚫 整系列不计统计" : `📊 部分计入(${includedCount}/${grp.items.length})`);
+      ? `${pencilIcon('chart-bar', true)} 全系列计入统计`
+      : (includedCount === 0 ? `${pencilIcon('ban', true)} 整系列不计统计` : `${pencilIcon('chart-bar', true)} 部分计入(${includedCount}/${grp.items.length})`);
     const statsBtnCls = allStatsOn ? "btn-green" : (includedCount === 0 ? "btn-gray" : "btn-amber");
     html += `
       <div class="cat-group" data-cat-key="${escHtml(key)}">
@@ -205,13 +248,13 @@ function renderAdminMenuList() {
             <span style="word-break:break-word;">${isCollapsed ? '▸' : '▾'} ${escHtml(grp.label)} <span style="font-size:12px;color:#64748b;font-weight:600;">(${grp.items.length} 道)</span></span>
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;" onclick="event.stopPropagation()">
-            <button type="button" class="btn ${isCatManageOpen ? 'btn-amber' : 'btn-gray'}" style="padding:4px 10px;font-size:12px;" onclick="toggleCatManage('${safeKey}')">⚙️ 管理 ${isCatManageOpen ? '▴' : '▾'}</button>
+            <button type="button" class="btn ${isCatManageOpen ? 'btn-amber' : 'btn-gray'}" style="padding:4px 10px;font-size:12px;" onclick="toggleCatManage('${safeKey}')">${pencilIcon('settings', true)} 管理 ${isCatManageOpen ? '▴' : '▾'}</button>
             <button type="button" class="btn btn-gray" style="padding:4px 8px;font-size:12px;" onclick="toggleAdminCategory('${safeKey}')">${isCollapsed ? '展开' : '收起'}</button>
           </div>
         </div>
         <div class="cat-manage-bar ${isCatManageOpen ? 'open' : ''}" onclick="event.stopPropagation()">
           <button type="button" class="btn ${statsBtnCls}" style="padding:5px 10px;font-size:12px;" onclick="toggleCategoryStats('${safeKey}', ${!allStatsOn})">${statsLabel}</button>
-          <button type="button" class="btn btn-amber" style="padding:5px 10px;font-size:12px;" onclick="openRenameCatModal('${safeKey}', '${safeZh}')">✏️ 改名</button>
+          <button type="button" class="btn btn-amber" style="padding:5px 10px;font-size:12px;" onclick="openRenameCatModal('${safeKey}', '${safeZh}')">${pencilIcon('edit', true)} 改名</button>
           <button type="button" class="sort-step-btn" title="上移系列" onclick="nudgeDomItem(this.closest('.cat-group'), -1, saveCategoryOrderFromDom)">↑ 上移系列</button>
           <button type="button" class="sort-step-btn" title="下移系列" onclick="nudgeDomItem(this.closest('.cat-group'), 1, saveCategoryOrderFromDom)">↓ 下移系列</button>
         </div>
@@ -225,10 +268,10 @@ function renderAdminMenuList() {
                 ${i.image_url ? `<img src="${escHtml(i.image_url)}" alt="" style="width:48px;height:48px;border-radius:8px;object-fit:cover;border:1px solid #E8D8C3;" onerror="this.style.display='none'" />` : ""}
                 <div style="flex:1;min-width:0;">
                   <div>
-                    ${i.is_hot ? `<span class="tag" style="background:#FEF2F2;color:#B91C1C;margin-right:4px;">🔥 招牌</span>` : ""}
-                    ${i.is_addon ? `<span class="tag" style="background:#FDF3E1;color:#A6530A;margin-right:4px;">🥢 加购</span>` : ""}
-                    ${i.has_spice ? `<span class="tag" style="background:#FDF7EC;color:#7C4A15;border:1px solid #E5C79B;margin-right:4px;">🌶️ 可选辣度</span>` : ""}
-                    ${i.include_in_stats === false ? `<span class="tag" style="background:#F1F5F9;color:#475569;margin-right:4px;">🚫 不计统计</span>` : ""}
+                    ${i.is_hot ? `<span class="tag" style="background:#FEF2F2;color:#B91C1C;margin-right:4px;">${pencilIcon('star', true)} 招牌</span>` : ""}
+                    ${i.is_addon ? `<span class="tag" style="background:#FDF3E1;color:#A6530A;margin-right:4px;">${pencilIcon('cart', true)} 加购</span>` : ""}
+                    ${i.has_spice ? `<span class="tag" style="background:#FDF7EC;color:#7C4A15;border:1px solid #E5C79B;margin-right:4px;">${pencilIcon('flame', true)} 可选辣度</span>` : ""}
+                    ${i.include_in_stats === false ? `<span class="tag" style="background:#F1F5F9;color:#475569;margin-right:4px;">${pencilIcon('ban', true)} 不计统计</span>` : ""}
                     <b>${escHtml(i.name_zh || i.name)}</b>${i.name_zh ? ` / ${escHtml(i.name)}` : ''}
                     — <b>${i.price} ₽</b>
                   </div>
@@ -240,17 +283,17 @@ function renderAdminMenuList() {
                   ${i.available ? '在售 (点此售罄)' : '已售罄 (点此恢复)'}
                 </button>
                 <button class="btn btn-blue" style="padding:6px 12px;font-size:12.5px;" onclick="openEditMenu(${i.id})">编辑</button>
-                <button type="button" class="btn ${isDishManageOpen ? 'btn-amber' : 'btn-gray'}" style="padding:6px 12px;font-size:12.5px;" onclick="toggleDishManage(${i.id})">⚙️ 管理 ${isDishManageOpen ? '▴' : '▾'}</button>
+                <button type="button" class="btn ${isDishManageOpen ? 'btn-amber' : 'btn-gray'}" style="padding:6px 12px;font-size:12.5px;" onclick="toggleDishManage(${i.id})">${pencilIcon('settings', true)} 管理 ${isDishManageOpen ? '▴' : '▾'}</button>
               </div>
               <div class="dish-manage-drawer ${isDishManageOpen ? 'open' : ''}">
-                <button class="btn ${i.is_hot ? 'btn-red' : 'btn-gray'}" style="padding:5px 10px;font-size:12px;" onclick="toggleMenuField(${i.id}, 'is_hot', ${!i.is_hot})">${i.is_hot ? '🔥 已设招牌' : '设为招牌'}</button>
-                <button class="btn ${i.is_addon ? 'btn-blue' : 'btn-gray'}" style="padding:5px 10px;font-size:12px;" onclick="toggleMenuField(${i.id}, 'is_addon', ${!i.is_addon})">${i.is_addon ? '🥢 已设加购推荐' : '设为加购推荐'}</button>
-                <button class="btn ${i.has_spice ? 'btn-amber' : 'btn-gray'}" style="padding:5px 10px;font-size:12px;" onclick="toggleMenuField(${i.id}, 'has_spice', ${!i.has_spice})">${i.has_spice ? '🌶️ 可选辣度' : '设为可选辣度'}</button>
-                <button class="btn ${i.include_in_stats !== false ? 'btn-green' : 'btn-gray'}" style="padding:5px 10px;font-size:12px;" onclick="toggleMenuField(${i.id}, 'include_in_stats', ${i.include_in_stats === false})">${i.include_in_stats !== false ? '📊 计入统计' : '🚫 未计入统计'}</button>
+                <button class="btn ${i.is_hot ? 'btn-red' : 'btn-gray'}" style="padding:5px 10px;font-size:12px;" onclick="toggleMenuField(${i.id}, 'is_hot', ${!i.is_hot})">${i.is_hot ? `${pencilIcon('star', true)} 已设招牌` : '设为招牌'}</button>
+                <button class="btn ${i.is_addon ? 'btn-blue' : 'btn-gray'}" style="padding:5px 10px;font-size:12px;" onclick="toggleMenuField(${i.id}, 'is_addon', ${!i.is_addon})">${i.is_addon ? `${pencilIcon('cart', true)} 已设加购推荐` : '设为加购推荐'}</button>
+                <button class="btn ${i.has_spice ? 'btn-amber' : 'btn-gray'}" style="padding:5px 10px;font-size:12px;" onclick="toggleMenuField(${i.id}, 'has_spice', ${!i.has_spice})">${i.has_spice ? `${pencilIcon('flame', true)} 可选辣度` : '设为可选辣度'}</button>
+                <button class="btn ${i.include_in_stats !== false ? 'btn-green' : 'btn-gray'}" style="padding:5px 10px;font-size:12px;" onclick="toggleMenuField(${i.id}, 'include_in_stats', ${i.include_in_stats === false})">${i.include_in_stats !== false ? `${pencilIcon('chart-bar', true)} 计入统计` : `${pencilIcon('ban', true)} 未计入统计`}</button>
                 <button type="button" class="sort-step-btn" title="上移一道" onclick="const b = this.closest('.cat-group-body'); nudgeDomItem(this.closest('.menu-row'), -1, () => saveDishOrderFromBody(b))">↑ 上移</button>
                 <button type="button" class="sort-step-btn" title="下移一道" onclick="const b = this.closest('.cat-group-body'); nudgeDomItem(this.closest('.menu-row'), 1, () => saveDishOrderFromBody(b))">↓ 下移</button>
-                <button class="btn btn-amber" style="padding:5px 10px;font-size:12px;" onclick="copyMenuToForm(${i.id})">📋 复制新增</button>
-                <button class="btn btn-red" style="padding:5px 10px;font-size:12px;" onclick="deleteMenu(${i.id})">🗑️ 删除</button>
+                <button class="btn btn-amber" style="padding:5px 10px;font-size:12px;" onclick="copyMenuToForm(${i.id})">${pencilIcon('copy', true)} 复制新增</button>
+                <button class="btn btn-red" style="padding:5px 10px;font-size:12px;" onclick="deleteMenu(${i.id})">${pencilIcon('trash', true)} 删除</button>
               </div>
             </div>
           `;
@@ -322,6 +365,7 @@ async function saveRenameCategory() {
     expandedAdminCats.add(nextCatRu);
   }
   closeRenameCatModal();
+  await bumpAdminMenuVersion(false);
   fetchAdminMenu();
 }
 
@@ -331,28 +375,39 @@ function toggleAdminCategory(key) {
   renderAdminMenuList();
 }
 
-function setAllAdminCategories(collapse) {
+function toggleAllAdminCategories() {
+  const categoryKeys = Array.from(new Set(adminMenuItems.map(i => String(i.category || "Другое"))));
+  const allExpanded = categoryKeys.length > 0 && categoryKeys.every(key => expandedAdminCats.has(key));
   expandedAdminCats.clear();
-  if (!collapse) {
-    adminMenuItems.forEach(i => expandedAdminCats.add(String(i.category || "Другое")));
+  if (!allExpanded) {
+    categoryKeys.forEach(key => expandedAdminCats.add(key));
   }
   renderAdminMenuList();
 }
 
 async function fetchAdminMenu() {
-  let [menuRes, catOrderRes] = await Promise.all([
+  let [menuRes, settingsRes] = await Promise.all([
     authFetch(`${SUPABASE_URL}/menu?select=*&order=sort_order.asc,id.asc`, { headers: HEADERS }),
-    authFetch(`${SUPABASE_URL}/settings?select=value&key=eq.category_order`, { headers: HEADERS })
+    authFetch(`${SUPABASE_URL}/settings?select=key,value&key=in.(category_order,menu_version)`, { headers: HEADERS })
   ]);
   if (!menuRes.ok) {
     menuRes = await authFetch(`${SUPABASE_URL}/menu?select=*&order=id.asc`, { headers: HEADERS });
   }
   adminMenuItems = menuRes.ok ? await menuRes.json() : [];
-  if (catOrderRes.ok) {
+  if (settingsRes.ok) {
     try {
-      const rows = await catOrderRes.json();
-      const parsed = rows[0] && rows[0].value ? JSON.parse(rows[0].value) : [];
-      if (Array.isArray(parsed)) adminCategoryOrder = parsed;
+      const rows = await settingsRes.json();
+      if (Array.isArray(rows)) {
+        const catRow = rows.find(r => r.key === "category_order");
+        if (catRow && catRow.value) {
+          const parsed = JSON.parse(catRow.value);
+          if (Array.isArray(parsed)) adminCategoryOrder = parsed;
+        }
+        const verRow = rows.find(r => r.key === "menu_version");
+        if (verRow && verRow.value) {
+          updateAdminMenuVersionUI(verRow.value);
+        }
+      }
     } catch (e) {}
   }
   renderAdminMenuList();
@@ -370,6 +425,7 @@ async function toggleMenuField(id, field, val) {
       : "操作失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v2.sql。");
     return;
   }
+  await bumpAdminMenuVersion(false);
   fetchAdminMenu();
 }
 
@@ -383,6 +439,7 @@ async function toggleCategoryStats(catRu, includeVal) {
     alert("操作失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v8_analytics.sql 新增 include_in_stats 字段。");
     return;
   }
+  await bumpAdminMenuVersion(false);
   fetchAdminMenu();
 }
 
@@ -616,7 +673,243 @@ async function saveEditMenu() {
     return;
   }
   closeEditMenu();
+  await bumpAdminMenuVersion(false);
   fetchAdminMenu();
+}
+
+// ================= 手机端 AI 语音一句话录菜 =================
+let voiceRecognition = null;
+let isVoiceCapturing = false;
+let voiceMediaRecorder = null;
+let voiceAudioChunks = [];
+let voiceMediaStream = null;
+
+function getExistingCategoriesForPrompt() {
+  const seen = new Set();
+  const out = [];
+  (adminMenuItems || []).forEach(item => {
+    const ru = String(item.category || "").trim();
+    const zh = String(item.category_zh || "").trim();
+    const sig = `${zh}|${ru}`;
+    if ((zh || ru) && !seen.has(sig)) {
+      seen.add(sig);
+      out.push({ category_zh: zh, category_ru: ru });
+    }
+  });
+  return out.slice(0, 30);
+}
+
+function setVoiceDishUiState(recording, statusMsg = "", statusColor = "#64748b") {
+  isVoiceCapturing = recording;
+  const btn = document.getElementById("btnVoiceDishMic");
+  if (btn) {
+    btn.classList.toggle("recording", recording);
+    btn.textContent = recording ? "⏹️ 正在聆听... 点击完成识别" : "🎙️ 按住 / 点击语音录菜";
+  }
+  const stEl = document.getElementById("voiceDishStatus");
+  if (stEl && statusMsg !== null) {
+    stEl.style.color = statusColor;
+    stEl.textContent = statusMsg;
+  }
+}
+
+function applyVoiceParsedDishResult(data) {
+  if (!data) return;
+  const trEl = document.getElementById("voiceDishTranscript");
+  if (trEl && data.transcript) trEl.value = data.transcript;
+
+  if (data.name_zh) document.getElementById("mNameZh").value = data.name_zh;
+  if (data.name_ru) document.getElementById("mName").value = data.name_ru;
+
+  if (data.category_zh) {
+    document.getElementById("mCatZh").value = data.category_zh;
+  }
+  let catRu = String(data.category_ru || "").trim();
+  if (!catRu && data.category_zh) {
+    catRu = findExistingCatRu(data.category_zh);
+  }
+  if (catRu) document.getElementById("mCat").value = catRu;
+
+  if (data.price !== null && data.price !== undefined && Number(data.price) > 0) {
+    document.getElementById("mPrice").value = String(Math.round(Number(data.price)));
+  }
+  if (data.description_zh !== undefined) document.getElementById("mDescZh").value = data.description_zh || "";
+  if (data.description_ru !== undefined) document.getElementById("mDesc").value = data.description_ru || "";
+
+  document.getElementById("mHasSpice").checked = Boolean(data.has_spice);
+  document.getElementById("mIsHot").checked = Boolean(data.is_hot);
+  document.getElementById("mIsAddon").checked = Boolean(data.is_addon);
+
+  const stEl = document.getElementById("voiceDishStatus");
+  if (stEl) {
+    stEl.style.color = "#15803d";
+    stEl.textContent = `✅ AI 已解析并翻译 (${data.provider || "AI"})！请核对字段并拍照传图后点“+ 添加双语菜品”`;
+  }
+}
+
+async function parseVoiceDishText() {
+  const transcript = (document.getElementById("voiceDishTranscript")?.value || "").trim();
+  if (!transcript) {
+    setVoiceDishUiState(false, "请先点击麦克风说话，或在框内输入菜品口述内容", "#dc2626");
+    return;
+  }
+  const btn = document.getElementById("btnVoiceDishParse");
+  const orig = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ AI 解析中..."; }
+  setVoiceDishUiState(false, "⏳ AI 正在提取菜名、分类、价格并生成地道俄文...", "#2563eb");
+
+  try {
+    const res = await requestMenuTranslation({
+      mode: "voice_parse",
+      transcript,
+      existing_categories: getExistingCategoriesForPrompt()
+    });
+    applyVoiceParsedDishResult(res);
+  } catch (e) {
+    setVoiceDishUiState(false, (e && e.message) ? e.message : "AI 语音解析失败，请稍后重试", "#dc2626");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = orig; }
+  }
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = String(reader.result || "");
+      const idx = result.indexOf(",");
+      resolve(idx >= 0 ? result.slice(idx + 1) : result);
+    };
+    reader.onerror = () => reject(new Error("读取录音文件失败"));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function startVoiceAudioRecorder() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
+    setVoiceDishUiState(false, "当前浏览器不支持麦克风录音，请使用手机键盘语音听写输入", "#dc2626");
+    return;
+  }
+  try {
+    voiceMediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    voiceAudioChunks = [];
+    const preferredMime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"]
+      .find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || "";
+    voiceMediaRecorder = preferredMime
+      ? new MediaRecorder(voiceMediaStream, { mimeType: preferredMime })
+      : new MediaRecorder(voiceMediaStream);
+
+    voiceMediaRecorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) voiceAudioChunks.push(ev.data);
+    };
+    voiceMediaRecorder.onstop = async () => {
+      const mimeType = voiceMediaRecorder?.mimeType || "audio/webm";
+      if (voiceMediaStream) {
+        voiceMediaStream.getTracks().forEach(t => t.stop());
+        voiceMediaStream = null;
+      }
+      const blob = new Blob(voiceAudioChunks, { type: mimeType });
+      voiceAudioChunks = [];
+      if (blob.size < 400) {
+        setVoiceDishUiState(false, "录音时间过短，请重新录制", "#dc2626");
+        return;
+      }
+      setVoiceDishUiState(false, "⏳ 正在上传语音并由 Gemini AI 自动提取菜品字段...", "#2563eb");
+      try {
+        const audioBase64 = await blobToBase64(blob);
+        const res = await requestMenuTranslation({
+          mode: "voice_audio",
+          audio_base64: audioBase64,
+          mime_type: mimeType.split(";")[0],
+          existing_categories: getExistingCategoriesForPrompt()
+        });
+        applyVoiceParsedDishResult(res);
+      } catch (e) {
+        setVoiceDishUiState(false, (e && e.message) ? e.message : "AI 音频识别失败，可改用文字输入解析", "#dc2626");
+      }
+    };
+    voiceMediaRecorder.start();
+    setVoiceDishUiState(true, "🎙️ 正在录音... 请说例如「精品小炒，辣子鸡丁，520卢布，送配汤」，说完再点按钮", "#dc2626");
+  } catch (e) {
+    setVoiceDishUiState(false, "未获取麦克风权限，请在浏览器设置中允许麦克风访问", "#dc2626");
+  }
+}
+
+function stopVoiceAudioRecorder() {
+  if (voiceMediaRecorder && voiceMediaRecorder.state !== "inactive") {
+    voiceMediaRecorder.stop();
+  }
+}
+
+function toggleVoiceDishCapture() {
+  if (isVoiceCapturing) {
+    if (voiceRecognition) {
+      try { voiceRecognition.stop(); } catch (e) {}
+    } else if (voiceMediaRecorder) {
+      stopVoiceAudioRecorder();
+    }
+    return;
+  }
+
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRec) {
+    startVoiceAudioRecorder();
+    return;
+  }
+
+  try {
+    const rec = new SpeechRec();
+    voiceRecognition = rec;
+    rec.lang = "zh-CN";
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+
+    let finalTranscript = "";
+    const trInput = document.getElementById("voiceDishTranscript");
+    if (trInput) trInput.value = "";
+
+    rec.onstart = () => {
+      setVoiceDishUiState(true, "🎙️ 请开始说话（例如：精品小炒，辣子鸡丁，520卢布，送配汤）...", "#dc2626");
+    };
+    rec.onresult = (event) => {
+      let interim = "";
+      finalTranscript = "";
+      for (let i = 0; i < event.results.length; i++) {
+        const seg = event.results[i][0]?.transcript || "";
+        if (event.results[i].isFinal) finalTranscript += seg;
+        else interim += seg;
+      }
+      if (trInput) trInput.value = (finalTranscript + interim).trim();
+    };
+    rec.onerror = (ev) => {
+      const code = ev?.error || "";
+      voiceRecognition = null;
+      if (code === "not-allowed" || code === "service-not-allowed") {
+        setVoiceDishUiState(false, "麦克风权限被拒绝，请在手机浏览器开启权限（或直接输入文字解析）", "#dc2626");
+      } else if (code === "network" || code === "audio-capture") {
+        // 某些国内网络/手机环境无法连系统语音服务，自动回退到原生音频直传 Gemini
+        setVoiceDishUiState(false, "系统实时语音暂不可用，正在切换录音直传模式...", "#2563eb");
+        startVoiceAudioRecorder();
+      } else if (code === "no-speech") {
+        setVoiceDishUiState(false, "未检测到声音，请靠近麦克风重试", "#d97706");
+      } else {
+        setVoiceDishUiState(false, `语音识别中断 (${code})，可点击重试或直接输入文字`, "#dc2626");
+      }
+    };
+    rec.onend = () => {
+      voiceRecognition = null;
+      const text = (document.getElementById("voiceDishTranscript")?.value || "").trim();
+      setVoiceDishUiState(false, text ? "语音识别完成，正在调用 AI 自动填表..." : "", "#2563eb");
+      if (text) {
+        parseVoiceDishText();
+      }
+    };
+    rec.start();
+  } catch (e) {
+    voiceRecognition = null;
+    startVoiceAudioRecorder();
+  }
 }
 
 async function addMenuItem() {
@@ -692,18 +985,24 @@ async function addMenuItem() {
     alert("添加失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v2.sql 新增菜品字段。");
     return;
   }
-  ["mName", "mNameZh", "mPrice", "mDesc", "mDescZh", "mImgUrl"].forEach(id => document.getElementById(id).value = "");
+  ["mName", "mNameZh", "mPrice", "mDesc", "mDescZh", "mImgUrl", "voiceDishTranscript"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+  const vSt = document.getElementById("voiceDishStatus");
+  if (vSt) vSt.textContent = "";
   syncImgPreview("mImgUrl", "mImgPreview");
   document.getElementById("mUploadStatus").textContent = "选图后自动压缩上传至 Supabase";
   if (stEl) {
     stEl.style.color = "#15803d";
-    stEl.textContent = "✅ 已添加菜品！可继续新增，或切到「📋 已有菜品」查看";
+    stEl.textContent = "✅ 已添加菜品并同步版本心跳！可继续新增，或切到「📋 已有菜品」查看";
   }
   document.getElementById("mIsHot").checked = false;
   document.getElementById("mIsAddon").checked = false;
   document.getElementById("mHasSpice").checked = false;
   const mIncEl = document.getElementById("mIncludeInStats");
   if (mIncEl) mIncEl.checked = true;
+  await bumpAdminMenuVersion(false);
   fetchAdminMenu();
 }
 
@@ -713,15 +1012,19 @@ async function toggleMenu(id, newAvailable) {
     headers: HEADERS,
     body: JSON.stringify({ available: newAvailable })
   });
+  await bumpAdminMenuVersion(false);
   fetchAdminMenu();
 }
 
 async function deleteMenu(id) {
-  if (!confirm("确定删除这道菜吗？")) return;
+  const target = (typeof adminMenuItems !== "undefined" ? adminMenuItems : []).find(x => x.id === id);
+  const label = target ? `「${target.name_zh || target.name}」` : "这道菜";
+  if (!doubleConfirmDelete(`确定删除菜品${label}吗？删除后将永久删除，无法恢复。`)) return;
   await authFetch(`${SUPABASE_URL}/menu?id=eq.${id}`, {
     method: "DELETE",
     headers: HEADERS
   });
+  await bumpAdminMenuVersion(false);
   fetchAdminMenu();
 }
 
@@ -826,10 +1129,10 @@ async function inspectCouponRaw(rawText) {
       box.className = "scan-result-box invalid";
       box.innerHTML = `
         <div style="font-size:18px;font-weight:900;padding:10px 14px;border-radius:8px;background:#dc2626;color:#fff;margin-bottom:8px;text-align:center;">
-          ❌ 不可抵用（无效券码）
+          ${pencilIcon('x-circle')} 不可抵用（无效券码）
         </div>
         <div style="font-size:14px;font-weight:700;padding:8px 10px;border-radius:8px;background:#fee2e2;color:#b91c1c;margin-bottom:10px;">
-          原因：真伪：❌ 假码 / 数据库无此码 ｜ 核销状态：- ｜ 有效期：-
+          原因：真伪：${pencilIcon('x-circle', true)} 假码 / 数据库无此码 ｜ 核销状态：- ｜ 有效期：-
         </div>
         ${qrInfoHtml}
         <p style="word-break:break-all;">数据库中不存在编码 <b>${code}</b>，请勿核销。</p>
@@ -842,13 +1145,13 @@ async function inspectCouponRaw(rawText) {
     const vfMs = c.valid_from ? new Date(c.valid_from).getTime() : 0;
     const exMs = c.expires_at ? new Date(c.expires_at).getTime() : Infinity;
 
-    let verdictText = `✅ 可以抵用！（${c.prize_name_zh}）`;
+    let verdictText = `${pencilIcon('check-circle')} 可以抵用！（${c.prize_name_zh}）`;
     let verdictBg = "#16a34a";
     let verdictColor = "#fff";
 
-    let authText = `✅ 真码（订单 ${c.order_no || '-'}）`;
-    let redeemText = "✅ 未被核销";
-    let validText = "✅ 在有效期内";
+    let authText = `${pencilIcon('check-circle', true)} 真码（订单 ${c.order_no || '-'}）`;
+    let redeemText = `${pencilIcon('check-circle', true)} 未被核销`;
+    let validText = `${pencilIcon('check-circle', true)} 在有效期内`;
 
     let cls = "valid";
     let summaryBg = "#dcfce7";
@@ -856,9 +1159,9 @@ async function inspectCouponRaw(rawText) {
     let actionHtml = `<button class="btn btn-green" style="width:100%;padding:12px;font-size:16px;margin-top:10px;" onclick="confirmRedeemCoupon('${c.code}')">✓ 确认核销此优惠券（每次限用一张）</button>`;
 
     if (c.status === "pool") {
-      verdictText = "❌ 不可抵用（未抽出的奖池码）";
+      verdictText = `${pencilIcon('x-circle')} 不可抵用（未抽出的奖池码）`;
       verdictBg = "#dc2626";
-      authText = "⚠️ 池内未发之码（非正规抽中）";
+      authText = `${pencilIcon('alert', true)} 池内未发之码（非正规抽中）`;
       redeemText = "未发放";
       validText = "未生效";
       cls = "invalid";
@@ -867,18 +1170,18 @@ async function inspectCouponRaw(rawText) {
       actionHtml = "";
     } else {
       if (c.status === "used") {
-        verdictText = "❌ 不可抵用（此券已被核销）";
+        verdictText = `${pencilIcon('x-circle')} 不可抵用（此券已被核销）`;
         verdictBg = "#dc2626";
-        redeemText = `❌ 已被核销（${formatMoscowDT(c.used_at)}）`;
+        redeemText = `${pencilIcon('x-circle', true)} 已被核销（${formatMoscowDT(c.used_at)}）`;
         cls = "invalid";
         summaryBg = "#fee2e2";
         summaryColor = "#b91c1c";
         actionHtml = "";
       }
       if (vfMs && now < vfMs) {
-        validText = `⏳ 未到生效期（${formatMoscowDT(c.valid_from)} 起可用）`;
+        validText = `${pencilIcon('clock', true)} 未到生效期（${formatMoscowDT(c.valid_from)} 起可用）`;
         if (c.status !== "used") {
-          verdictText = "⏳ 暂不可抵用（未到次日生效期）";
+          verdictText = `${pencilIcon('clock')} 暂不可抵用（未到次日生效期）`;
           verdictBg = "#d97706";
           cls = "warn";
           summaryBg = "#fef3c7";
@@ -886,9 +1189,9 @@ async function inspectCouponRaw(rawText) {
           actionHtml = `<div style="font-size:13px;color:#92400e;margin-top:8px;">仅供下次消费使用，该券将在莫斯科时间 <b>${formatMoscowDT(c.valid_from)}</b> 后生效。</div>`;
         }
       } else if (now > exMs) {
-        validText = `⌛ 已过失效期（${formatMoscowDT(c.expires_at)} 止）`;
+        validText = `${pencilIcon('clock', true)} 已过失效期（${formatMoscowDT(c.expires_at)} 止）`;
         if (c.status !== "used") {
-          verdictText = "❌ 不可抵用（已过期失效）";
+          verdictText = `${pencilIcon('x-circle')} 不可抵用（已过期失效）`;
           verdictBg = "#dc2626";
           cls = "invalid";
           summaryBg = "#fee2e2";
@@ -1005,7 +1308,9 @@ function fillPresetPrize(zh, ru, type, val, prob) {
 
 function renderLotteryToggle() {
   const btn = document.getElementById("btnToggleLotteryEnabled");
-  btn.textContent = lotteryEnabled ? "✅ 抽奖活动进行中（点击暂停）" : "⏸ 已暂停抽奖（点击开启）";
+  btn.innerHTML = lotteryEnabled
+    ? `${pencilIcon('check-circle', true)} 抽奖活动进行中（点击暂停）`
+    : `${pencilIcon('pause', true)} 已暂停抽奖（点击开启）`;
   btn.className = `btn ${lotteryEnabled ? 'btn-green' : 'btn-gray'}`;
 }
 
@@ -1133,7 +1438,9 @@ async function addPrizeTier() {
 }
 
 async function deletePrizeTier(id) {
-  if (!confirm("确定删除该奖项设置吗？（已发出的券码不受影响）")) return;
+  const target = (typeof prizeList !== "undefined" ? prizeList : []).find(x => x.id === id);
+  const label = target ? `「${target.name_zh || target.prize_value}」` : "该奖项设置";
+  if (!doubleConfirmDelete(`确定删除奖项${label}吗？删除后将永久删除，无法恢复（已发出的券码不受影响）。`)) return;
   await authFetch(`${SUPABASE_URL}/lottery_prizes?id=eq.${id}`, {
     method: "DELETE",
     headers: HEADERS
@@ -1234,6 +1541,7 @@ function renderCouponsTable() {
 }
 
 async function deletePoolCoupon(id) {
+  if (!doubleConfirmDelete("确定移除这张未抽出的奖券吗？移除后将永久删除，无法恢复。")) return;
   await authFetch(`${SUPABASE_URL}/coupons?id=eq.${id}&status=eq.pool`, {
     method: "DELETE",
     headers: HEADERS

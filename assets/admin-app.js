@@ -21,6 +21,7 @@ let currentOrdersSubTab = "today";
 let currentMenuSubTab = "existing";
 let currentPromoSubTab = "scan";
 let currentSettingsSubTab = "storeInfo";
+let currentAccountsSubTab = "password";
 let adminMenuItems = [];
 let editingMenuId = null;
 
@@ -114,8 +115,11 @@ function handleSessionExpired(msg = "登录状态已过期，请重新登录") {
   const hadSession = !!authSession;
   clearAuthSession();
   stopAdminTimers();
+  currentAccountsSubTab = "password";
+  if (typeof resetMyPasswordForm === "function") resetMyPasswordForm();
   document.getElementById("appView").style.display = "none";
   document.getElementById("loginView").style.display = "block";
+  if (typeof initPasswordEyeButtons === "function") initPasswordEyeButtons();
   const errEl = document.getElementById("loginError");
   if (errEl && hadSession) errEl.textContent = msg;
 }
@@ -148,6 +152,7 @@ async function authFetch(url, options = {}) {
 }
 
 async function init() {
+  if (typeof initPasswordEyeButtons === "function") initPasswordEyeButtons();
   if (!authSession) {
     authSession = loadStoredSession();
   }
@@ -171,6 +176,19 @@ async function init() {
   const badgeEl = document.getElementById("adminUserEmail");
   if (badgeEl) badgeEl.textContent = authSession.email || "";
   updateNotifyUI();
+
+  if (typeof loadMyAdminProfile === "function") {
+    const profRes = await loadMyAdminProfile();
+    if (!profRes.ok) {
+      handleSessionExpired(profRes.error || "该账号未开通后台权限，请联系店主处理");
+      return;
+    }
+    if (typeof applyAdminPermissionsUI === "function") {
+      applyAdminPermissionsUI();
+    }
+    // 落到该账号第一个有权限的页面（运营可能没有订单权限）
+    switchTab(currentTab || "orders");
+  }
 
   if (orderMonitorEnabled) {
     startMonitorCapabilities(false);
@@ -233,9 +251,12 @@ async function logout() {
   const token = authSession && authSession.access_token;
   clearAuthSession();
   stopAdminTimers();
+  currentAccountsSubTab = "password";
+  if (typeof resetMyPasswordForm === "function") resetMyPasswordForm();
   document.getElementById("loginError").textContent = "";
   document.getElementById("appView").style.display = "none";
   document.getElementById("loginView").style.display = "block";
+  if (typeof initPasswordEyeButtons === "function") initPasswordEyeButtons();
   if (token) {
     fetch(`${SUPABASE_ORIGIN}/auth/v1/logout`, {
       method: "POST",
@@ -312,7 +333,14 @@ async function savePackagingFee() {
   }
 }
 
+function capFirst(s) {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 function switchOrdersSubTab(sub) {
+  if (typeof resolveAllowedSub === "function") {
+    sub = resolveAllowedSub(["today", "history", "daily", "analytics"], k => "subTab" + capFirst(k), sub);
+  }
   currentOrdersSubTab = sub;
   ["today", "history", "daily", "analytics"].forEach(k => {
     const sec = document.getElementById(k + "Section");
@@ -327,6 +355,9 @@ function switchOrdersSubTab(sub) {
 
 function switchMenuSubTab(sub) {
   currentMenuSubTab = sub === "add" ? "add" : "existing";
+  if (typeof resolveAllowedSub === "function") {
+    currentMenuSubTab = resolveAllowedSub(["existing", "add"], k => (k === "add" ? "subTabAddMenu" : "subTabExistingMenu"), currentMenuSubTab);
+  }
   const exSec = document.getElementById("existingMenuSubSection");
   const addSec = document.getElementById("addMenuSubSection");
   const exBtn = document.getElementById("subTabExistingMenu");
@@ -338,6 +369,9 @@ function switchMenuSubTab(sub) {
 }
 
 function switchPromoSubTab(sub) {
+  if (typeof resolveAllowedSub === "function") {
+    sub = resolveAllowedSub(["scan", "lottery"], k => "subTab" + capFirst(k), sub);
+  }
   currentPromoSubTab = sub;
   if (sub !== "scan") stopQrScanner();
   ["scan", "lottery"].forEach(k => {
@@ -350,6 +384,9 @@ function switchPromoSubTab(sub) {
 }
 
 function switchSettingsSubTab(sub) {
+  if (typeof resolveAllowedSub === "function") {
+    sub = resolveAllowedSub(["storeInfo", "payConfig", "brandIcon", "securityDebug"], k => "subTab" + capFirst(k), sub);
+  }
   currentSettingsSubTab = sub;
   ["storeInfo", "payConfig", "brandIcon", "securityDebug"].forEach(k => {
     const sec = document.getElementById(k + "SubSection");
@@ -357,6 +394,41 @@ function switchSettingsSubTab(sub) {
     if (sec) sec.style.display = k === sub ? "block" : "none";
     if (btn) btn.classList.toggle("active", k === sub);
   });
+}
+
+function switchAccountsSubTab(sub) {
+  if (typeof resolveAllowedSub === "function") {
+    sub = resolveAllowedSub(
+      ["password", "operators", "posOffline"],
+      k => (k === "password" ? "subTabAccountPassword" : (k === "posOffline" ? "subTabPosOfflinePerms" : "subTabOperators")),
+      sub
+    );
+  }
+  if ((sub === "operators" || sub === "posOffline") && typeof isOwner === "function" && !isOwner()) {
+    sub = "password";
+  }
+  currentAccountsSubTab = sub || "password";
+  const pwdBtn = document.getElementById("subTabAccountPassword");
+  const opBtn = document.getElementById("subTabOperators");
+  const posBtn = document.getElementById("subTabPosOfflinePerms");
+  const pwdSec = document.getElementById("accountPasswordSubSection");
+  const opSec = document.getElementById("operatorsSubSection");
+  const posSec = document.getElementById("posOfflinePermsSubSection");
+  if (pwdBtn) pwdBtn.classList.toggle("active", currentAccountsSubTab === "password");
+  if (opBtn) opBtn.classList.toggle("active", currentAccountsSubTab === "operators");
+  if (posBtn) posBtn.classList.toggle("active", currentAccountsSubTab === "posOffline");
+  if (pwdSec) pwdSec.style.display = currentAccountsSubTab === "password" ? "block" : "none";
+  if (opSec) opSec.style.display = currentAccountsSubTab === "operators" ? "block" : "none";
+  if (posSec) posSec.style.display = currentAccountsSubTab === "posOffline" ? "block" : "none";
+
+  if (currentAccountsSubTab === "password") {
+    if (typeof renderAccountProfileCard === "function") renderAccountProfileCard();
+    if (typeof initPasswordEyeButtons === "function") initPasswordEyeButtons();
+  } else if (currentAccountsSubTab === "operators") {
+    if (typeof loadOperatorsAdmin === "function") loadOperatorsAdmin();
+  } else if (currentAccountsSubTab === "posOffline") {
+    if (typeof loadPosOfflinePermsAdmin === "function") loadPosOfflinePermsAdmin();
+  }
 }
 
 function switchTab(tab) {
@@ -369,12 +441,29 @@ function switchTab(tab) {
     currentPromoSubTab = tab;
   } else if (tab === "assets") {
     mainTab = "settings";
+  } else if (tab === "operators") {
+    mainTab = "accounts";
+    currentAccountsSubTab = (typeof isOwner === "function" && isOwner()) ? "operators" : "password";
+  }
+
+  if (typeof resolveAllowedMainTab === "function") {
+    const allowed = resolveAllowedMainTab(mainTab);
+    if (!allowed) {
+      // 账号未激活或无任何可访问入口：隐藏所有区域
+      ["orders", "menu", "promo", "members", "settings", "accounts"].forEach(k => {
+        const sec = document.getElementById(k + "Section");
+        if (sec) sec.style.display = "none";
+      });
+      stopQrScanner();
+      return;
+    }
+    mainTab = allowed;
   }
 
   currentTab = mainTab;
   if (mainTab !== "promo") stopQrScanner();
 
-  ["orders", "menu", "promo", "settings"].forEach(k => {
+  ["orders", "menu", "promo", "members", "settings", "accounts"].forEach(k => {
     const sec = document.getElementById(k + "Section");
     const btn = document.getElementById("tab" + k.charAt(0).toUpperCase() + k.slice(1));
     if (sec) sec.style.display = k === mainTab ? "block" : "none";
@@ -387,6 +476,8 @@ function switchTab(tab) {
     fetchAdminMenu();
   }
   if (mainTab === "promo") switchPromoSubTab(currentPromoSubTab);
+  if (mainTab === "members") loadMembersAdmin();
+  if (mainTab === "accounts") switchAccountsSubTab(currentAccountsSubTab);
   if (mainTab === "settings") {
     switchSettingsSubTab(currentSettingsSubTab);
     fetchRate();
@@ -558,19 +649,22 @@ async function checkDebugPasswordStatus() {
       body: "{}"
     });
     if (!res.ok) {
+      stEl.style.display = "block";
       stEl.style.color = "#b45309";
       stEl.textContent = "⚠️ 请先在 Supabase SQL Editor 执行 supabase_upgrade_v6_debug_auth.sql";
       return;
     }
     const configured = await res.json();
     if (configured === true) {
-      stEl.style.color = "#15803d";
-      stEl.textContent = "✅ 已设置调试密码（如需修改，请在下方重新输入并保存）";
+      stEl.style.display = "none";
+      stEl.textContent = "";
     } else {
+      stEl.style.display = "block";
       stEl.style.color = "#dc2626";
       stEl.textContent = "⚠️ 尚未设置调试密码，当前顾客端无法进入调试者模式";
     }
   } catch (e) {
+    stEl.style.display = "block";
     stEl.style.color = "#64748b";
     stEl.textContent = "状态检查失败，请确认已执行 supabase_upgrade_v6_debug_auth.sql";
   }
@@ -685,6 +779,8 @@ async function uploadStaticSettingImage(inputEl, settingKey, prefix, previewId, 
 }
 
 async function resetStaticSettingImage(settingKey, defaultLocal, previewId, statusId) {
+  const actionDesc = defaultLocal ? `恢复默认 ${defaultLocal}` : "清除当前图片";
+  if (!doubleConfirmDelete(`确定要${actionDesc}吗？原设置图片将永久清除，点餐页同步生效。`)) return;
   try {
     await saveSingleSetting(settingKey, "");
     const hint = defaultLocal ? `已恢复默认 ${defaultLocal}` : "已清除图片";

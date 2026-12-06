@@ -407,6 +407,8 @@ document.addEventListener("visibilitychange", () => {
 
 function checkMoscowRateReminder() {
   if (!voiceEnabled) return;
+  // 只提醒有权修改汇率的账号
+  if (typeof hasPerm === "function" && !hasPerm("settings_rate_fee")) return;
   const msk = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Moscow" }));
   const h = msk.getHours();
   const m = msk.getMinutes();

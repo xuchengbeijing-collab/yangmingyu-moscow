@@ -1,0 +1,1629 @@
+/* ================= 商用 POS 触控收银界面核心样式 (pos.css) ================= */
+:root {
+  --pos-bg: #E8EEF5;
+  --pos-card-bg: #FFFFFF;
+  --pos-border: #CBD5E1;
+  --pos-primary: #0284C7;
+  --pos-primary-hover: #0369A1;
+  --pos-orange: #EA580C;
+  --pos-green: #16A34A;
+  --pos-red: #DC2626;
+  --pos-purple: #7C3AED;
+  --pos-gray: #475569;
+  --pos-text-main: #0F172A;
+  --pos-text-sub: #64748B;
+  --pos-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--pos-bg);
+  font-family: var(--pos-font-family);
+  font-size: 14px;
+  color: var(--pos-text-main);
+}
+
+/* 全屏布局 */
+.pos-screen {
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+}
+
+/* 顶部状态栏 */
+.pos-top-bar {
+  height: 48px;
+  background: #1E293B;
+  color: #F8FAFC;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.15);
+  z-index: 20;
+}
+.pos-top-left, .pos-top-center, .pos-top-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pos-brand {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: #38BDF8;
+}
+.pos-tag {
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255,255,255,0.1);
+  color: #94A3B8;
+  border: 1px solid rgba(255,255,255,0.15);
+}
+.pos-tag.online {
+  color: #4ADE80;
+  border-color: rgba(74,222,128,0.3);
+}
+.pos-tag.offline {
+  color: #F87171;
+  border-color: rgba(248,113,113,0.3);
+}
+.pos-clock-badge {
+  font-size: 17px;
+  font-weight: 700;
+  font-family: monospace;
+  letter-spacing: 1px;
+  color: #F1F5F9;
+}
+.pos-auto-sync-tip {
+  font-size: 11px;
+  background: #334155;
+  color: #FDE047;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+.pos-op-name {
+  font-size: 13px;
+  color: #E2E8F0;
+}
+.pos-btn-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  background: #334155;
+  color: #F8FAFC;
+  border: 1px solid #475569;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pos-btn-top:hover {
+  background: #475569;
+}
+.pos-btn-top.pos-btn-danger {
+  background: #991B1B;
+  border-color: #B91C1C;
+}
+.pos-btn-top.pos-btn-danger:hover {
+  background: #B91C1C;
+}
+.pos-ico {
+  width: 14px;
+  height: 14px;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+  flex-shrink: 0;
+  vertical-align: -2px;
+}
+.pos-ico-lg {
+  width: 22px;
+  height: 22px;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+  flex-shrink: 0;
+}
+
+/* 主工作区三栏布局 */
+.pos-main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 340px 92px 1fr;
+  overflow: hidden;
+}
+
+/* ================= 1. 左侧购物车账单栏 ================= */
+.pos-cart-panel {
+  background: #FFFFFF;
+  border-right: 1px solid var(--pos-border);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.pos-cart-header {
+  padding: 8px 10px;
+  border-bottom: 1px solid #E2E8F0;
+  background: #F8FAFC;
+}
+.pos-table-selector {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  margin-bottom: 4px;
+}
+.pos-dinein-group {
+  flex: 1;
+  display: flex;
+  align-items: stretch;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid #CBD5E1;
+  background: #E2E8F0;
+}
+.pos-dinein-group.active {
+  flex: 1.45;
+  border-color: var(--pos-primary-hover);
+  background: var(--pos-primary);
+}
+.pos-dinein-group .pos-dining-toggle {
+  border: none;
+  border-radius: 0;
+}
+.pos-dining-toggle {
+  flex: 1;
+  padding: 8px 0;
+  background: #E2E8F0;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  font-weight: 700;
+  color: #475569;
+  cursor: pointer;
+  text-align: center;
+}
+.pos-dining-toggle.active {
+  background: var(--pos-primary);
+  border-color: var(--pos-primary-hover);
+  color: #FFFFFF;
+}
+.pos-table-select {
+  width: 84px;
+  padding: 0 6px;
+  border: none;
+  border-left: 1px solid rgba(255, 255, 255, 0.35);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  text-align-last: center;
+  background: rgba(255, 255, 255, 0.94);
+  color: #0F172A;
+  cursor: pointer;
+  outline: none;
+}
+.pos-order-meta {
+  font-size: 11px;
+  color: var(--pos-text-sub);
+}
+
+/* 购物车明细表格 */
+.pos-cart-table-wrap {
+  flex: 1;
+  overflow-y: auto;
+  position: relative;
+}
+.pos-cart-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.pos-cart-table th {
+  background: #F1F5F9;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 8px 6px;
+  border-bottom: 1px solid #CBD5E1;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+}
+.pos-cart-table td {
+  padding: 8px 6px;
+  border-bottom: 1px dashed #E2E8F0;
+  vertical-align: middle;
+}
+.pos-cart-row {
+  cursor: pointer;
+}
+.pos-cart-row:hover {
+  background: #F8FAFC;
+}
+.pos-cart-row.selected {
+  background: #E0F2FE !important;
+  border-left: 4px solid var(--pos-primary);
+}
+.dish-name-cell {
+  display: flex;
+  flex-direction: column;
+}
+.name-zh {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--pos-text-main);
+}
+.name-ru {
+  font-size: 11px;
+  color: var(--pos-text-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 175px;
+}
+.dish-remark-tag {
+  font-size: 10.5px;
+  color: #EA580C;
+  font-weight: 600;
+}
+.dish-qty-badge {
+  display: inline-block;
+  min-width: 24px;
+  padding: 2px 4px;
+  background: #E2E8F0;
+  border-radius: 4px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 13px;
+}
+.dish-price-text {
+  font-weight: 700;
+  color: #0F172A;
+}
+.pos-cart-empty {
+  position: absolute;
+  top: 45%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  color: #94A3B8;
+  font-size: 13px;
+}
+
+/* 关联会员状态条 */
+.pos-member-bar {
+  padding: 8px 10px;
+  background: #FEF3C7;
+  border-top: 1px solid #FDE68A;
+  border-bottom: 1px solid #FDE68A;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+}
+.pos-mem-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #92400E;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 230px;
+}
+.pos-mem-change-btn {
+  padding: 3px 8px;
+  background: #F59E0B;
+  border: none;
+  border-radius: 4px;
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* 计价汇总栏 */
+.pos-cart-summary {
+  padding: 10px;
+  background: #F8FAFC;
+  border-top: 1px solid #CBD5E1;
+}
+.pos-summary-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--pos-text-sub);
+  margin-bottom: 4px;
+}
+.pos-summary-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed #CBD5E1;
+}
+.total-label {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--pos-text-main);
+}
+.total-amount {
+  font-size: 26px;
+  font-weight: 900;
+  color: var(--pos-orange);
+  font-family: monospace;
+}
+
+/* ================= 2. 中左侧高频操作竖列 (Action Strip) ================= */
+.pos-action-strip {
+  background: #F1F5F9;
+  border-right: 1px solid var(--pos-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 6px;
+  overflow-y: auto;
+}
+.strip-btn {
+  height: 52px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+  transition: transform 0.05s ease;
+}
+.strip-btn:active {
+  transform: scale(0.96);
+}
+.strip-btn-blue {
+  background: #0284C7;
+  border-color: #0369A1;
+}
+.strip-btn-cyan {
+  background: #0D9488;
+  border-color: #0F766E;
+}
+.strip-btn-amber {
+  background: #D97706;
+  border-color: #B45309;
+}
+.strip-btn-purple {
+  background: #7C3AED;
+  border-color: #6D28D9;
+}
+.strip-btn-red {
+  background: #E11D48;
+  border-color: #BE123C;
+}
+
+/* ================= 3. 右侧菜品分类与平铺矩阵 ================= */
+.pos-menu-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: #FFFFFF;
+}
+
+/* 分类横排大方块标签 */
+.pos-cat-tabs {
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #F8FAFC;
+  border-bottom: 1px solid #E2E8F0;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.pos-cat-tabs::-webkit-scrollbar {
+  height: 4px;
+}
+.pos-cat-tabs::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 4px;
+}
+.pos-cat-btn {
+  padding: 12px 18px;
+  min-width: 90px;
+  background: #FFFFFF;
+  border: 1.5px solid #CBD5E1;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #334155;
+  cursor: pointer;
+  text-align: center;
+}
+.pos-cat-btn.active {
+  background: #C86D14;
+  border-color: #9A3412;
+  color: #FFFFFF;
+  box-shadow: 0 2px 4px rgba(200, 109, 20, 0.3);
+}
+
+/* 菜品大方块平铺矩阵 (Dish Grid) */
+.pos-dish-grid {
+  flex: 1;
+  padding: 12px;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+  align-content: start;
+}
+.pos-dish-card {
+  height: 110px;
+  background: #F8FAFC;
+  border: 1.5px solid #E2E8F0;
+  border-radius: 10px;
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  cursor: pointer;
+  position: relative;
+  transition: all 0.1s ease;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+}
+.pos-dish-card:hover {
+  border-color: #38BDF8;
+  background: #F0F9FF;
+}
+.pos-dish-card:active {
+  transform: scale(0.97);
+  background: #E0F2FE;
+}
+.pos-dish-card.soldout {
+  opacity: 0.45;
+  background: #F1F5F9;
+  cursor: not-allowed;
+}
+.dish-card-name-zh {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #0F172A;
+  line-height: 1.25;
+}
+.dish-card-name-ru {
+  font-size: 11px;
+  color: #64748B;
+  line-height: 1.2;
+  margin-top: 3px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.dish-card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  margin-top: 4px;
+}
+.dish-card-price {
+  font-size: 16px;
+  font-weight: 900;
+  color: #C86D14;
+  font-family: monospace;
+}
+.dish-card-badge {
+  font-size: 10px;
+  padding: 1px 5px;
+  background: #FEE2E2;
+  color: #B91C1C;
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+/* ================= 4. 底部常驻导航与核心结账条 ================= */
+.pos-bottom-bar {
+  height: 60px;
+  background: #0F172A;
+  border-top: 1px solid #334155;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 12px;
+}
+.pos-bottom-left {
+  display: flex;
+  gap: 10px;
+}
+.pos-bottom-nav-btn {
+  height: 44px;
+  padding: 0 14px;
+  background: #1E293B;
+  border: 1px solid #334155;
+  border-radius: 8px;
+  color: #F8FAFC;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.pos-bottom-nav-btn:hover {
+  background: #334155;
+}
+.pos-checkout-btn {
+  height: 48px;
+  min-width: 260px;
+  padding: 0 20px;
+  background: linear-gradient(135deg, #16A34A 0%, #15803D 100%);
+  border: 1px solid #14532D;
+  border-radius: 8px;
+  color: #FFFFFF;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 6px -1px rgba(22, 163, 74, 0.4);
+  transition: transform 0.08s ease;
+}
+.pos-checkout-btn:active {
+  transform: scale(0.98);
+}
+.checkout-key {
+  font-size: 13px;
+  font-weight: 700;
+  opacity: 0.85;
+}
+.checkout-sum {
+  font-size: 18px;
+  font-weight: 900;
+}
+
+/* ================= 弹窗公共样式 ================= */
+.pos-modal-mask {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.65);
+  backdrop-filter: blur(2px);
+  z-index: 100;
+  align-items: center;
+  justify-content: center;
+}
+.pos-modal-mask.open {
+  display: flex;
+}
+.pos-modal-box {
+  background: #FFFFFF;
+  border-radius: 12px;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.3);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  max-width: 96vw;
+  max-height: 92vh;
+}
+.modal-sm { width: 380px; }
+.modal-md { width: 560px; }
+.modal-lg { width: 840px; }
+.modal-checkout { width: 880px; height: 580px; }
+
+.pos-modal-head {
+  padding: 12px 16px;
+  background: #F8FAFC;
+  border-bottom: 1px solid #E2E8F0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.pos-modal-head h3 {
+  font-size: 16px;
+  font-weight: 800;
+  color: #0F172A;
+}
+.pos-modal-close {
+  background: none;
+  border: none;
+  font-size: 20px;
+  color: #64748B;
+  cursor: pointer;
+  padding: 4px;
+}
+.pos-modal-body {
+  padding: 16px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+/* ================= 结账弹窗专用布局 ================= */
+.pos-checkout-body {
+  display: grid;
+  grid-template-columns: 1fr 280px;
+  flex: 1;
+  min-height: 0;
+}
+.checkout-left {
+  padding: 14px 16px;
+  overflow-y: auto;
+  border-right: 1px solid #E2E8F0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.checkout-meta-card {
+  padding: 10px 14px;
+  background: #F1F5F9;
+  border-radius: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.meta-line {
+  font-size: 13.5px;
+}
+.highlight-price {
+  font-size: 22px;
+  font-weight: 900;
+  color: #EA580C;
+  font-family: monospace;
+}
+.pay-methods-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+.pay-method-btn {
+  padding: 12px;
+  border: 2px solid #CBD5E1;
+  border-radius: 10px;
+  background: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  cursor: pointer;
+}
+.pay-method-btn.active {
+  border-color: #0284C7;
+  background: #F0F9FF;
+}
+.pay-method-btn .pay-icon { font-size: 22px; }
+.pay-method-btn .pay-name { font-size: 14px; font-weight: 800; color: #0F172A; }
+.pay-method-btn .pay-desc { font-size: 11px; color: #64748B; }
+
+/* 余额不足与混合支付 */
+.member-insufficient-box {
+  background: #FEF2F2;
+  border: 1.5px solid #F87171;
+  border-radius: 10px;
+  padding: 12px;
+}
+.insufficient-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #B91C1C;
+  margin-bottom: 4px;
+}
+.insufficient-detail {
+  font-size: 12.5px;
+  color: #7F1D1D;
+  margin-bottom: 10px;
+}
+.insufficient-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.choice-card {
+  background: #FFFFFF;
+  border: 1px solid #FCA5A5;
+  border-radius: 8px;
+  padding: 8px 10px;
+  cursor: pointer;
+}
+.choice-card:hover {
+  background: #FFF5F5;
+}
+.choice-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #991B1B;
+}
+.choice-desc {
+  font-size: 12px;
+  color: #475569;
+  margin: 4px 0;
+}
+.split-pay-selector {
+  display: flex;
+  gap: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #334155;
+  margin-top: 4px;
+}
+.quick-recharge-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+.btn-rec-opt {
+  padding: 5px 8px;
+  background: #F59E0B;
+  border: none;
+  border-radius: 4px;
+  color: #FFFFFF;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pos-input-sm {
+  padding: 4px 6px;
+  border: 1px solid #CBD5E1;
+  border-radius: 4px;
+  font-size: 12px;
+}
+.pos-btn-rec-ok {
+  padding: 4px 8px;
+  background: #16A34A;
+  border: none;
+  border-radius: 4px;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* 现金找零计算器 */
+.cash-calc-box {
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+  padding: 12px;
+}
+.cash-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.pos-cash-input {
+  width: 165px;
+  min-width: 0;
+  padding: 6px 10px;
+  font-size: 16px;
+  font-weight: 800;
+  text-align: right;
+  border: 2px solid #0284C7;
+  border-radius: 6px;
+}
+.quick-cash-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.quick-cash-btn {
+  flex: 1;
+  padding: 6px 0;
+  background: #E2E8F0;
+  border: 1px solid #CBD5E1;
+  border-radius: 4px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.change-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 14px;
+  font-weight: 700;
+}
+.change-amount {
+  font-size: 22px;
+  font-weight: 900;
+  color: #16A34A;
+  font-family: monospace;
+}
+
+/* 结账右侧键盘与提交 */
+.checkout-right {
+  background: #F8FAFC;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.checkout-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.kp-btn {
+  height: 58px;
+  font-size: 20px;
+  font-weight: 800;
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+}
+.kp-btn:active {
+  background: #E2E8F0;
+}
+.kp-back {
+  color: #DC2626;
+}
+.btn-confirm-pay {
+  height: 60px;
+  width: 100%;
+  background: #16A34A;
+  border: none;
+  border-radius: 8px;
+  color: #FFFFFF;
+  font-size: 16px;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 4px 6px rgba(22, 163, 74, 0.4);
+}
+.btn-confirm-pay:hover {
+  background: #15803D;
+}
+.btn-confirm-pay:active {
+  transform: scale(0.98);
+}
+
+/* ================= 通用表单与按钮 ================= */
+.pos-input, .pos-search-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1.5px solid #CBD5E1;
+  border-radius: 6px;
+  font-size: 13.5px;
+}
+.pos-input:focus, .pos-search-input:focus {
+  outline: none;
+  border-color: #0284C7;
+}
+.search-bar-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.pos-btn-action {
+  padding: 8px 14px;
+  background: #0284C7;
+  color: #FFFFFF;
+  border: none;
+  border-radius: 6px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pos-btn-green { background: #16A34A; }
+.pos-btn-gray { background: #64748B; color: #FFFFFF; border: none; border-radius: 6px; padding: 8px 14px; font-weight: 700; cursor: pointer; }
+.pos-btn-blue { background: #0284C7; color: #FFFFFF; border: none; border-radius: 6px; padding: 8px 14px; font-weight: 700; cursor: pointer; }
+.modal-foot-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+/* 表格通用 */
+.pos-table-scroll {
+  max-height: 400px;
+  overflow-y: auto;
+}
+.pos-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.pos-data-table th {
+  background: #F1F5F9;
+  padding: 8px;
+  border-bottom: 1px solid #CBD5E1;
+  text-align: left;
+  font-weight: 700;
+  position: sticky;
+  top: 0;
+}
+.pos-data-table td {
+  padding: 8px;
+  border-bottom: 1px solid #E2E8F0;
+}
+
+/* 会员搜索联想卡片 */
+.mem-search-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.mem-search-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  background: #F8FAFC;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.mem-search-item:hover {
+  border-color: #0284C7;
+  background: #F0F9FF;
+}
+
+/* 触控小键盘通用 */
+.keypad-screen-input {
+  width: 100%;
+  height: 48px;
+  font-size: 24px;
+  font-weight: 900;
+  text-align: center;
+  border: 2px solid #0284C7;
+  border-radius: 8px;
+  margin-bottom: 12px;
+  background: #F8FAFC;
+}
+.touch-keypad-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.touch-keypad-grid button {
+  height: 52px;
+  font-size: 18px;
+  font-weight: 800;
+  background: #F1F5F9;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+/* 快捷备注标签 */
+.quick-tags-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.tag-opt {
+  padding: 10px 0;
+  background: #F1F5F9;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+}
+.tag-opt:hover {
+  background: #E2E8F0;
+}
+
+/* 会员管理内导航 */
+.manager-top-nav {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.pos-tab-pill {
+  padding: 8px 16px;
+  background: #F1F5F9;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pos-tab-pill.active {
+  background: #0284C7;
+  border-color: #0369A1;
+  color: #FFFFFF;
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.form-group label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+}
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+}
+.sync-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #FEF3C7;
+  border-radius: 6px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: #92400E;
+}
+
+/* 所有订单弹窗：高端分层控件栏 */
+.orders-control-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.orders-tabs-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px;
+  background: #F1F5F9;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+}
+.orders-tab-btn {
+  flex: 1;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.orders-tab-btn:hover {
+  color: #0F172A;
+  background: rgba(255, 255, 255, 0.7);
+}
+.orders-tab-btn.active {
+  background: #0F172A;
+  color: #FFFFFF;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.16);
+}
+.orders-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 10px;
+}
+.orders-subbar-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.orders-subbar-main {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0F172A;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.orders-subbar-desc {
+  font-size: 12px;
+  color: #64748B;
+}
+.orders-action-btn {
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid #CBD5E1;
+  border-radius: 8px;
+  background: #FFFFFF;
+  color: #0F172A;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+.orders-action-btn:hover {
+  background: #F1F5F9;
+  border-color: #94A3B8;
+}
+.orders-action-btn.primary {
+  background: #0284C7;
+  border-color: #0284C7;
+  color: #FFFFFF;
+}
+.orders-action-btn.primary:hover {
+  background: #0369A1;
+}
+
+/* 顶部同步小动画与状态提示 */
+.pos-op-name {
+  cursor: pointer;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.pos-op-name:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.pos-sync-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.pos-sync-toast.syncing {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7DD3FC;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+}
+.pos-sync-toast.syncing::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border: 2px solid #7DD3FC;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: posSpin 0.8s linear infinite;
+}
+.pos-sync-toast.success {
+  background: rgba(34, 197, 94, 0.18);
+  color: #86EFAC;
+  border: 1px solid rgba(74, 222, 128, 0.45);
+}
+.pos-sync-toast.error {
+  background: rgba(239, 68, 68, 0.25);
+  color: #FCA5A5;
+  border: 1px solid rgba(248, 113, 113, 0.6);
+}
+@keyframes posSpin {
+  to { transform: rotate(360deg); }
+}
+
+.pos-tag-btn {
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.15s ease;
+}
+.pos-tag-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+.pos-tag-btn:active {
+  transform: scale(0.96);
+}
+
+/* 右侧分类栏 + 沽清/加菜工具 */
+.pos-cat-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #F8FAFC;
+  border-bottom: 1px solid #E2E8F0;
+}
+.pos-cat-bar .pos-cat-tabs {
+  flex: 1;
+  min-width: 0;
+  border-bottom: none;
+}
+.pos-cat-tools {
+  display: flex;
+  gap: 6px;
+  padding: 0 10px;
+  flex-shrink: 0;
+}
+.pos-tool-btn {
+  padding: 9px 12px;
+  background: #FFFFFF;
+  border: 1.5px solid #94A3B8;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #334155;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pos-tool-btn.active {
+  background: #D97706;
+  border-color: #B45309;
+  color: #FFFFFF;
+}
+.pos-tool-btn.pos-tool-add {
+  background: #16A34A;
+  border-color: #15803D;
+  color: #FFFFFF;
+}
+.pos-manage-banner {
+  background: #FEF3C7;
+  border-bottom: 1.5px solid #F59E0B;
+  color: #92400E;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pos-dish-card.manage-mode {
+  border-style: dashed;
+  border-color: #D97706;
+}
+.pos-dish-card.manage-mode.soldout {
+  opacity: 0.78;
+  cursor: pointer;
+  border-color: #EF4444;
+  background: #FEF2F2;
+}
+.dish-card-badge.avail-pill {
+  background: #DCFCE7;
+  color: #15803D;
+}
+
+/* 听单开关与线上来单角标 */
+.pos-listen-btn.on {
+  background: #15803D;
+  border-color: #22C55E;
+  color: #FFFFFF;
+}
+.pos-listen-btn.off {
+  background: #475569;
+  border-color: #64748B;
+  color: #E2E8F0;
+}
+.pos-bottom-nav-btn.pos-all-orders-btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 14px;
+  line-height: 1.15;
+  text-align: center;
+}
+.pos-orders-pill-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #F8FAFC;
+  letter-spacing: 0.2px;
+}
+.pos-orders-pill-sub {
+  font-size: 11px;
+  font-weight: 700;
+  color: #94A3B8;
+}
+.pos-orders-unread-num {
+  display: inline-block;
+  min-width: 14px;
+  font-weight: 900;
+  color: inherit;
+}
+.pos-all-orders-btn.has-unread {
+  background: #7C2D12;
+  border-color: #F97316;
+  animation: posOnlinePulse 1.4s infinite ease-in-out;
+}
+.pos-all-orders-btn.has-unread .pos-orders-pill-title {
+  color: #FFF7ED;
+}
+.pos-all-orders-btn.has-unread .pos-orders-pill-sub {
+  color: #FDBA74;
+}
+.pos-all-orders-btn.has-unread .pos-orders-unread-num {
+  color: #FFFFFF;
+}
+@keyframes posOnlinePulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(249, 115, 22, 0.45); }
+  50% { box-shadow: 0 0 0 6px rgba(249, 115, 22, 0); }
+}
+.pos-online-row-unread td {
+  animation: posOnlineRowFlash 1.15s infinite ease-in-out;
+}
+.pos-online-row-unread td:first-child {
+  box-shadow: inset 4px 0 0 #EA580C;
+}
+@keyframes posOnlineRowFlash {
+  0%, 100% { background-color: #FFF7ED; }
+  50% { background-color: #FED7AA; }
+}
+
+/* 调试者模式顶部横幅 */
+.pos-debug-banner {
+  background: #4C1D95;
+  border-bottom: 2px solid #7C3AED;
+  color: #F5F3FF;
+  padding: 6px 14px;
+  font-size: 12.5px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  z-index: 16;
+}
+.pos-debug-exit-btn {
+  padding: 4px 10px;
+  background: #6D28D9;
+  border: 1px solid #C4B5FD;
+  border-radius: 6px;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pos-debug-exit-btn:hover {
+  background: #7C3AED;
+}
+
+/* 22:30 自动上传失败醒目条 */
+.pos-alert-strip {
+  background: #FEF2F2;
+  border-bottom: 2px solid #EF4444;
+  color: #991B1B;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  z-index: 15;
+}
+
+/* 会员余额充足预览 */
+.member-sufficient-box {
+  background: #F0FDF4;
+  border: 1.5px solid #86EFAC;
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sufficient-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13.5px;
+  color: #166534;
+}
+.sufficient-row.total {
+  padding-top: 6px;
+  border-top: 1px dashed #86EFAC;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+/* 组合支付补差按钮组 */
+.split-pay-pills {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+.split-sub-btn {
+  flex: 1;
+  min-width: 96px;
+  padding: 8px 10px;
+  background: #F8FAFC;
+  border: 1.5px solid #CBD5E1;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #334155;
+  cursor: pointer;
+}
+.split-sub-btn.active {
+  background: #0284C7;
+  border-color: #0369A1;
+  color: #FFFFFF;
+}
+.cash-calc-header {
+  font-size: 13px;
+  font-weight: 800;
+  color: #0369A1;
+  margin-bottom: 8px;
+}
+.quick-rec-presets {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rec-ledger-preview {
+  margin-top: 12px;
+  background: #F8FAFC;
+  border: 1.5px solid #CBD5E1;
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ledger-step {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13.5px;
+  color: #334155;
+}
+.ledger-subtotal {
+  padding: 6px 0;
+  border-top: 1px dashed #CBD5E1;
+  border-bottom: 1px dashed #CBD5E1;
+  font-weight: 700;
+}
+.ledger-final {
+  padding-top: 4px;
+  font-size: 16px;
+  font-weight: 900;
+  color: #15803D;
+}
+.ledger-warn {
+  margin-top: 4px;
+  padding: 6px 8px;
+  background: #FEF2F2;
+  border: 1px solid #FCA5A5;
+  border-radius: 6px;
+  color: #B91C1C;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.pos-btn-back {
+  padding: 5px 10px;
+  background: #E2E8F0;
+  border: 1px solid #CBD5E1;
+  border-radius: 6px;
+  color: #334155;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.pos-btn-back:hover {
+  background: #CBD5E1;
+}
+.insufficient-btn-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.choice-entry-btn {
+  text-align: left;
+  padding: 12px;
+  border-radius: 8px;
+  border: 2px solid #CBD5E1;
+  background: #FFFFFF;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: transform 0.08s ease;
+}
+.choice-entry-btn:active {
+  transform: scale(0.98);
+}
+.choice-entry-btn.choice-a {
+  border-color: #0284C7;
+  background: #F0F9FF;
+}
+.choice-entry-btn.choice-b {
+  border-color: #F59E0B;
+  background: #FFFBEB;
+}
+.choice-entry-btn .entry-title {
+  font-size: 14px;
+  font-weight: 900;
+  color: #0F172A;
+}
+.choice-entry-btn .entry-sub {
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.4;
+}
+
+/* 结账不足方案选中高亮 */
+.choice-card.active {
+  border: 2px solid #0284C7;
+  background: #F0F9FF;
+  box-shadow: 0 2px 6px rgba(2, 132, 199, 0.15);
+}
+
+/* 轻提示 Toast */
+.pos-toast-box {
+  position: fixed;
+  top: 58px;
+  right: 16px;
+  z-index: 250;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.pos-toast-item {
+  background: #0F172A;
+  color: #F8FAFC;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 10px 20px rgba(15, 23, 42, 0.28);
+  border-left: 4px solid #38BDF8;
+  max-width: 360px;
+}
+.pos-toast-item.success { border-left-color: #22C55E; }
+.pos-toast-item.warn { border-left-color: #F59E0B; }
+.pos-toast-item.error { border-left-color: #EF4444; }
+
+/* 未登录「仅离线收银」受限模式横幅与锁定态 */
+.pos-guest-banner {
+  background: #1E293B;
+  border-bottom: 1.5px solid #F59E0B;
+  color: #FEF3C7;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.pos-auth-locked {
+  opacity: 0.48 !important;
+  filter: grayscale(0.45);
+}
+.pos-member-bar.pos-locked {
+  background: #F1F5F9;
+  border-color: #CBD5E1;
+  color: #64748B;
+}
+.pos-member-bar.pos-locked .pos-mem-change-btn {
+  background: #94A3B8;
+  color: #FFFFFF;
+}

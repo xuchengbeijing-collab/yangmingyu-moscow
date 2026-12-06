@@ -1,4 +1,45 @@
 // ================= 商家端订单轮询、卡片渲染、调试单清理与统计 =================
+const PENCIL_ICON_PATHS = {
+  utensils: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>',
+  "chart-bar": '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+  "trending-up": '<polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/>',
+  "pie-chart": '<path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/>',
+  flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+  snowflake: '<line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/><path d="m20 16-4-4 4-4"/><path d="m4 8 4 4-4 4"/><path d="m16 4-4 4-4-4"/><path d="m8 20 4-4 4 4"/>',
+  lightbulb: '<path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+  truck: '<rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>',
+  ticket: '<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/>',
+  gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/>',
+  megaphone: '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>',
+  key: '<path d="m21 2-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"/>',
+  check: '<polyline points="20 6 9 17 4 12"/>',
+  "check-circle": '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>',
+  "x-circle": '<circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/>',
+  alert: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+  camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+  bot: '<path d="M12 2a4 4 0 0 1 4 4v2a4 4 0 0 1-8 0V6a4 4 0 0 1 4-4Z"/><path d="M16 14H8a4 4 0 0 0-4 4v2h16v-2a4 4 0 0 0-4-4Z"/>',
+  "map-pin": '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
+  wallet: '<path d="M20 12V8H6a2 2 0 0 1-2-2c0-1.1.9-2 2-2h12v4"/><path d="M4 6v12c0 1.1.9 2 2 2h14v-4"/><path d="M18 12a2 2 0 0 0-2 2c0 1.1.9 2 2 2h4v-4h-4z"/>',
+  trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+  star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+  cart: '<circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>',
+  copy: '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  ban: '<circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/>',
+  pause: '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>'
+};
+function pencilIcon(name, sm = false) {
+  const path = PENCIL_ICON_PATHS[name] || "";
+  return `<svg class="ui-ico${sm ? " sm" : ""}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`;
+}
+function doubleConfirmDelete(msg) {
+  return confirm(msg);
+}
 let latestDebugOrderIds = [];
 let latestHistoryOrders = [];
 const expandedHistoryDates = new Set();
@@ -9,9 +50,17 @@ function isDebugOrderRecord(o) {
   return typeof o.note === "string" && o.note.includes("[DEBUG]");
 }
 
+function isPosOrderRecord(o) {
+  if (!o) return false;
+  if (String(o.source || "").trim().toLowerCase() === "pos") return true;
+  if (typeof o.note === "string" && o.note.includes("[POS前台出单]")) return true;
+  if (typeof o.order_no === "string" && /^P\d{6,}/.test(o.order_no.trim())) return true;
+  return false;
+}
+
 async function cleanupDebugOrders() {
   if (!latestDebugOrderIds.length) return;
-  if (!confirm(`确定删除全部 ${latestDebugOrderIds.length} 笔调试测试单吗？删除后不可恢复。`)) return;
+  if (!doubleConfirmDelete(`确定要删除全部 ${latestDebugOrderIds.length} 笔调试测试单吗？删除后将永久清除，无法恢复。`)) return;
   try {
     const res = await authFetch(`${SUPABASE_URL}/orders?id=in.(${latestDebugOrderIds.join(",")})`, {
       method: "DELETE",
@@ -97,27 +146,27 @@ function renderOrderCard(o) {
   let preorderBadge = "";
   if (isCourier && o.status !== "cancelled") {
     preorderBadge = o.is_paid
-      ? `<span class="tag" style="background:#dcfce7;color:#15803d;">🚚 速递单（已收款，可出餐等快递取件）</span>`
-      : `<span class="tag" style="background:#fee2e2;color:#b91c1c;">🚚 速递单（未确认收款，暂勿出餐给快递）</span>`;
+      ? `<span class="tag" style="background:#dcfce7;color:#15803d;">${pencilIcon('truck', true)} 速递单（已收款，可出餐等快递取件）</span>`
+      : `<span class="tag" style="background:#fee2e2;color:#b91c1c;">${pencilIcon('truck', true)} 速递单（未确认收款，暂勿出餐给快递）</span>`;
   } else if (isPreorder && o.status !== "cancelled") {
     preorderBadge = o.is_paid
-      ? `<span class="tag" style="background:#dcfce7;color:#15803d;">🚀 提前自提${arrivalSuffix}（已付款，请立即提前备餐）</span>`
-      : `<span class="tag" style="background:#fee2e2;color:#b91c1c;">⏳ 提前自提${arrivalSuffix}（未确认收款，暂勿提前制作）</span>`;
+      ? `<span class="tag" style="background:#dcfce7;color:#15803d;">${pencilIcon('clock', true)} 提前自提${arrivalSuffix}（已付款，请立即提前备餐）</span>`
+      : `<span class="tag" style="background:#fee2e2;color:#b91c1c;">${pencilIcon('clock', true)} 提前自提${arrivalSuffix}（未确认收款，暂勿提前制作）</span>`;
   }
   const discountAmt = Number(o.discount_amount || 0);
   const couponBadge = (discountAmt > 0 || o.coupon_code)
-    ? `<span class="tag" style="background:#FEF3C7;color:#92400E;">🎫 已用券${o.coupon_code ? ` ${escHtml(o.coupon_code)}` : ""}${discountAmt > 0 ? ` (-${discountAmt} ₽)` : ""}</span>`
+    ? `<span class="tag" style="background:#FEF3C7;color:#92400E;">${pencilIcon('ticket', true)} 已用券${o.coupon_code ? ` ${escHtml(o.coupon_code)}` : ""}${discountAmt > 0 ? ` (-${discountAmt} ₽)` : ""}</span>`
     : "";
   const canLottery = adminLotteryMinAmount <= 0 || Number(o.total_price || 0) >= adminLotteryMinAmount;
   const proofUrl = safeHttpUrl(o.payment_proof_url);
   const trackUrl = safeHttpUrl(o.courier_track_url);
   let lotteryBadge = "";
   if (o.lottery_status === "won") {
-    lotteryBadge = `<span class="tag badge-won">🎁 已中奖：${escHtml(o.lottery_prize || '')} · 编码 ${escHtml(o.lottery_code || '')}</span>`;
+    lotteryBadge = `<span class="tag badge-won">${pencilIcon('gift', true)} 已中奖：${escHtml(o.lottery_prize || '')} · 编码 ${escHtml(o.lottery_code || '')}</span>`;
   } else if (o.lottery_status === "lost") {
-    lotteryBadge = `<span class="tag badge-muted">🎁 已抽奖：未中奖</span>`;
+    lotteryBadge = `<span class="tag badge-muted">${pencilIcon('gift', true)} 已抽奖：未中奖</span>`;
   } else if (o.is_paid && o.status !== "cancelled" && canLottery) {
-    lotteryBadge = `<span class="tag badge-wait">🎁 已解锁待抽奖</span>`;
+    lotteryBadge = `<span class="tag badge-wait">${pencilIcon('gift', true)} 已解锁待抽奖</span>`;
   } else if (adminLotteryMinAmount > 0 && o.status !== "cancelled" && !canLottery) {
     lotteryBadge = `<span class="tag badge-muted">未满 ${adminLotteryMinAmount}₽ 抽奖门槛</span>`;
   }
@@ -130,18 +179,18 @@ function renderOrderCard(o) {
       </div>
       ${o.courier_arriving_at && o.status !== "cancelled" ? `
         <div style="background:#FEF2F2;border:1.5px solid #B91C1C;color:#991B1B;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:13px;font-weight:800;">
-          📣 顾客提醒：速递员快到了，请出餐到门口！（${formatMoscowDT(o.courier_arriving_at)}）
+          ${pencilIcon('megaphone', true)} 顾客提醒：速递员快到了，请出餐到门口！（${formatMoscowDT(o.courier_arriving_at)}）
         </div>
       ` : ""}
       <div class="order-meta">
         <span>时间：${timeStr}</span>
-        ${isDebugOrd ? `<span class="tag" style="background:#EDE9FE;color:#6D28D9;border:1px solid #C4B5FD;">🧪 调试单（不计营业额）</span>` : ""}
+        ${isDebugOrd ? `<span class="tag" style="background:#EDE9FE;color:#6D28D9;border:1px solid #C4B5FD;">${pencilIcon('shield', true)} 调试单（不计营业额）</span>` : ""}
         ${o.nickname ? `<span class="tag">昵称：${escHtml(o.nickname)}</span>` : ""}
-        ${customerPhone ? `<a href="tel:${customerTelHref}" class="tag" style="background:#dcfce7;color:#15803d;text-decoration:none;">📞 ${escHtml(customerPhone)}</a>` : ""}
+        ${customerPhone ? `<a href="tel:${customerTelHref}" class="tag" style="background:#dcfce7;color:#15803d;text-decoration:none;">${pencilIcon('phone', true)} ${escHtml(customerPhone)}</a>` : ""}
         ${o.spice ? `<span class="tag">口味：${escHtml(o.spice)}</span>` : ""}
-        ${o.claim_pin ? `<span class="tag" style="background:#eff6ff;color:#1d4ed8;">🔑 口令：${escHtml(o.claim_pin)}</span>` : ""}
-        ${o.is_paid ? `<span class="tag badge-paid">✅ 已收款</span>` : ""}
-        ${proofUrl ? `<span class="tag" style="background:#eff6ff;color:#1d4ed8;">📸 已传付款截图</span>` : ""}
+        ${o.claim_pin ? `<span class="tag" style="background:#eff6ff;color:#1d4ed8;">${pencilIcon('key', true)} 口令：${escHtml(o.claim_pin)}</span>` : ""}
+        ${o.is_paid ? `<span class="tag badge-paid">${pencilIcon('check-circle', true)} 已收款</span>` : ""}
+        ${proofUrl ? `<span class="tag" style="background:#eff6ff;color:#1d4ed8;">${pencilIcon('camera', true)} 已传付款截图</span>` : ""}
         ${preorderBadge}
         ${couponBadge}
         ${lotteryBadge}
@@ -153,11 +202,11 @@ function renderOrderCard(o) {
       ${proofUrl ? (() => {
         const aiSt = o.proof_ai_status || "";
         const aiSum = o.proof_ai_summary || "";
-        let aiBadge = `<span style="display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:700;background:#F1F5F9;color:#475569;">🤖 AI 核验中 / 未配置</span>`;
+        let aiBadge = `<span style="display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:700;background:#F1F5F9;color:#475569;">${pencilIcon('bot', true)} AI 核验中 / 未配置</span>`;
         if (aiSt === "matched") {
-          aiBadge = `<span style="display:inline-block;margin-top:4px;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:700;background:#DCFCE7;color:#15803D;border:1px solid #86EFAC;">${escHtml(aiSum || "✅ AI 核验通过")}</span>`;
+          aiBadge = `<span style="display:inline-block;margin-top:4px;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:700;background:#DCFCE7;color:#15803D;border:1px solid #86EFAC;">${pencilIcon('check-circle', true)} ${escHtml(aiSum || "AI 核验通过")}</span>`;
         } else if (aiSt === "mismatch") {
-          aiBadge = `<span style="display:inline-block;margin-top:4px;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:700;background:#FEE2E2;color:#B91C1C;border:1px solid #FCA5A5;">${escHtml(aiSum || "⚠️ AI 发现异常，请人工仔细核对")}</span>`;
+          aiBadge = `<span style="display:inline-block;margin-top:4px;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:700;background:#FEE2E2;color:#B91C1C;border:1px solid #FCA5A5;">${pencilIcon('alert', true)} ${escHtml(aiSum || "AI 发现异常，请人工仔细核对")}</span>`;
         } else if (aiSum) {
           aiBadge = `<span style="display:inline-block;margin-top:4px;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:700;background:#FEF3C7;color:#92400E;border:1px solid #FDE68A;">${escHtml(aiSum)}</span>`;
         }
@@ -167,7 +216,7 @@ function renderOrderCard(o) {
             <img src="${escHtml(proofUrl)}" alt="付款截图" style="width:64px;height:64px;object-fit:cover;border-radius:6px;border:1px solid #CBD5E1;display:block;" />
           </a>
           <div style="font-size:12.5px;color:#334155;flex:1;min-width:180px;">
-            <div style="font-weight:700;">📸 顾客已上传付款截图 · <a href="${escHtml(proofUrl)}" target="_blank" rel="noopener" style="color:#2563eb;font-weight:600;text-decoration:none;">查看大图 ↗</a></div>
+            <div style="font-weight:700;">${pencilIcon('camera', true)} 顾客已上传付款截图 · <a href="${escHtml(proofUrl)}" target="_blank" rel="noopener" style="color:#2563eb;font-weight:600;text-decoration:none;">查看大图 ↗</a></div>
             <div>${aiBadge}</div>
           </div>
         </div>
@@ -175,10 +224,10 @@ function renderOrderCard(o) {
       })() : ""}
       <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
         ${trackUrl ? `
-          <a href="${escHtml(trackUrl)}" target="_blank" rel="noopener" class="btn btn-blue" style="text-decoration:none;">📍 查看骑手实时位置</a>
+          <a href="${escHtml(trackUrl)}" target="_blank" rel="noopener" class="btn btn-blue" style="text-decoration:none;">${pencilIcon('map-pin', true)} 查看骑手实时位置</a>
         ` : ""}
         ${o.status !== "cancelled" && !o.is_paid ? `
-          <button class="btn btn-amber" onclick="confirmOrderPaid(${o.id})">${canLottery ? "💰 已收款 / 解锁抽奖" : "💰 确认收款"}</button>
+          <button class="btn btn-amber" onclick="confirmOrderPaid(${o.id})">${pencilIcon('wallet', true)} ${canLottery ? "已收款 / 解锁抽奖" : "确认收款"}</button>
         ` : ""}
         ${o.status === "new" ? `
           <button class="btn btn-green" onclick="setOrderStatus(${o.id}, 'done')">✓ 完成 / Готово</button>
@@ -225,7 +274,8 @@ async function fetchOrders() {
       let alertedNewOrder = false;
       if (maxId > lastMaxOrderId) {
         const newOrders = orders.filter(o => (Number(o.id) || 0) > lastMaxOrderId);
-        const realNewOrders = newOrders.filter(o => !isDebugOrderRecord(o));
+        // 仅顾客线上订单触发语音/提示音播报；调试单与 POS 前台上传单均不播报
+        const realNewOrders = newOrders.filter(o => !isDebugOrderRecord(o) && !isPosOrderRecord(o));
         lastMaxOrderId = maxId;
         if (realNewOrders.length > 0) {
           playOrderAlert(realNewOrders.length, realNewOrders[0] || null);
@@ -233,7 +283,7 @@ async function fetchOrders() {
         }
       }
       orders.forEach(o => {
-        if (isDebugOrderRecord(o)) return;
+        if (isDebugOrderRecord(o) || isPosOrderRecord(o)) return;
         const arrivingKey = o.courier_arriving_at ? `${o.id}_${o.courier_arriving_at}` : "";
         if (arrivingKey && !knownArrivingIds.has(arrivingKey)) {
           knownArrivingIds.add(arrivingKey);
@@ -302,8 +352,8 @@ async function fetchOrders() {
         debugBar.className = "debug-cleanup-bar";
         debugBar.style.display = "flex";
         debugBar.innerHTML = `
-          <span>🧪 当前共有 ${latestDebugOrderIds.length} 笔调试测试单（已自动排除出营业额统计）</span>
-          <button type="button" class="btn btn-gray" style="padding:5px 12px;font-size:12.5px;background:#6D28D9;color:#fff;" onclick="cleanupDebugOrders()">🧹 一键清理全部调试单</button>
+          <span>${pencilIcon('shield', true)} 当前共有 ${latestDebugOrderIds.length} 笔调试测试单（已自动排除出营业额统计）</span>
+          <button type="button" class="btn btn-gray" style="padding:5px 12px;font-size:12.5px;background:#6D28D9;color:#fff;" onclick="cleanupDebugOrders()">${pencilIcon('trash', true)} 一键清理全部调试单</button>
         `;
       } else {
         debugBar.style.display = "none";
@@ -379,7 +429,7 @@ function renderHistoryOrdersByDay() {
       <div class="cat-group">
         <div class="cat-group-head ${isExpanded ? '' : 'collapsed'}" onclick="toggleHistoryDateGroup('${dateKey}')">
           <div style="display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap;">
-            <span>${isExpanded ? '▾' : '▸'} 📅 ${dateKey}</span>
+            <span>${isExpanded ? '▾' : '▸'} ${pencilIcon('calendar', true)} ${dateKey}</span>
             <span style="font-size:12px;color:#64748b;font-weight:600;">(${grp.validCount} 笔有效 / 共 ${grp.orders.length} 笔)</span>
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
@@ -473,7 +523,7 @@ async function loadOrderAnalytics(daysOverride) {
     if (res.status === 404) {
       bodyEl.innerHTML = `
         <div class="panel-card" style="border-color:#F59E0B;background:#FFFBEB;">
-          <h3>📊 尚未开启永久统计分析库表</h3>
+          <h3>${pencilIcon('chart-bar')} 尚未开启永久统计分析库表</h3>
           <p style="font-size:13px;color:#78350F;line-height:1.6;">请在 Supabase Dashboard → <b>SQL Editor</b> 执行新增脚本 <code>supabase_upgrade_v8_analytics.sql</code>，即可启用「永久菜品/时段汇总 + 30 天自动原子归档 + 可视化图表」。</p>
         </div>
       `;
@@ -721,7 +771,7 @@ function renderDishPieAndRankings(dishStats) {
   return `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
       <div>
-        <h3 style="margin:0;">🥧 菜品系列售卖占比与红黑榜</h3>
+        <h3 style="margin:0;">${pencilIcon('pie-chart')} 菜品系列售卖占比与红黑榜</h3>
         ${excludedCount > 0 ? `<div style="font-size:12px;color:#786452;margin-top:3px;">已按后台设置排除 <b>${excludedCount}</b> 道不参与菜品统计的项目 <button type="button" class="btn btn-gray" style="padding:2px 8px;font-size:11px;margin-left:4px;" onclick="switchTab('menu')">去菜单调整 ›</button></div>` : `<div style="font-size:12px;color:#786452;margin-top:3px;">可在「菜单管理」按单品或整系列排除米饭/饮料等不参与排行</div>`}
       </div>
       <select style="padding:6px 10px;border:1px solid #DECBB4;border-radius:8px;font-size:13px;background:#fff;color:#2C1E14;" onchange="setAnalyticsCategory(this.value)">
@@ -735,14 +785,14 @@ function renderDishPieAndRankings(dishStats) {
     </div>
     <div class="rank-tables-grid">
       <div class="rank-box">
-        <div class="rank-box-title">🔥 热门前三名（销量最高）</div>
+        <div class="rank-box-title">${pencilIcon('flame', true)} 热门前三名（销量最高）</div>
         <table class="stats-table" style="box-shadow:none;border-radius:0;">
           <thead><tr><th>菜品</th><th>销量</th><th>销售额</th></tr></thead>
           <tbody>${renderRankRows(top3, "暂无热销记录")}</tbody>
         </table>
       </div>
       <div class="rank-box">
-        <div class="rank-box-title cold">🧊 销量最少前三名（仅在售菜品）</div>
+        <div class="rank-box-title cold">${pencilIcon('snowflake', true)} 销量最少前三名（仅在售菜品）</div>
         <table class="stats-table" style="box-shadow:none;border-radius:0;">
           <thead><tr><th>菜品</th><th>销量</th><th>销售额</th></tr></thead>
           <tbody>${renderRankRows(bottom3, "暂无在售菜品")}</tbody>
@@ -765,7 +815,7 @@ function renderOrderAnalytics() {
 
   const closedDays = Number(s.closed_days || 0);
   const emptyDayNote = closedDays === 0
-    ? `<div style="margin-top:8px;font-size:12px;color:#B45309;font-weight:600;">💡 说明：为避免今天未打烊的半天拉低均值，统计基于「截至昨日已关账完整天」；首日营业订单将在明日自动纳入。</div>`
+    ? `<div style="margin-top:8px;font-size:12px;color:#B45309;font-weight:600;">${pencilIcon('lightbulb', true)} 说明：为避免今天未打烊的半天拉低均值，统计基于「截至昨日已关账完整天」；首日营业订单将在明日自动纳入。</div>`
     : `<div style="margin-top:6px;font-size:12px;color:#786452;">统计周期：${escHtml(s.start_date || "-")} ~ ${escHtml(s.end_date || "-")}（共 ${closedDays} 个已关账日，已排除取消单与测试单）</div>`;
 
   bodyEl.innerHTML = `
@@ -789,7 +839,7 @@ function renderOrderAnalytics() {
     </div>
 
     <div class="panel-card">
-      <h3>🍽️ 堂食 / 打包 / Yandex 速递 营业额占比</h3>
+      <h3>${pencilIcon('utensils')} 堂食 / 打包 / Yandex 速递 营业额占比</h3>
       ${emptyDayNote}
       <div class="mode-split-bar">
         ${modeSum > 0 ? `
@@ -806,13 +856,13 @@ function renderOrderAnalytics() {
     </div>
 
     <div class="panel-card">
-      <h3>📊 周一 ~ 周日 日均营业额对比（备货与排班参考）</h3>
+      <h3>${pencilIcon('chart-bar')} 周一 ~ 周日 日均营业额对比（备货与排班参考）</h3>
       ${renderWeekdayBarChart(latestAnalyticsData.weekday_stats)}
     </div>
 
     <div class="panel-card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-        <h3 style="margin:0;">📈 一日波峰波谷（莫斯科时间 MSK）</h3>
+        <h3 style="margin:0;">${pencilIcon('trending-up')} 一日波峰波谷（莫斯科时间 MSK）</h3>
         <div class="filter-pills" style="margin-bottom:0;">
           <button type="button" class="pill-btn ${analyticsHourMetric === 'orders' ? 'active' : ''}" onclick="setAnalyticsHourMetric('orders')">按日均单量</button>
           <button type="button" class="pill-btn ${analyticsHourMetric === 'revenue' ? 'active' : ''}" onclick="setAnalyticsHourMetric('revenue')">按日均营业额</button>
