@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>杨铭宇黄焖鸡米饭 - POS 前台收银点单系统</title>
   <link rel="icon" type="image/png" href="mascot.png" />
-  <link rel="stylesheet" href="assets/pos.css?v=20261206_15" />
+  <link rel="stylesheet" href="assets/pos.css?v=20261207_04" />
 </head>
 <body class="pos-body">
   <div class="pos-screen" id="posApp">
@@ -18,7 +18,10 @@
       </div>
       <div class="pos-top-center">
         <span class="pos-clock-badge" id="posCurrentClock">--:--:--</span>
-        <span class="pos-auto-sync-tip" id="posAutoSyncTip"><svg class="pos-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg> 22:30 自动批量上云</span>
+        <button type="button" class="pos-auto-sync-tip pos-auto-sync-btn" id="posAutoSyncTip" onclick="openAutoSyncTimeModal()" title="点击通过滚轮设置每日自动批量上云时间">
+          <svg class="pos-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+          <span id="posAutoSyncTipText">22:30 自动批量上云</span>
+        </button>
       </div>
       <div class="pos-top-right">
         <!-- 右上角实时同步动画与 22:30 自动上传状态提示 -->
@@ -54,9 +57,9 @@
       <button type="button" class="pos-btn-top" style="background:#0284C7;border-color:#38BDF8;color:#FFFFFF;" onclick="openPosLoginModal(false)">登录解锁完整权限</button>
     </div>
 
-    <!-- 22:30 自动上传失败或离线醒目警告条（仅失败时显示） -->
+    <!-- 自动上传失败或离线醒目警告条（仅失败时显示） -->
     <div class="pos-alert-strip" id="posAutoSyncFailStrip" style="display:none;">
-      <span id="posAutoSyncFailText"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> 22:30 自动上传未成功：检测到网络断开或上传异常，请检查网络后立即手动备份！</span>
+      <span id="posAutoSyncFailText"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> 自动上传未成功：检测到网络断开或上传异常，请检查网络后立即手动备份！</span>
       <button type="button" class="pos-btn-top" style="background:#B91C1C;border-color:#FCA5A5;" onclick="triggerManualSync(true)">立即重传</button>
     </div>
 
@@ -144,21 +147,21 @@
 
       <!-- 3. 右侧：菜品分类标签栏 + 菜品大方格触控矩阵 -->
       <section class="pos-menu-panel">
-        <!-- 分类横向滚动/平铺标签 + 右侧快捷沽清/加菜按钮 -->
+        <!-- 分类横排大方块标签 + 右上角 快捷沽清 / 菜单编辑 总开关 -->
         <div class="pos-cat-bar">
           <div class="pos-cat-tabs" id="posCategoryTabs">
-            <!-- 动态分类按钮 -->
+            <!-- 动态分类按钮（编辑模式右侧出现 + 新建系列） -->
           </div>
           <div class="pos-cat-tools">
-            <button type="button" class="pos-tool-btn" id="btnToggleDishManage" data-auth-required="1" onclick="toggleDishManageMode()">沽清管理</button>
-            <button type="button" class="pos-tool-btn pos-tool-add" id="btnPosAddDish" data-auth-required="1" onclick="openPosAddDishModal()">+ 加菜</button>
+            <button type="button" class="pos-tool-btn" id="btnQuickSoldout" data-auth-required="1" onclick="toggleQuickSoldoutMode()" title="一键点击菜品直接切换售罄/恢复">
+              <svg class="pos-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/></svg>
+              <span id="posQuickSoldoutText">快捷沽清</span>
+            </button>
+            <button type="button" class="pos-tool-btn" id="btnToggleDishManage" data-auth-required="1" onclick="toggleDishManageMode()">
+              <svg class="pos-ico" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>
+              <span id="posToggleDishManageText">菜单编辑</span>
+            </button>
           </div>
-        </div>
-
-        <!-- 沽清管理模式提示条 -->
-        <div class="pos-manage-banner" id="posDishManageBanner" style="display:none;">
-          <span><b>沽清管理模式</b>：直接点击菜品方块即可切换「已沽清 / 恢复在售」</span>
-          <button type="button" class="pos-btn-action" style="padding:4px 12px;font-size:12px;" onclick="toggleDishManageMode(false)">完成并返回点单</button>
         </div>
 
         <!-- 菜品平铺触控大方格 -->
@@ -475,24 +478,25 @@
     </div>
   </div>
 
-  <!-- 2. 会员选择/查询弹窗 -->
+  <!-- 2. 会员选择弹窗 -->
   <div class="pos-modal-mask" id="memberSearchModal">
     <div class="pos-modal-box modal-md">
       <div class="pos-modal-head">
-        <h3>选择 / 查找会员</h3>
+        <h3>选择会员</h3>
         <button type="button" class="pos-modal-close" onclick="closeMemberSearchModal()">✕</button>
       </div>
       <div class="pos-modal-body">
         <div class="search-bar-row">
           <input type="text" id="memSearchInput" class="pos-search-input" placeholder="输入手机号后4位/完整号码或姓名" oninput="searchMembersDebounced()" />
           <button type="button" class="pos-btn-action" onclick="searchMembersNow()">查询</button>
-          <button type="button" class="pos-btn-action pos-btn-green" onclick="openQuickCreateMember()">+ 新增会员</button>
+          <button type="button" class="pos-btn-action pos-btn-green" id="btnQuickCreateMemberEntry" data-auth-required="1" onclick="openQuickCreateMember()">+ 新增会员</button>
         </div>
         <div class="mem-search-list" id="memSearchResultList">
           <!-- 会员卡片列表 -->
         </div>
         <div class="modal-foot-actions">
-          <button type="button" class="pos-btn-gray" onclick="detachMemberFromCart()">设为散客 (不使用会员)</button>
+          <button type="button" class="pos-btn-gray" id="btnMemModalDetach" style="display:none;" onclick="detachMemberFromCart()">切回散客</button>
+          <button type="button" class="pos-btn-gray" onclick="closeMemberSearchModal()">返回</button>
         </div>
       </div>
     </div>
@@ -636,7 +640,7 @@
           <div class="orders-subbar">
             <div class="orders-subbar-info">
               <div class="orders-subbar-main" id="todayOrdersBannerSummary">今日本地：<b id="todayLocalCount">0</b> 单 ｜ 未上传：<b id="todayPendingCount">0</b> 单</div>
-              <div class="orders-subbar-desc" id="todayLastSyncText">每日 22:30 自动同步，支持随时手动备份</div>
+              <div class="orders-subbar-desc" id="todayLastSyncText">每日定时自动同步，支持随时手动备份</div>
             </div>
             <button type="button" class="orders-action-btn" id="btnTodayOrdersAction" onclick="handleTodayOrdersHeaderAction()">立即备份未传订单</button>
           </div>
@@ -790,11 +794,11 @@
     </div>
   </div>
 
-  <!-- 12. POS 前台快捷新增菜品弹窗 -->
+  <!-- 12. POS 菜品全字段视觉编辑器（新增 / 编辑 / 复制 / 排序 / 上传图片 / 删除） -->
   <div class="pos-modal-mask" id="posAddDishModal">
-    <div class="pos-modal-box modal-md">
+    <div class="pos-modal-box modal-lg" style="width:720px;">
       <div class="pos-modal-head">
-        <h3>+ POS 前台快捷新增菜品</h3>
+        <h3 id="posDishModalTitle">添加菜品</h3>
         <button type="button" class="pos-modal-close" onclick="closePosAddDishModal()">✕</button>
       </div>
       <div class="pos-modal-body">
@@ -807,11 +811,11 @@
             <label>俄文菜名（留空可点 AI 翻译）</label>
             <div style="display:flex;gap:6px;">
               <input type="text" id="posNewDishNameRu" class="pos-input" placeholder="留空自动生成或兜底" />
-              <button type="button" class="pos-btn-action" id="btnPosAiTransDish" onclick="aiTranslatePosNewDish()" style="padding:6px 10px;font-size:12px;">AI翻译</button>
+              <button type="button" class="pos-btn-action" id="btnPosAiTransDish" onclick="aiTranslatePosNewDish()" style="padding:6px 12px;font-size:12px;white-space:nowrap;">AI 翻译</button>
             </div>
           </div>
           <div class="form-group">
-            <label>选择已有分类（或下方新建）</label>
+            <label>所属系列选择</label>
             <select id="posNewDishCatSelect" class="pos-input" onchange="onPosDishCatSelectChange()"></select>
           </div>
           <div class="form-group">
@@ -819,29 +823,154 @@
             <input type="number" id="posNewDishPrice" class="pos-input" placeholder="例如：480" min="1" />
           </div>
           <div class="form-group">
-            <label>中文分类名（选填）</label>
+            <label>中文系列名</label>
             <input type="text" id="posNewDishCatZh" class="pos-input" placeholder="如：精品小炒" />
           </div>
           <div class="form-group">
-            <label>俄文分类名（选填）</label>
+            <label>俄文系列名</label>
             <input type="text" id="posNewDishCatRu" class="pos-input" placeholder="如：Горячие блюда" />
           </div>
+          <div class="form-group">
+            <label>中文简介（选填）</label>
+            <input type="text" id="posNewDishDescZh" class="pos-input" placeholder="如：酸甜微辣，配香米饭" />
+          </div>
+          <div class="form-group">
+            <label>俄文简介（选填，AI 翻译可一并生成）</label>
+            <input type="text" id="posNewDishDescRu" class="pos-input" placeholder="Краткое описание блюда..." />
+          </div>
         </div>
-        <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;">
-          <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;cursor:pointer;">
-            <input type="checkbox" id="posNewDishHasSpice" /> 可选辣度
-          </label>
-          <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;cursor:pointer;">
-            <input type="checkbox" id="posNewDishIsHot" /> 设为招牌
-          </label>
-          <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;cursor:pointer;">
-            <input type="checkbox" id="posNewDishAvailable" checked /> 立即上架在售
-          </label>
+
+        <div class="form-grid" style="margin-top:10px;align-items:end;">
+          <div class="form-group">
+            <label>菜品图片（链接或本地上传压缩）</label>
+            <div class="pos-dish-img-row">
+              <div class="pos-dish-img-preview" id="posDishImgPreview">无图</div>
+              <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;">
+                <input type="text" id="posNewDishImgUrl" class="pos-input" placeholder="https://... 或点击右侧上传图片" oninput="syncPosDishImgPreview()" />
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  <label class="pos-btn-gray" style="height:30px;padding:0 10px;font-size:12px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+                    上传图片
+                    <input type="file" id="posDishImgFile" accept="image/*" style="display:none;" onchange="uploadPosDishImage(this)" />
+                  </label>
+                  <button type="button" class="pos-btn-gray" style="height:30px;padding:0 10px;font-size:12px;" onclick="clearPosDishImage()">清除图片</button>
+                  <span id="posDishImgStatus" style="font-size:11.5px;color:#64748b;"></span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
+
+        <div class="pos-editor-flags">
+          <label><input type="checkbox" id="posNewDishAvailable" checked /> 在售（取消即沽清）</label>
+          <label><input type="checkbox" id="posNewDishIsHot" /> 设为招牌热推</label>
+          <label><input type="checkbox" id="posNewDishHasSpice" /> 可选辣度</label>
+          <label><input type="checkbox" id="posNewDishIncludeStats" checked /> 计入销量与营收统计</label>
+        </div>
+
         <div id="posNewDishStatus" style="font-size:12px;color:#64748b;margin-top:8px;min-height:16px;"></div>
-        <div class="modal-foot-actions">
-          <button type="button" class="pos-btn-gray" onclick="closePosAddDishModal()">取消</button>
-          <button type="button" class="pos-btn-action pos-btn-green" id="btnPosAddDishSubmit" onclick="submitPosNewDish()">保存并同步上架</button>
+
+        <div class="modal-foot-split">
+          <div class="modal-foot-left">
+            <button type="button" class="pos-btn-gray" id="btnPosDishDuplicate" style="display:none;" onclick="duplicatePosDishFromEditor()">复制为新菜</button>
+            <button type="button" class="pos-btn-danger-outline" id="btnPosDishDelete" style="display:none;" onclick="deleteEditingPosDish()">删除此菜品</button>
+          </div>
+          <div class="modal-foot-right">
+            <button type="button" class="pos-btn-gray" onclick="closePosAddDishModal()">取消</button>
+            <button type="button" class="pos-btn-action pos-btn-green" id="btnPosAddDishSubmit" onclick="submitPosNewDish()">保存并同步上架</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 13. POS 系列（分类）新建 / 改名 / 排序 / 统计 / 删除弹窗 -->
+  <div class="pos-modal-mask" id="posCategoryModal">
+    <div class="pos-modal-box modal-md">
+      <div class="pos-modal-head">
+        <h3 id="posCatModalTitle">新建菜品系列</h3>
+        <button type="button" class="pos-modal-close" onclick="closePosCategoryModal()">✕</button>
+      </div>
+      <div class="pos-modal-body">
+        <div class="form-grid">
+          <div class="form-group">
+            <label>中文系列名 *</label>
+            <input type="text" id="posCatModalNameZh" class="pos-input" placeholder="如：招牌主食" />
+          </div>
+          <div class="form-group">
+            <label>俄文系列名（留空可 AI 翻译）</label>
+            <div style="display:flex;gap:6px;">
+              <input type="text" id="posCatModalNameRu" class="pos-input" placeholder="如：Основные блюда" />
+              <button type="button" class="pos-btn-action" id="btnPosAiTransCat" onclick="aiTranslatePosCategory()" style="padding:6px 10px;font-size:12px;white-space:nowrap;">AI 翻译</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="posCatEditExtraPanel" style="display:none;margin-top:14px;padding:12px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;">
+          <div style="font-size:12.5px;font-weight:800;color:#334155;margin-bottom:8px;">
+            系列排序与批量管理（当前系列含 <span id="posCatDishCount">0</span> 道菜品）
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="pos-btn-gray" style="height:32px;padding:0 12px;font-size:12px;" onclick="nudgePosCategoryOrder(editingCatKey, -1)">向左前移一位</button>
+            <button type="button" class="pos-btn-gray" style="height:32px;padding:0 12px;font-size:12px;" onclick="nudgePosCategoryOrder(editingCatKey, 1)">向右后移一位</button>
+            <button type="button" class="pos-btn-gray" style="height:32px;padding:0 12px;font-size:12px;" onclick="batchSetPosCategoryAvailability(true, editingCatKey)">整系列恢复在售</button>
+            <button type="button" class="pos-btn-gray" style="height:32px;padding:0 12px;font-size:12px;" onclick="batchSetPosCategoryAvailability(false, editingCatKey)">整系列全部沽清</button>
+            <button type="button" class="pos-btn-gray" style="height:32px;padding:0 12px;font-size:12px;" onclick="togglePosCategoryStats(editingCatKey, true)">整系列计入统计</button>
+            <button type="button" class="pos-btn-gray" style="height:32px;padding:0 12px;font-size:12px;" onclick="togglePosCategoryStats(editingCatKey, false)">整系列不计统计</button>
+          </div>
+        </div>
+
+        <div id="posCatModalStatus" style="font-size:12px;color:#64748b;margin-top:10px;min-height:16px;"></div>
+
+        <div class="modal-foot-split">
+          <div class="modal-foot-left">
+            <button type="button" class="pos-btn-danger-outline" id="btnPosCatDelete" style="display:none;" onclick="deleteEditingPosCategory()">删除此系列</button>
+          </div>
+          <div class="modal-foot-right">
+            <button type="button" class="pos-btn-gray" onclick="closePosCategoryModal()">取消</button>
+            <button type="button" class="pos-btn-action pos-btn-green" id="btnPosCatSave" onclick="savePosCategoryModal()">保存系列</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 14. POS 每日自动批量上云时间滚轮选择弹窗 -->
+  <div class="pos-modal-mask" id="autoSyncTimeModal">
+    <div class="pos-modal-box modal-sm" style="width:360px;">
+      <div class="pos-modal-head">
+        <h3>设置每日自动批量上云时间</h3>
+        <button type="button" class="pos-modal-close" onclick="closeAutoSyncTimeModal()">✕</button>
+      </div>
+      <div class="pos-modal-body" style="padding:16px;">
+        <div class="pos-wheel-preview" id="autoSyncWheelPreview">22:30</div>
+        <div style="text-align:center;font-size:12px;color:#64748B;margin-bottom:12px;">
+          上下滑动或滚动鼠标滚轮选择时与分（本地时间）
+        </div>
+
+        <div class="pos-wheel-picker">
+          <div class="pos-wheel-highlight"></div>
+          <div class="pos-wheel-col-wrap">
+            <div class="pos-wheel-col-label">时</div>
+            <div class="pos-wheel-col" id="autoSyncHourWheel"></div>
+          </div>
+          <div class="pos-wheel-colon">:</div>
+          <div class="pos-wheel-col-wrap">
+            <div class="pos-wheel-col-label">分</div>
+            <div class="pos-wheel-col" id="autoSyncMinuteWheel"></div>
+          </div>
+        </div>
+
+        <div class="pos-wheel-presets">
+          <button type="button" class="pos-btn-gray" onclick="scrollAutoSyncWheelsTo(21, 30)">21:30</button>
+          <button type="button" class="pos-btn-gray" onclick="scrollAutoSyncWheelsTo(22, 0)">22:00</button>
+          <button type="button" class="pos-btn-gray" onclick="scrollAutoSyncWheelsTo(22, 30)">22:30</button>
+          <button type="button" class="pos-btn-gray" onclick="scrollAutoSyncWheelsTo(23, 0)">23:00</button>
+          <button type="button" class="pos-btn-gray" onclick="scrollAutoSyncWheelsTo(23, 30)">23:30</button>
+        </div>
+
+        <div class="modal-foot-actions" style="margin-top:14px;">
+          <button type="button" class="pos-btn-gray" onclick="closeAutoSyncTimeModal()">取消</button>
+          <button type="button" class="pos-btn-action pos-btn-green" onclick="saveAutoSyncTimeSetting()">保存时间</button>
         </div>
       </div>
     </div>
@@ -849,6 +978,6 @@
 
   <!-- 核心脚本依赖 -->
   <script src="assets/config.js?v=20261206_07"></script>
-  <script src="assets/pos-app.js?v=20261206_16"></script>
+  <script src="assets/pos-app.js?v=20261207_06"></script>
 </body>
 </html>

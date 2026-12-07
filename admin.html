@@ -6,7 +6,7 @@
   <title>杨铭宇黄焖鸡 · 商家后台</title>
   <link rel="icon" type="image/png" href="mascot.png" />
   <link rel="apple-touch-icon" href="mascot.png" />
-  <link rel="stylesheet" href="assets/admin.css?v=20261206v2" />
+  <link rel="stylesheet" href="assets/admin.css?v=20261207_01" />
   <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 </head>
 <body>
@@ -130,7 +130,7 @@
                 </div>
               </div>
               <button type="button" class="voice-mic-btn" id="btnVoiceDishMic" onclick="toggleVoiceDishCapture()">
-                🎙️ 按住 / 点击语音录菜
+                🎙️ 点击开始语音录菜
               </button>
             </div>
             <div class="voice-dish-input-row">
@@ -146,15 +146,8 @@
           <input id="mCat" placeholder="俄文分类 (留空自动匹配/AI生成)" />
           <input id="mPrice" type="number" placeholder="价格 (₽)" />
           <input id="mDescZh" placeholder="中文简介/小字 (选填)" />
-          <input id="mDesc" placeholder="俄文简介/小字 (选填，可AI生成)" />
-          <div style="grid-column:1 / -1;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#FEF7EC;border:1px dashed #F59E0B;border-radius:10px;padding:9px 12px;">
-            <button type="button" class="btn btn-amber" id="btnAiTranslateNew" onclick="aiTranslateMenuForm('new')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4v2a4 4 0 0 1-8 0V6a4 4 0 0 1 4-4Z"/><path d="M16 14H8a4 4 0 0 0-4 4v2h16v-2a4 4 0 0 0-4-4Z"/></svg> 根据中文 AI 生成俄文</button>
-            <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#78350F;cursor:pointer;">
-              <input id="mAutoTranslateOnAdd" type="checkbox" checked style="width:16px;height:16px;" />
-              <span>只填中文直接点添加时，自动生成俄文</span>
-            </label>
-            <span id="mTranslateStatus" style="font-size:12.5px;font-weight:600;color:#64748b;"></span>
-          </div>
+          <input id="mDesc" placeholder="俄文简介/小字 (选填，自动翻译)" />
+          <div id="mTranslateStatus" style="grid-column:1 / -1;font-size:12px;font-weight:600;color:#64748b;min-height:4px;"></div>
           <div style="grid-column:1 / -1;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;padding:10px;">
             <div class="upload-row">
               <img id="mImgPreview" class="upload-thumb" style="display:none;" alt="菜品预览" />
@@ -319,6 +312,7 @@
           <button type="button" class="sub-tab-btn" id="subTabPayConfig" onclick="switchSettingsSubTab('payConfig')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg> 收款与费率</button>
           <button type="button" class="sub-tab-btn" id="subTabBrandIcon" onclick="switchSettingsSubTab('brandIcon')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg> 品牌图标</button>
           <button type="button" class="sub-tab-btn" id="subTabSecurityDebug" onclick="switchSettingsSubTab('securityDebug')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> 安全调试</button>
+          <button type="button" class="sub-tab-btn" id="subTabAiModels" style="display:none;" onclick="switchSettingsSubTab('aiModels')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg> AI 模型管理</button>
         </div>
 
         <div id="storeInfoSubSection">
@@ -509,6 +503,26 @@
             <span id="debugPwdSaveMsg" style="font-size:13px;color:#16a34a;font-weight:600;"></span>
           </div>
         </div>
+        </div>
+
+        <div id="aiModelsSubSection" style="display:none;">
+          <div class="ai-sketch-wrap">
+            <div class="ai-sketch-head">
+              <div>
+                <div class="ai-sketch-title">
+                  <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="#C86D14" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  <span>AI 接口与模型手账（仅店主）</span>
+                </div>
+                <svg class="ai-brush-underline" viewBox="0 0 120 8" fill="none"><path d="M2 5.5 C28 1.8, 68 6.8, 118 3" stroke="#C86D14" stroke-width="2.4" stroke-linecap="round"/></svg>
+                <p style="font-size:12.5px;color:#786452;margin-top:4px;">按 #1 → #2 → #3 顺序自动顺延兜底；填 <code>auto</code> 会实时匹配官方最新模型，不再怕旧版本下线。</p>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="ai-sketch-btn primary" onclick="openAiProviderModal()">+ 新增 API</button>
+                <button type="button" class="ai-sketch-btn" onclick="loadAiProvidersAdmin()">🔄 刷新</button>
+              </div>
+            </div>
+            <div id="aiProvidersList"></div>
+          </div>
         </div>
       </div>
 
@@ -893,12 +907,102 @@
     </div>
   </div>
 
+  <!-- 新增 / 编辑 AI 接口路线弹窗（画笔风） -->
+  <div class="modal-bg" id="aiProviderModal" onclick="if(event.target===this) closeAiProviderModal()">
+    <div class="modal-box ai-sketch-modal" style="max-width:520px;">
+      <h3 id="aiProviderModalTitle" style="margin-bottom:4px;">新增 AI 接口路线</h3>
+      <svg class="ai-brush-underline" viewBox="0 0 120 8" fill="none" style="margin-bottom:10px;"><path d="M2 5.5 C28 1.8, 68 6.8, 118 3" stroke="#C86D14" stroke-width="2.4" stroke-linecap="round"/></svg>
+
+      <div class="ai-preset-row" id="aiPresetRow">
+        <button type="button" class="ai-preset-pill" onclick="applyAiProviderPreset('gemini', this)">Google Gemini</button>
+        <button type="button" class="ai-preset-pill" onclick="applyAiProviderPreset('zhipu', this)">智谱 GLM</button>
+        <button type="button" class="ai-preset-pill" onclick="applyAiProviderPreset('dashscope', this)">阿里云百炼</button>
+        <button type="button" class="ai-preset-pill" onclick="applyAiProviderPreset('deepseek', this)">DeepSeek</button>
+        <button type="button" class="ai-preset-pill" onclick="applyAiProviderPreset('openrouter', this)">OpenRouter</button>
+        <button type="button" class="ai-preset-pill" onclick="applyAiProviderPreset('custom', this)">+ 自定义</button>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 150px;gap:8px;">
+        <div class="edit-field">
+          <label>接口名称 *</label>
+          <input id="aiProvName" placeholder="例如：智谱 GLM / DeepSeek" />
+        </div>
+        <div class="edit-field">
+          <label>协议类型</label>
+          <select id="aiProvType" onchange="onAiProviderTypeChange()" style="width:100%;padding:9px 8px;border:1px solid #DECBB4;border-radius:8px;font-size:13.5px;background:#fff;">
+            <option value="openai_compatible">OpenAI 兼容</option>
+            <option value="gemini">Gemini 原生</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="edit-field" id="aiProvBaseUrlWrap">
+        <label>接口地址 (Base URL) *</label>
+        <input id="aiProvBaseUrl" placeholder="https://open.bigmodel.cn/api/paas/v4/chat/completions" />
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 165px;gap:8px;">
+        <div class="edit-field">
+          <label>API Key（留空则复用右侧 Secret）</label>
+          <div class="pwd-input-wrap">
+            <input id="aiProvApiKey" type="password" autocomplete="new-password" placeholder="sk-... 或 AIza..." />
+            <button type="button" class="pwd-eye-btn" aria-label="显示或隐藏 API Key" title="显示/隐藏" onclick="togglePasswordVisibility('aiProvApiKey', this)"></button>
+          </div>
+        </div>
+        <div class="edit-field">
+          <label>云端 Secret 名（选填）</label>
+          <input id="aiProvSecretHint" placeholder="如 GEMINI_API_KEY" />
+        </div>
+      </div>
+
+      <div class="edit-field">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+          <label style="margin:0;">文本 / 菜单模型 *</label>
+          <div style="display:flex;gap:5px;">
+            <button type="button" id="aiProvTextAutoBtn" class="ai-sketch-btn" style="padding:2px 8px;font-size:11px;" onclick="setAiTextModelAuto()">✨ 设为 auto</button>
+            <button type="button" class="ai-sketch-btn" style="padding:2px 8px;font-size:11px;" onclick="discoverModelsInModal()">🔍 拉取模型</button>
+          </div>
+        </div>
+        <input id="aiProvTextModel" placeholder="auto（自动匹配最新可用）或手动指定模型名" />
+        <div id="aiDiscoveredModelsBox" class="ai-model-picks" style="display:none;"></div>
+      </div>
+
+      <div style="display:flex;gap:14px;flex-wrap:wrap;margin:8px 0;">
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;cursor:pointer;">
+          <input id="aiProvVisionOn" type="checkbox" checked onchange="onAiVisionToggleChange()" /> 参与付款截图识图核验
+        </label>
+        <label id="aiProvAudioWrap" style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;cursor:pointer;">
+          <input id="aiProvAudioOn" type="checkbox" /> 支持语音录音直传（Gemini 协议）
+        </label>
+      </div>
+
+      <div class="edit-field" id="aiProvVisionModelWrap">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px;">
+          <label style="margin:0;">识图模型（留空或 auto 自动匹配可用识图模型）</label>
+          <button type="button" class="ai-sketch-btn" style="padding:2px 8px;font-size:11px;" onclick="document.getElementById('aiProvVisionModel').value='auto'">✨ 设为 auto</button>
+        </div>
+        <input id="aiProvVisionModel" placeholder="auto" />
+      </div>
+
+      <div id="aiProvModalMsg" style="font-size:12.5px;font-weight:700;min-height:18px;margin-top:4px;"></div>
+
+      <div class="modal-actions" style="justify-content:space-between;">
+        <button type="button" class="ai-sketch-btn" onclick="testAiProviderInModal()">⚡ 先测连通性</button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="ai-sketch-btn" onclick="closeAiProviderModal()">取消</button>
+          <button type="button" class="ai-sketch-btn primary" id="btnSaveAiProvider" onclick="saveAiProviderForm()">保存路线</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="assets/config.js?v=20261206v2"></script>
   <script src="assets/admin-audio.js?v=20261206v2"></script>
-  <script src="assets/admin-orders.js?v=20261206v3"></script>
-  <script src="assets/admin-menu-lottery.js?v=20261206v2"></script>
-  <script src="assets/admin-members.js?v=20261206v2"></script>
-  <script src="assets/admin-operators.js?v=20261206v3"></script>
-  <script src="assets/admin-app.js?v=20261206v3"></script>
+  <script src="assets/admin-orders.js?v=20261207_01"></script>
+  <script src="assets/admin-menu-lottery.js?v=20261207_06"></script>
+  <script src="assets/admin-members.js?v=20261207_01"></script>
+  <script src="assets/admin-operators.js?v=20261207_01"></script>
+  <script src="assets/admin-ai.js?v=20261207_02"></script>
+  <script src="assets/admin-app.js?v=20261207_02"></script>
 </body>
 </html>
