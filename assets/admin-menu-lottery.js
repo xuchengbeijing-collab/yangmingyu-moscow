@@ -216,13 +216,15 @@ function renderAdminMenuList() {
     groups.get(key).items.push(i);
   });
 
+  const missingDescCount = adminMenuItems.filter(i => !String(i.description_zh || "").trim() || !String(i.description || "").trim()).length;
   const toolbar = `
     <div class="cat-toolbar">
       <div style="font-size:13px;color:#475569;font-weight:600;">
         共 ${groups.size} 个分类，${adminMenuItems.length} 道菜品
         <span id="menuSortStatus" style="font-size:12px;font-weight:700;margin-left:6px;"></span>
       </div>
-      <div style="display:flex;gap:8px;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <button type="button" class="btn ${missingDescCount > 0 ? "btn-amber" : "btn-gray"}" id="btnBatchGenerateDesc" style="padding:5px 12px;font-size:12px;" onclick="batchGenerateMissingDescriptions()">${pencilIcon("bot", true)} ${missingDescCount > 0 ? `批量补全空缺简介 (${missingDescCount})` : "简介已全齐 ✓"}</button>
         <button type="button" class="btn btn-gray" style="padding:5px 12px;font-size:12px;" onclick="toggleAllAdminCategories()">${[...groups.keys()].every(key => expandedAdminCats.has(key)) ? '全部折叠' : '全部展开'}</button>
       </div>
     </div>
@@ -385,7 +387,13 @@ function toggleAllAdminCategories() {
   renderAdminMenuList();
 }
 
-async function fetchAdminMenu() {
+let lastAdminMenuFetchAt = 0;
+
+async function fetchAdminMenu(forceRefresh = true) {
+  if (!forceRefresh && adminMenuItems.length > 0 && (Date.now() - lastAdminMenuFetchAt < 15000)) {
+    renderAdminMenuList();
+    return;
+  }
   let [menuRes, settingsRes] = await Promise.all([
     authFetch(`${SUPABASE_URL}/menu?select=*&order=sort_order.asc,id.asc`, { headers: HEADERS }),
     authFetch(`${SUPABASE_URL}/settings?select=key,value&key=in.(category_order,menu_version)`, { headers: HEADERS })
@@ -394,6 +402,7 @@ async function fetchAdminMenu() {
     menuRes = await authFetch(`${SUPABASE_URL}/menu?select=*&order=id.asc`, { headers: HEADERS });
   }
   adminMenuItems = menuRes.ok ? await menuRes.json() : [];
+  if (menuRes.ok) lastAdminMenuFetchAt = Date.now();
   if (settingsRes.ok) {
     try {
       const rows = await settingsRes.json();
@@ -411,6 +420,102 @@ async function fetchAdminMenu() {
     } catch (e) {}
   }
   renderAdminMenuList();
+}
+
+let isBatchGeneratingDesc = false;
+
+async function batchGenerateMissingDescriptions() {
+  if (isBatchGeneratingDesc) return;
+  const targets = (adminMenuItems || []).filter(i =>
+    !String(i.description_zh || "").trim() || !String(i.description || "").trim()
+  );
+  if (!targets.length) {
+    alert("当前所有菜品均已有完整的中文与俄文简介！");
+    return;
+  }
+  if (!confirm(`检测到 ${targets.length} 道菜品缺少中文卖点或俄文简介。\n\nAI 将为这些菜品自动生成“10字以内中文卖点 + 地道俄文简介”（已有简介的菜品不会改动）。确定开始批量补全吗？`)) {
+    return;
+  }
+
+  isBatchGeneratingDesc = true;
+  const btn = document.getElementById("btnBatchGenerateDesc");
+  const batchSize = 8;
+  const totalBatches = Math.ceil(targets.length / batchSize);
+  let updatedCount = 0;
+
+  try {
+    for (let b = 0; b < totalBatches; b++) {
+      const chunk = targets.slice(b * batchSize, (b + 1) * batchSize);
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = `⏳ AI 补全中 (${b + 1}/${totalBatches} 批)...`;
+      }
+      setMenuSortStatus(`正在AI生成并保存第 ${b + 1}/${totalBatches} 批简介...`);
+
+      const payloadItems = chunk.map(it => ({
+        id: it.id,
+        name_zh: it.name_zh || "",
+        name: it.name || "",
+        category_zh: it.category_zh || "",
+        description_zh: String(it.description_zh || "").trim(),
+        description: String(it.description || "").trim()
+      }));
+
+      const res = await requestMenuTranslation({
+        mode: "batch_descriptions",
+        items: payloadItems
+      });
+
+      const results = Array.isArray(res?.results) ? res.results : [];
+      const patchPromises = [];
+      for (const r of results) {
+        const item = adminMenuItems.find(x => String(x.id) === String(r.id));
+        if (!item) continue;
+        const nextZh = String(item.description_zh || "").trim() || String(r.description_zh || "").trim();
+        const nextRu = String(item.description || "").trim() || String(r.description_ru || "").trim();
+        if (!nextZh && !nextRu) continue;
+        if (nextZh === String(item.description_zh || "").trim() && nextRu === String(item.description || "").trim()) continue;
+
+        patchPromises.push(
+          authFetch(`${SUPABASE_URL}/menu?id=eq.${item.id}`, {
+            method: "PATCH",
+            headers: HEADERS,
+            body: JSON.stringify({
+              description_zh: nextZh,
+              description: nextRu || nextZh
+            })
+          }).then(patchRes => {
+            if (patchRes.ok) {
+              item.description_zh = nextZh;
+              item.description = nextRu || nextZh;
+              updatedCount += 1;
+            }
+          })
+        );
+      }
+      if (patchPromises.length) {
+        await Promise.all(patchPromises);
+      }
+    }
+
+    if (updatedCount > 0) {
+      await bumpAdminMenuVersion(false);
+    }
+    renderAdminMenuList();
+    setMenuSortStatus(`✅ 已成功补全 ${updatedCount} 道菜品的中俄简介并同步 POS`);
+    alert(`批量补全完成！共更新 ${updatedCount} 道菜品的中俄双语简介。`);
+  } catch (e) {
+    const msg = (e && e.message) ? e.message : "批量生成失败";
+    setMenuSortStatus(msg, true);
+    if (msg.includes("EMPTY_INPUT")) {
+      alert("请先将最新版 supabase/functions/translate-menu-ru/index.ts 部署到 Supabase Edge Functions 后再点批量补全！");
+    } else {
+      alert(`批量补全中断（已完成 ${updatedCount} 道）：${msg}`);
+    }
+    renderAdminMenuList();
+  } finally {
+    isBatchGeneratingDesc = false;
+  }
 }
 
 async function toggleMenuField(id, field, val) {
@@ -683,20 +788,307 @@ let isVoiceCapturing = false;
 let voiceMediaRecorder = null;
 let voiceAudioChunks = [];
 let voiceMediaStream = null;
+let voiceStartWatchdog = null;
+let voiceStopWatchdog = null;
+let voiceIgnoreRecognitionEvents = false;
+
+function isLikelyMobileVoiceEnv() {
+  const ua = (navigator && navigator.userAgent) || "";
+  if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|MicroMessenger/i.test(ua)) return true;
+  return Boolean(navigator.maxTouchPoints > 1 && window.innerWidth <= 900);
+}
+
+function canUseVoiceMediaRecorder() {
+  return Boolean(
+    navigator.mediaDevices &&
+    typeof navigator.mediaDevices.getUserMedia === "function" &&
+    typeof MediaRecorder !== "undefined"
+  );
+}
+
+function clearVoiceWatchdogs() {
+  if (voiceStartWatchdog) {
+    clearTimeout(voiceStartWatchdog);
+    voiceStartWatchdog = null;
+  }
+  if (voiceStopWatchdog) {
+    clearTimeout(voiceStopWatchdog);
+    voiceStopWatchdog = null;
+  }
+}
+
+function releaseVoiceMediaStream() {
+  if (voiceMediaStream) {
+    try { voiceMediaStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+    voiceMediaStream = null;
+  }
+}
+
+const RUBLE_UNIT_ALIASES_RE = "(?:卢布|路布|鲁布|路不|罗布|炉布|入部|卢步|卢部|鹿步|吕布|芦布|卤布|卢|鲁|₽|块|元|rub|р)";
+
+const DISH_ASR_HOMOPHONE_FIXES = [
+  [/黄闷鸡|黄门鸡|皇焖鸡/g, "黄焖鸡"],
+  [/猪啼|朱蹄|猪提/g, "猪蹄"],
+  [/蜡子鸡丁|辣子基丁/g, "辣子鸡丁"],
+  [/公保鸡丁|宫爆鸡丁/g, "宫保鸡丁"],
+  [/余香肉丝|鱼乡肉丝/g, "鱼香肉丝"],
+  [/灰锅肉|回过肉/g, "回锅肉"],
+  [/水主肉片|水主牛肉|水主鱼/g, m => m.replace("水主", "水煮")],
+  [/算菜鱼/g, "酸菜鱼"],
+  [/土都丝/g, "土豆丝"],
+  [/干边豆角/g, "干煸豆角"],
+  [/第三鲜/g, "地三鲜"],
+  [/红捎肉/g, "红烧肉"],
+  [/马婆豆腐/g, "麻婆豆腐"],
+  [/毛雪旺/g, "毛血旺"],
+  [/送配套/g, "送配汤"]
+];
+
+function normalizeVoiceDishHomophones(rawText) {
+  let s = String(rawText || "");
+  for (const [re, rep] of DISH_ASR_HOMOPHONE_FIXES) {
+    s = s.replace(re, rep);
+  }
+  return s;
+}
+
+function normalizeVoiceRubleUnits(rawText) {
+  return normalizeVoiceDishHomophones(rawText)
+    .replace(new RegExp(`([\\d一二两三四五六七八九十百千零〇]+)\\s*${RUBLE_UNIT_ALIASES_RE}`, "gi"), "$1卢布");
+}
+
+function parseChineseSpokenPrice(rawText) {
+  const s = normalizeVoiceRubleUnits(rawText);
+  // 1. 优先匹配带“卢布”或常见同音误识别货币单位的阿拉伯数字
+  const unitNum = s.match(/(\d{2,5})\s*(?:卢布|₽|块|元|rub|р)/i);
+  if (unitNum) return Math.round(Number(unitNum[1]));
+
+  // 2. 匹配中文数字口述（如 五百二 / 五百二十六 / 三百八十 / 一百五）
+  const cnMap = { "零": 0, "〇": 0, "一": 1, "幺": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9 };
+  const cnMatch = s.match(/([一二两三四五六七八九][千百十零〇]{0,1}[一二两三四五六七八九十零〇]{0,5})\s*(?:卢布)?/);
+  if (cnMatch) {
+    const tok = cnMatch[1];
+    if (/[千百十]/.test(tok)) {
+      let total = 0;
+      let cur = 0;
+      let lastUnit = 1;
+      for (let i = 0; i < tok.length; i++) {
+        const ch = tok[i];
+        if (ch in cnMap) {
+          cur = cnMap[ch];
+        } else if (ch === "千") {
+          total += (cur || 1) * 1000; cur = 0; lastUnit = 1000;
+        } else if (ch === "百") {
+          total += (cur || 1) * 100; cur = 0; lastUnit = 100;
+        } else if (ch === "十") {
+          total += (cur || 1) * 10; cur = 0; lastUnit = 10;
+        }
+      }
+      if (cur > 0) {
+        // “五百二”口语表示 520，“三千五”表示 3500
+        if (lastUnit === 100 && !tok.includes("零")) total += cur * 10;
+        else if (lastUnit === 1000 && !tok.includes("零")) total += cur * 100;
+        else total += cur;
+      }
+      if (total >= 10 && total <= 50000) return total;
+    }
+  }
+
+  // 3. 默认所有独立 2~5 位数字均视为卢布定价
+  const plainNum = s.match(/(?:^|[^\d])(\d{2,5})(?:$|[^\d])/);
+  if (plainNum) return Math.round(Number(plainNum[1]));
+  return null;
+}
+
+function sanitizeVoiceDescriptionZh(desc) {
+  const s = String(desc || "").trim();
+  if (!s) return "";
+  if (/^(?:放到|放进|归到|归入|加到|加入|属于|放入|放在).*(?:里|里面|里头|中|下|系列|类|分类)?$/.test(s)) {
+    return "";
+  }
+  return s;
+}
+
+function localParseVoiceDishTranscript(transcript, existingCategories = []) {
+  const raw = normalizeVoiceRubleUnits(String(transcript || "").trim());
+  const price = parseChineseSpokenPrice(raw);
+  const catLookup = Array.isArray(existingCategories) ? existingCategories : [];
+
+  let matchedCatZh = "";
+  let matchedCatRu = "";
+
+  // 0. 优先剥离“放到炒菜里面 / 归入热菜类”等归类操作指令，防止混入简介
+  let withoutRouting = raw.replace(
+    /(?:放到|放进|放回|归到|归入|归类到|加到|加入|属于|放在)\s*([^\s，,。；;]{1,16}?)\s*(?:里面|里头|里|当中|中|下面|下|分类|系列|类|$)/g,
+    (_, targetHint) => {
+      const hint = String(targetHint || "").trim();
+      if (hint && !matchedCatZh) {
+        const hit = catLookup.find(c =>
+          c.category_zh && (c.category_zh === hint || c.category_zh.includes(hint) || hint.includes(c.category_zh))
+        );
+        if (hit) {
+          matchedCatZh = hit.category_zh;
+          matchedCatRu = hit.category_ru || "";
+        } else {
+          matchedCatZh = hint;
+        }
+      }
+      return "，";
+    }
+  );
+
+  // 1. 清除价格词、量词（如“一份/来一份”）与开头寒暄/指令词后分段
+  const cleanedForSplit = withoutRouting
+    .replace(/(?:价格|售价|卖|收|共|一共|只要|定价)?\s*\d{2,5}\s*(?:卢布|₽|块|元|rub|р)?/gi, "，")
+    .replace(/[一二两三四五六七八九][千百十][一二两三四五六七八九十零〇]{0,5}(?:\s*卢布)?/g, "，")
+    .replace(/(?:来一份|加一份|一份|每份|一份儿)/g, "，")
+    .replace(/^(?:今天|刚才|现在|你好|您好|嗨|哈喽|请帮我|帮我|麻烦|我想|我要|录一个|录入|新增|加一个|加一道|添加|上新|[，,。\s])+/g, "")
+    .trim();
+
+  const rawSegments = cleanedForSplit
+    .split(/[，,。；;、\n\t]+/)
+    .map(x => x.trim())
+    .filter(Boolean);
+
+  // 支持无标点空格分隔（如 “精品小炒 辣子鸡丁 520卢布 送配汤”）
+  const segments = rawSegments.length === 1 && rawSegments[0].includes(" ")
+    ? rawSegments[0].split(/\s+/).filter(Boolean)
+    : rawSegments;
+
+  // 2. 在剩余分段中继续匹配已有分类；若分类与菜名连读在同一段，仅剥离分类词，保留菜名
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    const hit = catLookup.find(c =>
+      c.category_zh && (c.category_zh === seg || seg.includes(c.category_zh) || (seg.length >= 2 && c.category_zh.includes(seg)))
+    );
+    if (hit) {
+      if (!matchedCatZh) {
+        matchedCatZh = hit.category_zh;
+        matchedCatRu = hit.category_ru || "";
+      }
+      if (seg === hit.category_zh || hit.category_zh.includes(seg)) {
+        segments.splice(i, 1);
+      } else {
+        const stripped = seg.replace(hit.category_zh, "").trim();
+        if (stripped) segments[i] = stripped;
+        else segments.splice(i, 1);
+      }
+      break;
+    }
+  }
+  if (!matchedCatZh) {
+    const hitWhole = catLookup.find(c => c.category_zh && withoutRouting.includes(c.category_zh));
+    if (hitWhole) {
+      matchedCatZh = hitWhole.category_zh;
+      matchedCatRu = hitWhole.category_ru || "";
+    }
+  }
+
+  // 从剩余分段提取标签/备注与菜名（支持无标点连读，如“精品小炒辣子鸡丁”）
+  const descParts = [];
+  const nameCandidates = [];
+  const descPattern = /^(?:送|赠|赠送|配|附带|含|加|微辣|中辣|特辣|麻辣|香辣|不辣|免辣|大份|中份|小份|现做|现炒)/;
+  const tagOnlyPattern = /^(?:招牌|招牌菜|热销|推荐|必点|加购|加购推荐|配菜|小吃|饮料|饮品|主食|可调辣|可选辣度)$/;
+  const inlineCatPrefixRe = /^([\u4e00-\u9fa5]{2,4}?(?:系列|小炒|热菜|凉菜|主食|饮品|饮料|汤类|烧烤|盖饭|面食))(.{2,})$/;
+
+  segments.forEach((seg, idx) => {
+    if (tagOnlyPattern.test(seg)) {
+      if (/配菜|加购/.test(seg)) descParts.push(seg);
+      return;
+    }
+    if (!matchedCatZh && idx === 0) {
+      const prefixHit = seg.match(inlineCatPrefixRe);
+      if (prefixHit) {
+        matchedCatZh = prefixHit[1];
+        seg = prefixHit[2].trim();
+      } else if (segments.length >= 3 && /(?:系列|小炒|热菜|凉菜|主食|饮品|饮料|汤|烧烤|盖饭|面|套)/.test(seg)) {
+        matchedCatZh = seg;
+        return;
+      } else if (segments.length >= 3 && seg.length <= 6 && !descPattern.test(seg)) {
+        matchedCatZh = seg;
+        return;
+      }
+    }
+    if (descPattern.test(seg) || (nameCandidates.length > 0 && idx >= 1)) {
+      descParts.push(seg);
+    } else if (seg) {
+      nameCandidates.push(seg);
+    }
+  });
+
+  if (!matchedCatRu && matchedCatZh) {
+    matchedCatRu = findExistingCatRu(matchedCatZh);
+  }
+
+  const nameZh = (nameCandidates[0] || segments[0] || raw.replace(/\d+.*$/, "")).trim();
+  const descriptionZh = descParts.join("，").trim();
+  const hasSpice = /辣|麻|川|水煮|黄焖|酸菜|泡椒|毛血旺|麻辣香锅/.test(raw);
+  const isHot = /招牌|热销|推荐|必点|爆款/.test(raw);
+  const isAddon = /配菜|加购|小吃|饮料|饮品|米饭|配餐|可乐|雪碧|红茶|绿茶/.test(raw);
+
+  return {
+    transcript: raw,
+    category_zh: matchedCatZh,
+    category_ru: matchedCatRu,
+    name_zh: nameZh,
+    name_ru: "",
+    price,
+    description_zh: descriptionZh,
+    description_ru: "",
+    has_spice: hasSpice,
+    is_hot: isHot,
+    is_addon: isAddon
+  };
+}
 
 function getExistingCategoriesForPrompt() {
-  const seen = new Set();
-  const out = [];
+  const bySig = new Map();
   (adminMenuItems || []).forEach(item => {
     const ru = String(item.category || "").trim();
     const zh = String(item.category_zh || "").trim();
     const sig = `${zh}|${ru}`;
-    if ((zh || ru) && !seen.has(sig)) {
-      seen.add(sig);
-      out.push({ category_zh: zh, category_ru: ru });
+    if (!zh && !ru) return;
+    if (!bySig.has(sig)) {
+      bySig.set(sig, { category_zh: zh, category_ru: ru, sample_dishes: [] });
+    }
+    const bucket = bySig.get(sig);
+    const dishName = String(item.name_zh || item.name || "").trim();
+    if (dishName && bucket.sample_dishes.length < 4 && !bucket.sample_dishes.includes(dishName)) {
+      bucket.sample_dishes.push(dishName);
     }
   });
-  return out.slice(0, 30);
+  return Array.from(bySig.values()).slice(0, 30);
+}
+
+function getExistingDishNamesForPrompt() {
+  const seen = new Set();
+  const out = [];
+  (adminMenuItems || []).forEach(item => {
+    const n = String(item.name_zh || "").trim();
+    if (n && !seen.has(n)) {
+      seen.add(n);
+      out.push(n);
+    }
+  });
+  return out.slice(0, 80);
+}
+
+function getStyleExamplesForPrompt() {
+  const out = [];
+  for (const item of (adminMenuItems || [])) {
+    const nZh = String(item.name_zh || "").trim();
+    const nRu = String(item.name || "").trim();
+    if (nZh && nRu) {
+      out.push({
+        name_zh: nZh,
+        name_ru: nRu,
+        description_zh: String(item.description_zh || "").trim(),
+        description_ru: String(item.description || "").trim()
+      });
+    }
+    if (out.length >= 6) break;
+  }
+  return out;
 }
 
 function setVoiceDishUiState(recording, statusMsg = "", statusColor = "#64748b") {
@@ -704,7 +1096,7 @@ function setVoiceDishUiState(recording, statusMsg = "", statusColor = "#64748b")
   const btn = document.getElementById("btnVoiceDishMic");
   if (btn) {
     btn.classList.toggle("recording", recording);
-    btn.textContent = recording ? "⏹️ 正在聆听... 点击完成识别" : "🎙️ 按住 / 点击语音录菜";
+    btn.textContent = recording ? "⏹️ 正在聆听... 点击结束识别" : "🎙️ 点击开始语音录菜";
   }
   const stEl = document.getElementById("voiceDishStatus");
   if (stEl && statusMsg !== null) {
@@ -713,7 +1105,7 @@ function setVoiceDishUiState(recording, statusMsg = "", statusColor = "#64748b")
   }
 }
 
-function applyVoiceParsedDishResult(data) {
+function applyVoiceParsedDishResult(data, customStatusMsg = "", customStatusColor = "#15803d") {
   if (!data) return;
   const trEl = document.getElementById("voiceDishTranscript");
   if (trEl && data.transcript) trEl.value = data.transcript;
@@ -742,8 +1134,8 @@ function applyVoiceParsedDishResult(data) {
 
   const stEl = document.getElementById("voiceDishStatus");
   if (stEl) {
-    stEl.style.color = "#15803d";
-    stEl.textContent = `✅ AI 已解析并翻译 (${data.provider || "AI"})！请核对字段并拍照传图后点“+ 添加双语菜品”`;
+    stEl.style.color = customStatusColor;
+    stEl.textContent = customStatusMsg || `✅ AI 已解析并翻译 (${data.provider || "AI"})！请核对字段并拍照传图后点“+ 添加双语菜品”`;
   }
 }
 
@@ -755,18 +1147,82 @@ async function parseVoiceDishText() {
   }
   const btn = document.getElementById("btnVoiceDishParse");
   const orig = btn ? btn.textContent : "";
-  if (btn) { btn.disabled = true; btn.textContent = "⏳ AI 解析中..."; }
-  setVoiceDishUiState(false, "⏳ AI 正在提取菜名、分类、价格并生成地道俄文...", "#2563eb");
+  if (btn) { btn.disabled = true; btn.textContent = "⏳ 解析中..."; }
+  setVoiceDishUiState(false, "⏳ 正在提取菜名、分类、价格并生成地道俄文...", "#2563eb");
+
+  const normalizedTranscript = normalizeVoiceRubleUnits(transcript);
+  const existingCats = getExistingCategoriesForPrompt();
+  const existingDishNames = getExistingDishNamesForPrompt();
+  const styleExamples = getStyleExamplesForPrompt();
+  const localParsed = localParseVoiceDishTranscript(normalizedTranscript, existingCats);
 
   try {
     const res = await requestMenuTranslation({
       mode: "voice_parse",
-      transcript,
-      existing_categories: getExistingCategoriesForPrompt()
+      default_currency: "RUB",
+      transcript: normalizedTranscript,
+      existing_categories: existingCats,
+      existing_dish_names: existingDishNames,
+      style_examples: styleExamples
     });
-    applyVoiceParsedDishResult(res);
+    const cleanAiDescZh = sanitizeVoiceDescriptionZh(res.description_zh);
+    const cleanAiDescRu = cleanAiDescZh && !/(?:добавлен\s+в|помещ[её]н\s+в)/i.test(String(res.description_ru || ""))
+      ? String(res.description_ru || "").trim()
+      : "";
+    // 若 AI 个别字段漏填，用本地解析补齐
+    const merged = {
+      ...localParsed,
+      ...res,
+      category_zh: res.category_zh || localParsed.category_zh,
+      category_ru: res.category_ru || localParsed.category_ru,
+      name_zh: res.name_zh || localParsed.name_zh,
+      price: (res.price !== null && res.price !== undefined && Number(res.price) > 0) ? res.price : localParsed.price,
+      description_zh: cleanAiDescZh || sanitizeVoiceDescriptionZh(localParsed.description_zh),
+      description_ru: cleanAiDescRu
+    };
+    applyVoiceParsedDishResult(merged);
   } catch (e) {
-    setVoiceDishUiState(false, (e && e.message) ? e.message : "AI 语音解析失败，请稍后重试", "#dc2626");
+    // 无论云端是旧版函数、超时还是限流，先用本地智能解析填入中文/分类/价格/标签，再尝试经典翻译接口补齐俄文
+    applyVoiceParsedDishResult(localParsed, "⏳ 已本地拆解中文字段，正在调用翻译接口补齐俄文...", "#2563eb");
+    const errMsg = (e && e.message) ? e.message : "AI 语音解析服务不可用";
+    const needName = Boolean(localParsed.name_zh);
+    const needCat = Boolean(localParsed.category_zh && !localParsed.category_ru);
+    const needDesc = Boolean(localParsed.description_zh);
+    if ((needName || needCat || needDesc) && !/NO_AI_KEYS|API Key/i.test(errMsg)) {
+      try {
+        const tr = await requestMenuTranslation({
+          name_zh: needName ? localParsed.name_zh : "",
+          category_zh: needCat ? localParsed.category_zh : "",
+          description_zh: needDesc ? localParsed.description_zh : ""
+        });
+        const hybrid = {
+          ...localParsed,
+          provider: tr.provider || "智能拆解+翻译",
+          name_ru: tr.name_ru || "",
+          category_ru: localParsed.category_ru || tr.category_ru || "",
+          description_ru: tr.description_ru || ""
+        };
+        applyVoiceParsedDishResult(
+          hybrid,
+          `✅ 已智能拆解并翻译俄文 (${hybrid.provider})！请核对字段后添加菜品`,
+          "#15803d"
+        );
+        return;
+      } catch (e2) {
+        const err2 = (e2 && e2.message) ? e2.message : errMsg;
+        applyVoiceParsedDishResult(
+          localParsed,
+          `⚠️ 已自动提取中文/价格填入表单；俄文翻译失败（${err2}），可点下方「根据中文 AI 生成俄文」重试或手填俄文`,
+          "#d97706"
+        );
+        return;
+      }
+    }
+    applyVoiceParsedDishResult(
+      localParsed,
+      `⚠️ 已自动提取中文/价格填入表单；云端 AI 暂不可用（${errMsg}），请补充俄文后添加`,
+      "#d97706"
+    );
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = orig; }
   }
@@ -786,14 +1242,21 @@ function blobToBase64(blob) {
 }
 
 async function startVoiceAudioRecorder() {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
-    setVoiceDishUiState(false, "当前浏览器不支持麦克风录音，请使用手机键盘语音听写输入", "#dc2626");
+  if (!canUseVoiceMediaRecorder()) {
+    setVoiceDishUiState(
+      false,
+      "当前手机网页环境不支持直接录音（可能未走 HTTPS 或被微信内置限制），请点击上方输入框使用手机键盘自带语音听写",
+      "#dc2626"
+    );
+    document.getElementById("voiceDishTranscript")?.focus();
     return;
   }
+  const btn = document.getElementById("btnVoiceDishMic");
+  if (btn) btn.disabled = true;
   try {
     voiceMediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
     voiceAudioChunks = [];
-    const preferredMime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"]
+    const preferredMime = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg"]
       .find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || "";
     voiceMediaRecorder = preferredMime
       ? new MediaRecorder(voiceMediaStream, { mimeType: preferredMime })
@@ -803,15 +1266,16 @@ async function startVoiceAudioRecorder() {
       if (ev.data && ev.data.size > 0) voiceAudioChunks.push(ev.data);
     };
     voiceMediaRecorder.onstop = async () => {
+      clearVoiceWatchdogs();
       const mimeType = voiceMediaRecorder?.mimeType || "audio/webm";
-      if (voiceMediaStream) {
-        voiceMediaStream.getTracks().forEach(t => t.stop());
-        voiceMediaStream = null;
-      }
+      voiceMediaRecorder = null;
+      releaseVoiceMediaStream();
+      if (btn) btn.disabled = false;
+
       const blob = new Blob(voiceAudioChunks, { type: mimeType });
       voiceAudioChunks = [];
-      if (blob.size < 400) {
-        setVoiceDishUiState(false, "录音时间过短，请重新录制", "#dc2626");
+      if (blob.size < 350) {
+        setVoiceDishUiState(false, "录音时间过短或未采集到声音，请靠近麦克风重试", "#d97706");
         return;
       }
       setVoiceDishUiState(false, "⏳ 正在上传语音并由 Gemini AI 自动提取菜品字段...", "#2563eb");
@@ -819,36 +1283,120 @@ async function startVoiceAudioRecorder() {
         const audioBase64 = await blobToBase64(blob);
         const res = await requestMenuTranslation({
           mode: "voice_audio",
+          default_currency: "RUB",
           audio_base64: audioBase64,
           mime_type: mimeType.split(";")[0],
-          existing_categories: getExistingCategoriesForPrompt()
+          existing_categories: getExistingCategoriesForPrompt(),
+          existing_dish_names: getExistingDishNamesForPrompt(),
+          style_examples: getStyleExamplesForPrompt()
         });
         applyVoiceParsedDishResult(res);
       } catch (e) {
-        setVoiceDishUiState(false, (e && e.message) ? e.message : "AI 音频识别失败，可改用文字输入解析", "#dc2626");
+        const msg = (e && e.message) ? e.message : "AI 音频识别失败";
+        if (msg.includes("NO_GEMINI_KEY_FOR_AUDIO")) {
+          setVoiceDishUiState(
+            false,
+            "录音已获取，但云端未配置 GEMINI_API_KEY（音频直传需 Gemini）；请点击上方输入框用手机键盘语音听写转文字，再点「✨ AI 解析填表」",
+            "#d97706"
+          );
+          document.getElementById("voiceDishTranscript")?.focus();
+        } else if (msg.includes("EMPTY_INPUT")) {
+          setVoiceDishUiState(
+            false,
+            "云端 translate-menu-ru 函数尚为旧版（未开启音频直传）；请点输入框用手机键盘语音输入文字后点「✨ AI 解析填表」，或部署新版 Edge Function",
+            "#d97706"
+          );
+          document.getElementById("voiceDishTranscript")?.focus();
+        } else {
+          setVoiceDishUiState(false, `${msg}（可改用手机键盘语音输入后点「AI 解析填表」）`, "#dc2626");
+        }
       }
     };
-    voiceMediaRecorder.start();
-    setVoiceDishUiState(true, "🎙️ 正在录音... 请说例如「精品小炒，辣子鸡丁，520卢布，送配汤」，说完再点按钮", "#dc2626");
+    voiceMediaRecorder.onerror = () => {
+      clearVoiceWatchdogs();
+      voiceMediaRecorder = null;
+      releaseVoiceMediaStream();
+      if (btn) btn.disabled = false;
+      setVoiceDishUiState(false, "手机录音异常中断，请重试或使用键盘语音输入", "#dc2626");
+    };
+    voiceMediaRecorder.start(250);
+    setVoiceDishUiState(true, "🎙️ 正在录音... 请说「精品小炒，辣子鸡丁，520卢布，送配汤」，说完再点一次按钮结束", "#dc2626");
   } catch (e) {
-    setVoiceDishUiState(false, "未获取麦克风权限，请在浏览器设置中允许麦克风访问", "#dc2626");
+    releaseVoiceMediaStream();
+    voiceMediaRecorder = null;
+    setVoiceDishUiState(false, "未获取麦克风权限，请在浏览器设置中允许访问，或用手机键盘自带语音听写", "#dc2626");
+    document.getElementById("voiceDishTranscript")?.focus();
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
-function stopVoiceAudioRecorder() {
-  if (voiceMediaRecorder && voiceMediaRecorder.state !== "inactive") {
-    voiceMediaRecorder.stop();
+function stopVoiceDishCapture() {
+  clearVoiceWatchdogs();
+  const btn = document.getElementById("btnVoiceDishMic");
+  // 无论底层识别器是否响应，立即解除 UI 按钮阻塞，绝不卡死
+  setVoiceDishUiState(false, "⏳ 正在整理语音内容...", "#2563eb");
+
+  if (voiceMediaRecorder) {
+    const rec = voiceMediaRecorder;
+    if (rec.state !== "inactive") {
+      if (btn) btn.disabled = true;
+      try {
+        rec.stop();
+      } catch (e) {
+        voiceMediaRecorder = null;
+        releaseVoiceMediaStream();
+        if (btn) btn.disabled = false;
+        setVoiceDishUiState(false, "录音停止异常，请重试", "#dc2626");
+      }
+      // 兜底：若移动端 onstop 超过 1.8s 未触发，强行解锁
+      voiceStopWatchdog = setTimeout(() => {
+        if (voiceMediaRecorder === rec) {
+          voiceMediaRecorder = null;
+          releaseVoiceMediaStream();
+          if (btn) btn.disabled = false;
+          setVoiceDishUiState(false, "录音收尾超时，请重试或改用键盘语音输入", "#d97706");
+        }
+      }, 1800);
+    } else {
+      voiceMediaRecorder = null;
+      releaseVoiceMediaStream();
+    }
+    return;
+  }
+
+  if (voiceRecognition) {
+    const rec = voiceRecognition;
+    const capturedSoFar = (document.getElementById("voiceDishTranscript")?.value || "").trim();
+    try { rec.stop(); } catch (e) {}
+    voiceStopWatchdog = setTimeout(() => {
+      if (voiceRecognition === rec) {
+        voiceIgnoreRecognitionEvents = true;
+        try { rec.abort(); } catch (e) {}
+        voiceRecognition = null;
+        const latestText = (document.getElementById("voiceDishTranscript")?.value || "").trim() || capturedSoFar;
+        if (latestText) {
+          parseVoiceDishText();
+        } else {
+          setVoiceDishUiState(false, "未收到实时语音文字（手机网络可能拦截浏览器语音服务），可改用手机键盘语音输入后点「AI 解析填表」", "#d97706");
+        }
+      }
+    }, 450);
   }
 }
 
 function toggleVoiceDishCapture() {
   if (isVoiceCapturing) {
-    if (voiceRecognition) {
-      try { voiceRecognition.stop(); } catch (e) {}
-    } else if (voiceMediaRecorder) {
-      stopVoiceAudioRecorder();
-    }
+    stopVoiceDishCapture();
     return;
+  }
+
+  // 手机端优先走原生 MediaRecorder 直传录音（避免安卓/iOS 浏览器自带 SpeechRecognition 连不上服务器而无反应/卡死）
+  if (isLikelyMobileVoiceEnv()) {
+    if (canUseVoiceMediaRecorder()) {
+      startVoiceAudioRecorder();
+      return;
+    }
   }
 
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -858,6 +1406,8 @@ function toggleVoiceDishCapture() {
   }
 
   try {
+    clearVoiceWatchdogs();
+    voiceIgnoreRecognitionEvents = false;
     const rec = new SpeechRec();
     voiceRecognition = rec;
     rec.lang = "zh-CN";
@@ -865,14 +1415,32 @@ function toggleVoiceDishCapture() {
     rec.continuous = false;
     rec.maxAlternatives = 1;
 
+    let started = false;
     let finalTranscript = "";
     const trInput = document.getElementById("voiceDishTranscript");
     if (trInput) trInput.value = "";
 
+    setVoiceDishUiState(true, "🎙️ 正在启动麦克风（请允许权限）...", "#2563eb");
+
+    // 若 2.5 秒内系统识别器毫无响应，自动切换录音直传模式
+    voiceStartWatchdog = setTimeout(() => {
+      if (!started && voiceRecognition === rec) {
+        voiceIgnoreRecognitionEvents = true;
+        try { rec.abort(); } catch (e) {}
+        voiceRecognition = null;
+        setVoiceDishUiState(false, "实时语音无响应，正在自动切换麦克风录音模式...", "#2563eb");
+        startVoiceAudioRecorder();
+      }
+    }, 2500);
+
     rec.onstart = () => {
-      setVoiceDishUiState(true, "🎙️ 请开始说话（例如：精品小炒，辣子鸡丁，520卢布，送配汤）...", "#dc2626");
+      if (voiceIgnoreRecognitionEvents) return;
+      started = true;
+      clearVoiceWatchdogs();
+      setVoiceDishUiState(true, "🎙️ 请开始说话（例如：精品小炒，辣子鸡丁，520卢布，送配汤），说完点击按钮结束", "#dc2626");
     };
     rec.onresult = (event) => {
+      if (voiceIgnoreRecognitionEvents) return;
       let interim = "";
       finalTranscript = "";
       for (let i = 0; i < event.results.length; i++) {
@@ -883,13 +1451,14 @@ function toggleVoiceDishCapture() {
       if (trInput) trInput.value = (finalTranscript + interim).trim();
     };
     rec.onerror = (ev) => {
+      if (voiceIgnoreRecognitionEvents) return;
+      clearVoiceWatchdogs();
       const code = ev?.error || "";
       voiceRecognition = null;
       if (code === "not-allowed" || code === "service-not-allowed") {
-        setVoiceDishUiState(false, "麦克风权限被拒绝，请在手机浏览器开启权限（或直接输入文字解析）", "#dc2626");
-      } else if (code === "network" || code === "audio-capture") {
-        // 某些国内网络/手机环境无法连系统语音服务，自动回退到原生音频直传 Gemini
-        setVoiceDishUiState(false, "系统实时语音暂不可用，正在切换录音直传模式...", "#2563eb");
+        setVoiceDishUiState(false, "麦克风权限被拒绝，请在浏览器开启权限（或点上方框用键盘语音听写）", "#dc2626");
+      } else if (code === "network" || code === "audio-capture" || code === "aborted") {
+        setVoiceDishUiState(false, "浏览器实时语音不可用，正在切换麦克风录音模式...", "#2563eb");
         startVoiceAudioRecorder();
       } else if (code === "no-speech") {
         setVoiceDishUiState(false, "未检测到声音，请靠近麦克风重试", "#d97706");
@@ -898,15 +1467,18 @@ function toggleVoiceDishCapture() {
       }
     };
     rec.onend = () => {
+      clearVoiceWatchdogs();
+      if (voiceIgnoreRecognitionEvents) return;
       voiceRecognition = null;
       const text = (document.getElementById("voiceDishTranscript")?.value || "").trim();
-      setVoiceDishUiState(false, text ? "语音识别完成，正在调用 AI 自动填表..." : "", "#2563eb");
+      setVoiceDishUiState(false, text ? "语音识别完成，正在解析填表..." : "", "#2563eb");
       if (text) {
         parseVoiceDishText();
       }
     };
     rec.start();
   } catch (e) {
+    clearVoiceWatchdogs();
     voiceRecognition = null;
     startVoiceAudioRecorder();
   }
@@ -925,7 +1497,7 @@ async function addMenuItem() {
   const is_addon = document.getElementById("mIsAddon").checked;
   const has_spice = document.getElementById("mHasSpice").checked;
   const include_in_stats = document.getElementById("mIncludeInStats") ? document.getElementById("mIncludeInStats").checked : true;
-  const autoTranslate = !!document.getElementById("mAutoTranslateOnAdd")?.checked;
+  const autoTranslate = true;
 
   if (!price || price <= 0) { alert("请填写有效价格"); return; }
   if (!name && !name_zh) { alert("请至少填写中文菜名或俄文菜名"); return; }
@@ -989,6 +1561,7 @@ async function addMenuItem() {
     const el = document.getElementById(id);
     if (el) el.value = "";
   });
+  mManualEditedRu = { mName: false, mCat: false, mDesc: false };
   const vSt = document.getElementById("voiceDishStatus");
   if (vSt) vSt.textContent = "";
   syncImgPreview("mImgUrl", "mImgPreview");
@@ -1548,3 +2121,73 @@ async function deletePoolCoupon(id) {
   });
   loadLotteryAdmin();
 }
+
+// 录入新菜品：输入中文失焦或停顿后自动默默翻译成俄文填入（手动改过俄文框则不覆盖）
+let mAutoTransTimer = null;
+let mManualEditedRu = { mName: false, mCat: false, mDesc: false };
+
+async function runAutoTranslateNewMenuFields() {
+  const nameZh = (document.getElementById("mNameZh")?.value || "").trim();
+  const catZh = (document.getElementById("mCatZh")?.value || "").trim();
+  const descZh = (document.getElementById("mDescZh")?.value || "").trim();
+  const nameRuEl = document.getElementById("mName");
+  const catRuEl = document.getElementById("mCat");
+  const descRuEl = document.getElementById("mDesc");
+  const statusEl = document.getElementById("mTranslateStatus");
+
+  const needName = Boolean(nameZh && nameRuEl && (!nameRuEl.value.trim() || !mManualEditedRu.mName));
+  const existingCatRu = catZh ? findExistingCatRu(catZh) : "";
+  if (catZh && existingCatRu && catRuEl && (!catRuEl.value.trim() || !mManualEditedRu.mCat)) {
+    catRuEl.value = existingCatRu;
+  }
+  const needCat = Boolean(catZh && !existingCatRu && catRuEl && (!catRuEl.value.trim() || !mManualEditedRu.mCat));
+  const needDesc = Boolean(descZh && descRuEl && (!descRuEl.value.trim() || !mManualEditedRu.mDesc));
+
+  if (!needName && !needCat && !needDesc) return;
+  if (statusEl) { statusEl.style.color = "#2563eb"; statusEl.textContent = "正在自动翻译俄文..."; }
+
+  try {
+    const tr = await requestMenuTranslation({
+      name_zh: needName ? nameZh : "",
+      category_zh: needCat ? catZh : "",
+      description_zh: needDesc ? descZh : ""
+    });
+    if (needName && tr.name_ru && nameRuEl && (!nameRuEl.value.trim() || !mManualEditedRu.mName)) {
+      nameRuEl.value = tr.name_ru;
+    }
+    if (needCat && tr.category_ru && catRuEl && (!catRuEl.value.trim() || !mManualEditedRu.mCat)) {
+      catRuEl.value = tr.category_ru;
+    }
+    if (needDesc && tr.description_ru && descRuEl && (!descRuEl.value.trim() || !mManualEditedRu.mDesc)) {
+      descRuEl.value = tr.description_ru;
+    }
+    if (statusEl) { statusEl.style.color = "#15803d"; statusEl.textContent = `已自动生成俄文 (${tr.provider || "AI"})`; }
+  } catch (e) {
+    if (statusEl) { statusEl.style.color = "#64748b"; statusEl.textContent = ""; }
+  }
+}
+
+function bindAutoTranslateNewMenuInputs() {
+  ["mName", "mCat", "mDesc"].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("input", () => {
+      mManualEditedRu[id] = Boolean(el.value.trim());
+    });
+  });
+  ["mNameZh", "mCatZh", "mDescZh"].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("blur", () => {
+      clearTimeout(mAutoTransTimer);
+      runAutoTranslateNewMenuFields();
+    });
+    el.addEventListener("input", () => {
+      if (!el.value.trim()) return;
+      clearTimeout(mAutoTransTimer);
+      mAutoTransTimer = setTimeout(runAutoTranslateNewMenuFields, 900);
+    });
+  });
+}
+
+window.addEventListener("DOMContentLoaded", bindAutoTranslateNewMenuInputs);

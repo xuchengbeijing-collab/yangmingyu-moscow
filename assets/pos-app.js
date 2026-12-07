@@ -18,9 +18,11 @@ const POS_STORAGE_KEY_SYNC_STATE = "pos_sync_state";
 const POS_STORAGE_KEY_HOLD_ORDERS = "pos_hold_orders";
 const POS_STORAGE_KEY_DAILY_SEQ = "pos_daily_seq";
 const POS_STORAGE_KEY_PENDING_MENU_OPS = "pos_pending_menu_ops";
+const POS_STORAGE_KEY_CUSTOM_CATS = "ymg_pos_custom_cats_v1";
 const POS_STORAGE_KEY_LISTEN = "pos_listen_enabled";
 const POS_STORAGE_KEY_VIEWED_ONLINE = "pos_viewed_online_orders";
 const POS_STORAGE_KEY_OFFLINE_PERMS = "pos_offline_perms";
+const POS_STORAGE_KEY_AUTO_SYNC_TIME = "ymg_pos_auto_sync_time";
 const DEBUG_SESSION_KEY = "ymg_debug_authed";
 
 const DEFAULT_POS_OFFLINE_PERMS = {
@@ -76,8 +78,20 @@ let activeMember = null;
 let cachedMembersList = [];
 let heldOrders = [];
 let todayOrdersFilter = "all"; // 'all' | 'pending' | 'online'
-let posPendingMenuOps = []; // [{ op: 'toggle_avail'|'add_dish', ... }]
+let posPendingMenuOps = []; // [{ op: 'toggle_avail'|'add_dish'|'edit_dish'|'delete_dish', ... }]
+let posCustomCategories = []; // [{ key, label }]
 let isDishManageMode = false;
+let isQuickSoldoutMode = false;
+let isMenuDeleteJiggleMode = false;
+let editingDishId = null;
+let editingCatKey = "";
+const posLongPressState = {
+  timer: null,
+  suppressClickUntil: 0,
+  startX: 0,
+  startY: 0,
+  dragging: false
+};
 
 // 线上来单（index.html）实时监听与默认开启听单播报状态（绝不写入 IndexedDB / 本地待传）
 let posListenEnabled = localStorage.getItem(POS_STORAGE_KEY_LISTEN) !== "0";
@@ -91,6 +105,10 @@ let viewedOnlineOrderIds = new Set();
 let viewedOnlineInitializedDate = "";
 let unreadHighlightOnlineIds = new Set();
 let posOfflinePerms = { ...DEFAULT_POS_OFFLINE_PERMS };
+let posAutoSyncTime = { hour: 22, minute: 30 };
+let autoSyncPickerHour = 22;
+let autoSyncPickerMinute = 30;
+let autoSyncWheelsBuilt = false;
 let posAudioUnlocked = false;
 let posAudioCtx = null;
 let posChimeAudioEl = null;
@@ -117,6 +135,23 @@ let currentKeypadTarget = null; // 'qty' | 'price'
 let clockTimer = null;
 let menuHeartbeatTimer = null;
 let heartbeatInFlight = false;
+let lastMembersFetchAt = 0;
+let lastPosSettingsCheckAt = 0;
+
+async function posFetchWithTimeout(url, options = {}, timeoutMs = 8000) {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  let timer = null;
+  if (controller) {
+    timer = setTimeout(() => {
+      try { controller.abort(); } catch (e) {}
+    }, timeoutMs);
+  }
+  try {
+    return await fetch(url, controller ? { ...options, signal: controller.signal } : options);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 function getLocalTodayDateStr(d = new Date()) {
   const y = d.getFullYear();
@@ -188,7 +223,8 @@ function updateAutoSyncFailStrip() {
   if (posSyncState.auto_sync_failed && posSyncState.pending_count > 0) {
     strip.style.display = "flex";
     if (txt) {
-      txt.textContent = `⚠️ 自动上传未成功：本地仍有 ${posSyncState.pending_count} 笔营业订单尚未备份至云端，请检查网络后点击“立即重传”！`;
+      const timeTag = typeof getPosAutoSyncTimeLabel === "function" ? getPosAutoSyncTimeLabel() : "22:30";
+      txt.innerHTML = `<svg class="pos-ico" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> ${escHtml(timeTag)} 自动上传未成功：本地仍有 ${posSyncState.pending_count} 笔营业订单尚未备份至云端，请检查网络后点击“立即重传”！`;
     }
   } else {
     strip.style.display = "none";
@@ -292,8 +328,8 @@ function applyPosAuthRestrictionsUI() {
   }
 
   setPosButtonLockedState(document.getElementById("btnCartChangePrice"), canPriceEdit);
+  setPosButtonLockedState(document.getElementById("btnQuickSoldout"), canDishManage);
   setPosButtonLockedState(document.getElementById("btnToggleDishManage"), canDishManage);
-  setPosButtonLockedState(document.getElementById("btnPosAddDish"), canDishManage);
   setPosButtonLockedState(document.getElementById("btnPosMemberMgr"), canMemberRecharge);
   setPosButtonLockedState(document.getElementById("btnPosTodayOrders"), canLocalOrders);
   setPosButtonLockedState(document.getElementById("posSyncStatus"), canLocalOrders);
@@ -311,15 +347,12 @@ function applyPosAuthRestrictionsUI() {
   const chkMemBtn = document.getElementById("chkMemberPayBtn");
   if (chkMemBtn) chkMemBtn.style.display = canMemberConsume ? "" : "none";
 
-  const quickCreateBtn = document.querySelector('#memberSearchModal button[onclick*="openQuickCreateMember"]');
+  const quickCreateBtn = document.getElementById("btnQuickCreateMemberEntry")
+    || document.querySelector('#memberSearchModal button[onclick*="openQuickCreateMember"]');
   setPosButtonLockedState(quickCreateBtn, canMemberRecharge);
 
-  if (!canDishManage && isDishManageMode) {
-    isDishManageMode = false;
-    const dBtn = document.getElementById("btnToggleDishManage");
-    const dBanner = document.getElementById("posDishManageBanner");
-    if (dBtn) { dBtn.classList.remove("active"); dBtn.textContent = "沽清管理"; }
-    if (dBanner) dBanner.style.display = "none";
+  if (!canDishManage && (isDishManageMode || isQuickSoldoutMode)) {
+    if (typeof exitAllPosMenuModes === "function") exitAllPosMenuModes(true);
   }
 }
 
@@ -744,6 +777,12 @@ function loadPersistedStates() {
     const rawCatOrder = localStorage.getItem(POS_STORAGE_KEY_CAT_ORDER);
     if (rawCatOrder) posCategoryOrder = JSON.parse(rawCatOrder);
 
+    const rawCustomCats = localStorage.getItem(POS_STORAGE_KEY_CUSTOM_CATS);
+    if (rawCustomCats) {
+      const parsedCats = JSON.parse(rawCustomCats);
+      if (Array.isArray(parsedCats)) posCustomCategories = parsedCats;
+    }
+
     const rawPkg = localStorage.getItem(POS_STORAGE_KEY_PKG_FEE);
     if (rawPkg !== null && !isNaN(Number(rawPkg))) {
       posPackagingFee = Math.max(0, Math.round(Number(rawPkg)));
@@ -752,6 +791,19 @@ function loadPersistedStates() {
     const rawMenuOps = localStorage.getItem(POS_STORAGE_KEY_PENDING_MENU_OPS);
     if (rawMenuOps) posPendingMenuOps = JSON.parse(rawMenuOps) || [];
     updatePosSyncMenuButtonUI();
+
+    try {
+      const rawSyncTime = localStorage.getItem(POS_STORAGE_KEY_AUTO_SYNC_TIME);
+      if (rawSyncTime) {
+        const parsedTime = JSON.parse(rawSyncTime);
+        const h = Number(parsedTime?.hour);
+        const m = Number(parsedTime?.minute);
+        if (!isNaN(h) && h >= 0 && h <= 23 && !isNaN(m) && m >= 0 && m <= 59) {
+          posAutoSyncTime = { hour: Math.floor(h), minute: Math.floor(m) };
+        }
+      }
+    } catch (e) {}
+    updateAutoSyncTimeTipUI();
   } catch (e) {
     console.warn("读取本地缓存出错:", e);
   }
@@ -857,12 +909,23 @@ async function loadLocalMenuAndRender() {
   await checkMenuVersionUpdate(false);
 }
 
+function savePosCustomCategories() {
+  try {
+    localStorage.setItem(POS_STORAGE_KEY_CUSTOM_CATS, JSON.stringify(posCustomCategories || []));
+  } catch (e) {}
+}
+
 function extractCategories() {
   const map = new Map();
-  posMenuItems.forEach(item => {
+  (posMenuItems || []).forEach(item => {
     const key = String(item.category || "Другое");
     if (!map.has(key)) {
       map.set(key, item.category_zh ? item.category_zh : key);
+    }
+  });
+  (posCustomCategories || []).forEach(cat => {
+    if (cat && cat.key && !map.has(cat.key)) {
+      map.set(cat.key, cat.label || cat.key);
     }
   });
 
@@ -909,7 +972,7 @@ function updatePosSyncMenuButtonUI() {
 
 function applyPendingMenuOpsToItems(items) {
   if (!Array.isArray(items) || !posPendingMenuOps.length) return items;
-  const next = [...items];
+  let next = [...items];
   posPendingMenuOps.forEach(op => {
     if (op.op === "toggle_avail") {
       const hit = next.find(d => d.id === op.dish_id);
@@ -918,12 +981,17 @@ function applyPendingMenuOpsToItems(items) {
       if (!next.some(d => d.id === op.local_item.id)) {
         next.push(op.local_item);
       }
+    } else if (op.op === "edit_dish" && op.dish_id && op.payload) {
+      const idx = next.findIndex(d => d.id === op.dish_id);
+      if (idx > -1) next[idx] = { ...next[idx], ...op.payload };
+    } else if (op.op === "delete_dish" && op.dish_id) {
+      next = next.filter(d => d.id !== op.dish_id);
     }
   });
   return next;
 }
 
-// 双向同步入口：先将 POS 本地待传菜单变更（沽清/新增）增量推送到云端，再从云端拉取权威菜单刷新本地
+// 双向同步入口：先将 POS 本地待传菜单变更（沽清/新增/编辑/删除）增量推送到云端，再从云端拉取权威菜单刷新本地
 async function syncMenuBidirectional(isManual = true) {
   if (isManual && !requirePosCapability("sync_upload", "手动同步菜单")) return false;
   if (navigator.onLine === false) {
@@ -947,7 +1015,6 @@ async function syncMenuBidirectional(isManual = true) {
             const err = await res.json().catch(() => ({}));
             if (res.status === 401 || res.status === 403 || err.code === "42501") {
               if (isManual) alert(`上传沽清状态失败：${err.message || "当前账号无沽清权限"}`);
-              // 权限不足时移除该无效本地挂起项
               continue;
             }
             remainingOps.push(...posPendingMenuOps.slice(i));
@@ -970,10 +1037,44 @@ async function syncMenuBidirectional(isManual = true) {
             throw new Error(err.message || `HTTP ${res.status}`);
           }
           pushedCount += 1;
+        } else if (op.op === "edit_dish") {
+          const res = await authFetch(`${SUPABASE_URL}/menu?id=eq.${op.dish_id}`, {
+            method: "PATCH",
+            headers: HEADERS,
+            body: JSON.stringify(op.payload)
+          });
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            if (res.status === 401 || res.status === 403 || err.code === "42501") {
+              if (isManual) alert(`上传菜品修改失败：${err.message || "当前账号无修改菜品权限"}`);
+              continue;
+            }
+            remainingOps.push(...posPendingMenuOps.slice(i));
+            throw new Error(err.message || `HTTP ${res.status}`);
+          }
+          pushedCount += 1;
+        } else if (op.op === "delete_dish") {
+          const res = await authFetch(`${SUPABASE_URL}/menu?id=eq.${op.dish_id}`, {
+            method: "DELETE",
+            headers: HEADERS
+          });
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            if (res.status === 401 || res.status === 403 || err.code === "42501") {
+              if (isManual) alert(`上传菜品删除失败：${err.message || "当前账号无删除菜品权限"}`);
+              continue;
+            }
+            remainingOps.push(...posPendingMenuOps.slice(i));
+            throw new Error(err.message || `HTTP ${res.status}`);
+          }
+          pushedCount += 1;
         }
       }
       posPendingMenuOps = remainingOps;
       savePendingMenuOps();
+      if (pushedCount > 0) {
+        await bumpPosMenuVersion();
+      }
     } catch (e) {
       if (e.code === "POS_NOT_AUTHENTICATED" || e.code === "POS_SESSION_EXPIRED") {
         if (isManual) {
@@ -1008,9 +1109,10 @@ async function checkMenuVersionUpdate(isManual = false, forceFetch = false) {
     const cachedVer = localStorage.getItem(POS_STORAGE_KEY_MENU_VER) || "0";
 
     // 超轻量级联合心跳：一次只查 public.settings 中的几个标量键（约百字节），兼顾菜单热更新、线上来单监听与离线端权限下发
-    const res = await fetch(
+    const res = await posFetchWithTimeout(
       `${SUPABASE_URL}/settings?select=key,value&key=in.(menu_version,latest_online_order_id,packaging_fee,category_order,pos_offline_perms)`,
-      { headers: HEADERS }
+      { headers: HEADERS },
+      7000
     );
 
     let remoteVer = null;
@@ -1128,18 +1230,416 @@ async function fetchFullMenuFromServer(newVer) {
   return false;
 }
 
+function clearPosLongPressTimer() {
+  if (posLongPressState.timer) {
+    clearTimeout(posLongPressState.timer);
+    posLongPressState.timer = null;
+  }
+}
+
+function activateMenuJiggleInPlace() {
+  if (!isDishManageMode) return;
+  isMenuDeleteJiggleMode = true;
+
+  const catWrap = document.getElementById("posCategoryTabs");
+  if (catWrap) {
+    catWrap.querySelectorAll(".pos-cat-btn").forEach(btn => {
+      btn.classList.add("jiggle-delete");
+      const editHint = btn.querySelector(".pos-cat-edit-hint");
+      if (editHint) editHint.style.display = "none";
+      if (!btn.querySelector(".pos-cat-del-badge")) {
+        const badge = document.createElement("button");
+        badge.type = "button";
+        badge.className = "pos-cat-del-badge";
+        badge.dataset.catKey = btn.dataset.catKey || "";
+        badge.title = "删除此系列";
+        badge.innerHTML = `<svg class="pos-ico" style="width:12px;height:12px;" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+        badge.onclick = (ev) => {
+          ev.stopPropagation();
+          deletePosCategory(badge.dataset.catKey);
+        };
+        btn.insertBefore(badge, btn.firstChild);
+      }
+    });
+  }
+
+  const grid = document.getElementById("posDishGrid");
+  if (grid) {
+    grid.querySelectorAll(".pos-dish-card").forEach(card => {
+      card.classList.add("jiggle-delete");
+      if (!card.querySelector(".pos-card-del-badge")) {
+        const dishId = Number(card.dataset.dishId);
+        const badge = document.createElement("button");
+        badge.type = "button";
+        badge.className = "pos-card-del-badge";
+        badge.title = "删除此菜品";
+        badge.innerHTML = `<svg class="pos-ico" style="width:13px;height:13px;" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
+        badge.onclick = (ev) => {
+          ev.stopPropagation();
+          deletePosDish(dishId);
+        };
+        card.insertBefore(badge, card.firstChild);
+      }
+    });
+  }
+}
+
+function setMenuDeleteJiggleMode(enabled) {
+  const next = !!enabled && isDishManageMode;
+  if (isMenuDeleteJiggleMode === next) return;
+  if (next) {
+    activateMenuJiggleInPlace();
+    return;
+  }
+  isMenuDeleteJiggleMode = false;
+  renderCategoryTabs();
+  renderDishGrid();
+}
+
+function beginPosAndroidDrag(el, kind, startClientX, startClientY) {
+  if (!el || posLongPressState.dragging) return;
+  const container = document.getElementById(kind === "dish" ? "posDishGrid" : "posCategoryTabs");
+  if (!container) return;
+
+  posLongPressState.dragging = true;
+  posLongPressState.suppressClickUntil = Date.now() + 900;
+
+  const rect = el.getBoundingClientRect();
+  const offsetX = startClientX - rect.left;
+  const offsetY = startClientY - rect.top;
+
+  const ghost = el.cloneNode(true);
+  ghost.classList.remove("jiggle-delete");
+  ghost.classList.add("pos-drag-ghost");
+  ghost.style.width = `${rect.width}px`;
+  ghost.style.height = `${rect.height}px`;
+  ghost.style.left = `${startClientX - offsetX}px`;
+  ghost.style.top = `${startClientY - offsetY}px`;
+  document.body.appendChild(ghost);
+
+  el.classList.add("pos-drag-placeholder");
+
+  const selector = kind === "dish" ? ".pos-dish-card[data-dish-id]" : ".pos-cat-btn[data-cat-key]";
+  const getSig = () => Array.from(container.querySelectorAll(selector))
+    .map(node => kind === "dish" ? node.dataset.dishId : node.dataset.catKey)
+    .join("|");
+  const beforeSig = getSig();
+
+  const onDragMove = (ev) => {
+    ev.preventDefault();
+    const x = ev.clientX;
+    const y = ev.clientY;
+    ghost.style.left = `${x - offsetX}px`;
+    ghost.style.top = `${y - offsetY}px`;
+
+    const cRect = container.getBoundingClientRect();
+    if (kind === "dish") {
+      if (y < cRect.top + 46) container.scrollTop -= 14;
+      else if (y > cRect.bottom - 46) container.scrollTop += 14;
+
+      const siblings = Array.from(container.querySelectorAll(selector)).filter(s => s !== el);
+      for (const sib of siblings) {
+        const sr = sib.getBoundingClientRect();
+        if (x >= sr.left && x <= sr.right && y >= sr.top && y <= sr.bottom) {
+          const pos = el.compareDocumentPosition(sib);
+          if (pos & Node.DOCUMENT_POSITION_FOLLOWING) {
+            container.insertBefore(el, sib.nextSibling);
+          } else if (pos & Node.DOCUMENT_POSITION_PRECEDING) {
+            container.insertBefore(el, sib);
+          }
+          break;
+        }
+      }
+    } else {
+      if (x < cRect.left + 44) container.scrollLeft -= 14;
+      else if (x > cRect.right - 44) container.scrollLeft += 14;
+
+      const siblings = Array.from(container.querySelectorAll(selector)).filter(s => s !== el);
+      for (const sib of siblings) {
+        const sr = sib.getBoundingClientRect();
+        const midX = sr.left + sr.width / 2;
+        if (x < midX && (el.compareDocumentPosition(sib) & Node.DOCUMENT_POSITION_PRECEDING)) {
+          container.insertBefore(el, sib);
+          break;
+        }
+        if (x > midX && (el.compareDocumentPosition(sib) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+          container.insertBefore(el, sib.nextSibling);
+          break;
+        }
+      }
+    }
+  };
+
+  const finishDrag = async () => {
+    window.removeEventListener("pointermove", onDragMove);
+    window.removeEventListener("pointerup", finishDrag);
+    window.removeEventListener("pointercancel", finishDrag);
+    posLongPressState.dragging = false;
+    posLongPressState.suppressClickUntil = Date.now() + 450;
+    el.classList.remove("pos-drag-placeholder");
+    if (ghost.parentNode) ghost.parentNode.removeChild(ghost);
+
+    const afterSig = getSig();
+    if (afterSig !== beforeSig) {
+      if (kind === "dish") {
+        await savePosDishGridOrderFromDom();
+      } else {
+        await savePosCategoryOrderFromDom();
+      }
+    }
+  };
+
+  window.addEventListener("pointermove", onDragMove, { passive: false });
+  window.addEventListener("pointerup", finishDrag);
+  window.addEventListener("pointercancel", finishDrag);
+}
+
+function startPosAndroidPointerInteraction(e, kind) {
+  if (!isDishManageMode) return;
+  if (e && e.button && e.button !== 0) return;
+  if (e && e.target && e.target.closest(".pos-card-del-badge, .pos-cat-del-badge, .avail-toggle-btn")) return;
+
+  const el = e.currentTarget;
+  if (!el) return;
+  clearPosLongPressTimer();
+
+  const startX = e.clientX;
+  const startY = e.clientY;
+  let lastX = startX;
+  let lastY = startY;
+  let detached = false;
+
+  const cleanupWait = () => {
+    if (detached) return;
+    detached = true;
+    clearPosLongPressTimer();
+    window.removeEventListener("pointermove", onWaitMove);
+    window.removeEventListener("pointerup", onWaitEnd);
+    window.removeEventListener("pointercancel", onWaitEnd);
+  };
+
+  const onWaitMove = (ev) => {
+    lastX = ev.clientX;
+    lastY = ev.clientY;
+    const dx = Math.abs(lastX - startX);
+    const dy = Math.abs(lastY - startY);
+    if (isMenuDeleteJiggleMode) {
+      // 处于抖动编辑态时，拖动超过 7px 立即拖起卡片/系列排序
+      if (dx > 7 || dy > 7) {
+        cleanupWait();
+        beginPosAndroidDrag(el, kind, lastX, lastY);
+      }
+    } else if (dx > 10 || dy > 10) {
+      // 未进入抖动态时移动过大视为正常滑动浏览
+      cleanupWait();
+    }
+  };
+
+  const onWaitEnd = () => {
+    cleanupWait();
+  };
+
+  window.addEventListener("pointermove", onWaitMove, { passive: true });
+  window.addEventListener("pointerup", onWaitEnd);
+  window.addEventListener("pointercancel", onWaitEnd);
+
+  if (!isMenuDeleteJiggleMode) {
+    posLongPressState.timer = setTimeout(() => {
+      cleanupWait();
+      posLongPressState.suppressClickUntil = Date.now() + 700;
+      activateMenuJiggleInPlace();
+      try { if (navigator.vibrate) navigator.vibrate(25); } catch (err) {}
+      // 长按触发抖动后，保持按住继续移动即可直接拖放换位
+      beginPosAndroidDrag(el, kind, lastX, lastY);
+    }, 430);
+  }
+}
+
+async function savePosDishGridOrderFromDom() {
+  const grid = document.getElementById("posDishGrid");
+  if (!grid) return;
+  const orderedIds = Array.from(grid.querySelectorAll(".pos-dish-card[data-dish-id]"))
+    .map(el => Number(el.dataset.dishId))
+    .filter(n => !isNaN(n));
+  if (!orderedIds.length) return;
+
+  const changedRemote = [];
+  orderedIds.forEach((id, idx) => {
+    const newSort = (idx + 1) * 10;
+    const item = posMenuItems.find(d => d.id === id);
+    if (item && Number(item.sort_order ?? item.id ?? 0) !== newSort) {
+      item.sort_order = newSort;
+      if (id < 0) {
+        const addOp = posPendingMenuOps.find(x => x.op === "add_dish" && x.temp_id === id);
+        if (addOp) {
+          addOp.payload.sort_order = newSort;
+          addOp.local_item.sort_order = newSort;
+          savePendingMenuOps();
+        }
+      } else {
+        changedRemote.push({ id, sort_order: newSort });
+      }
+    }
+  });
+
+  sortPosMenuItemsLocal();
+  localStorage.setItem(POS_STORAGE_KEY_MENU, JSON.stringify(posMenuItems));
+  renderDishGrid();
+
+  if (!changedRemote.length) return;
+  if (navigator.onLine !== false && authSession) {
+    try {
+      const results = await Promise.all(changedRemote.map(u =>
+        authFetch(`${SUPABASE_URL}/menu?id=eq.${u.id}`, {
+          method: "PATCH",
+          headers: HEADERS,
+          body: JSON.stringify({ sort_order: u.sort_order })
+        })
+      ));
+      const failed = results.find(r => !r.ok);
+      if (failed) {
+        const err = await failed.json().catch(() => ({}));
+        if (failed.status === 401 || failed.status === 403 || err.code === "42501") {
+          alert(`同步菜品排序失败：${err.message || "当前账号无菜单排序权限"}`);
+          return;
+        }
+      }
+      await bumpPosMenuVersion();
+      showPosToast("菜品顺序已拖拽更新并同步云端", "success", 2000);
+      return;
+    } catch (e) {}
+  }
+
+  changedRemote.forEach(u => {
+    const item = posMenuItems.find(d => d.id === u.id);
+    if (!item) return;
+    posPendingMenuOps = posPendingMenuOps.filter(x => !(x.op === "edit_dish" && x.dish_id === u.id));
+    posPendingMenuOps.push({ op: "edit_dish", dish_id: u.id, payload: { sort_order: u.sort_order }, ts: Date.now() });
+  });
+  savePendingMenuOps();
+  showPosToast("菜品顺序已本地更新，联网后点“同步菜单”上传", "warn", 2500);
+}
+
+async function savePosCategoryOrderFromDom() {
+  const wrap = document.getElementById("posCategoryTabs");
+  if (!wrap) return;
+  const newKeys = Array.from(wrap.querySelectorAll(".pos-cat-btn[data-cat-key]"))
+    .map(el => el.dataset.catKey)
+    .filter(Boolean);
+  if (!newKeys.length) return;
+  posCategoryOrder = newKeys;
+  extractCategories();
+  renderCategoryTabs();
+  const synced = await savePosCategoryOrderRemote();
+  showPosToast(synced ? "系列顺序已拖拽更新并同步云端" : "系列顺序已本地更新", synced ? "success" : "info", 2000);
+}
+
+function isPosClickSuppressed() {
+  return Date.now() < posLongPressState.suppressClickUntil;
+}
+
+async function bumpPosMenuVersion() {
+  if (navigator.onLine === false || !authSession) return false;
+  try {
+    const newVer = String(Date.now());
+    const res = await authFetch(`${SUPABASE_URL}/settings`, {
+      method: "POST",
+      headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
+      body: JSON.stringify([{ key: "menu_version", value: newVer }])
+    });
+    if (res.ok) {
+      localStorage.setItem(POS_STORAGE_KEY_MENU_VER, newVer);
+      return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
+async function savePosCategoryOrderRemote() {
+  localStorage.setItem(POS_STORAGE_KEY_CAT_ORDER, JSON.stringify(posCategoryOrder));
+  if (navigator.onLine === false || !authSession) return false;
+  try {
+    const res = await authFetch(`${SUPABASE_URL}/settings`, {
+      method: "POST",
+      headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
+      body: JSON.stringify([{ key: "category_order", value: JSON.stringify(posCategoryOrder) }])
+    });
+    if (res.ok) {
+      await bumpPosMenuVersion();
+      return true;
+    }
+    const err = await res.json().catch(() => ({}));
+    if (res.status === 401 || res.status === 403 || err.code === "42501") {
+      alert(`同步系列顺序失败：${err.message || "当前账号无菜单排序权限"}`);
+    }
+  } catch (e) {}
+  return false;
+}
+
+function sortPosMenuItemsLocal() {
+  posMenuItems.sort((a, b) => {
+    const sa = Number(a.sort_order ?? a.id ?? 0);
+    const sb = Number(b.sort_order ?? b.id ?? 0);
+    if (sa !== sb) return sa - sb;
+    return Number(a.id || 0) - Number(b.id || 0);
+  });
+}
+
 function renderCategoryTabs() {
   const wrap = document.getElementById("posCategoryTabs");
   if (!wrap) return;
+  let html = "";
   if (!posCategories.length) {
-    wrap.innerHTML = `<span style="color:#94a3b8;font-size:13px;padding:8px;">暂无菜单分类</span>`;
-    return;
+    html = `<span style="color:#94a3b8;font-size:13px;padding:8px;">暂无菜单系列</span>`;
+  } else {
+    html = posCategories.map(cat => {
+      const isActive = cat.key === currentCategory;
+      const cls = [
+        "pos-cat-btn",
+        isActive ? "active" : "",
+        isDishManageMode ? "edit-mode" : "",
+        (isDishManageMode && isMenuDeleteJiggleMode) ? "jiggle-delete" : ""
+      ].filter(Boolean).join(" ");
+      const editHint = (isDishManageMode && isActive && !isMenuDeleteJiggleMode)
+        ? `<span class="pos-cat-edit-hint" title="点击编辑当前系列"><svg class="pos-ico" style="width:13px;height:13px;" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg></span>`
+        : "";
+      const delBadge = (isDishManageMode && isMenuDeleteJiggleMode)
+        ? `<button type="button" class="pos-cat-del-badge" data-cat-key="${escHtml(cat.key)}" title="删除此系列" onclick="event.stopPropagation(); deletePosCategory(this.dataset.catKey)"><svg class="pos-ico" style="width:12px;height:12px;" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>`
+        : "";
+      return `
+        <button type="button" class="${cls}" data-cat-key="${escHtml(cat.key)}"
+          onclick="handlePosCategoryClick(this.dataset.catKey)"
+          onpointerdown="startPosAndroidPointerInteraction(event, 'cat')"
+          oncontextmenu="if(isDishManageMode){event.preventDefault();setMenuDeleteJiggleMode(true);}">
+          ${delBadge}${escHtml(cat.label)}${editHint}
+        </button>
+      `;
+    }).join("");
   }
-  wrap.innerHTML = posCategories.map(cat => `
-    <button type="button" class="pos-cat-btn ${cat.key === currentCategory ? "active" : ""}" data-cat-key="${escHtml(cat.key)}" onclick="switchCategory(this.dataset.catKey)">
-      ${escHtml(cat.label)}
-    </button>
-  `).join("");
+
+  if (isDishManageMode) {
+    html += `
+      <button type="button" class="pos-cat-add-btn" title="新建菜品系列" onclick="openPosCategoryModal('')">
+        <svg class="pos-ico" style="width:18px;height:18px;" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      </button>
+    `;
+  }
+  wrap.innerHTML = html;
+}
+
+function handlePosCategoryClick(catKey) {
+  if (isPosClickSuppressed()) return;
+  if (isDishManageMode) {
+    if (isMenuDeleteJiggleMode) {
+      setMenuDeleteJiggleMode(false);
+      return;
+    }
+    if (catKey === currentCategory) {
+      openPosCategoryModal(catKey);
+      return;
+    }
+  }
+  switchCategory(catKey);
 }
 
 function switchCategory(catKey) {
@@ -1148,18 +1648,77 @@ function switchCategory(catKey) {
   renderDishGrid();
 }
 
+function updatePosMenuModeToolbarUI() {
+  const soldBtn = document.getElementById("btnQuickSoldout");
+  const soldTxt = document.getElementById("posQuickSoldoutText");
+  const editBtn = document.getElementById("btnToggleDishManage");
+  const editTxt = document.getElementById("posToggleDishManageText");
+
+  if (soldBtn) soldBtn.classList.toggle("soldout-active", isQuickSoldoutMode);
+  if (soldTxt) soldTxt.textContent = isQuickSoldoutMode ? "完成沽清" : "快捷沽清";
+  if (editBtn) editBtn.classList.toggle("active", isDishManageMode);
+  if (editTxt) editTxt.textContent = isDishManageMode ? "完成编辑" : "菜单编辑";
+}
+
+function exitAllPosMenuModes(silentRender = false) {
+  isDishManageMode = false;
+  isQuickSoldoutMode = false;
+  isMenuDeleteJiggleMode = false;
+  clearPosLongPressTimer();
+  updatePosMenuModeToolbarUI();
+  if (!silentRender || typeof renderCategoryTabs === "function") renderCategoryTabs();
+  if (!silentRender || typeof renderDishGrid === "function") renderDishGrid();
+}
+
+function toggleQuickSoldoutMode(forceState) {
+  const nextState = (typeof forceState === "boolean") ? forceState : !isQuickSoldoutMode;
+  if (nextState && !requirePosCapability("dish_manage", "切换菜品沽清状态")) return;
+  isQuickSoldoutMode = nextState;
+  if (isQuickSoldoutMode) {
+    isDishManageMode = false;
+    isMenuDeleteJiggleMode = false;
+    clearPosLongPressTimer();
+  }
+  updatePosMenuModeToolbarUI();
+  renderCategoryTabs();
+  renderDishGrid();
+}
+
 function toggleDishManageMode(forceState) {
   const nextState = (typeof forceState === "boolean") ? forceState : !isDishManageMode;
-  if (nextState && !requirePosCapability("dish_manage", "管理菜品沽清状态")) return;
+  if (nextState && !requirePosCapability("dish_manage", "进入菜单视觉编辑模式")) return;
   isDishManageMode = nextState;
-  const btn = document.getElementById("btnToggleDishManage");
-  const banner = document.getElementById("posDishManageBanner");
-  if (btn) {
-    btn.classList.toggle("active", isDishManageMode);
-    btn.textContent = isDishManageMode ? "完成沽清" : "沽清管理";
+  if (isDishManageMode) {
+    isQuickSoldoutMode = false;
+  } else {
+    isMenuDeleteJiggleMode = false;
+    clearPosLongPressTimer();
   }
-  if (banner) banner.style.display = isDishManageMode ? "flex" : "none";
+  updatePosMenuModeToolbarUI();
+  renderCategoryTabs();
   renderDishGrid();
+}
+
+async function batchSetPosCategoryAvailability(availVal, targetCatKey = currentCategory) {
+  if (!requirePosCapability("dish_manage", "批量修改菜品在售/沽清状态")) return;
+  const catKey = String(targetCatKey || "");
+  if (!catKey) return;
+  const targets = posMenuItems.filter(d => String(d.category || "Другое") === catKey);
+  if (!targets.length) {
+    showPosToast("当前系列下暂无菜品", "info", 1600);
+    return;
+  }
+  const catObj = posCategories.find(c => c.key === catKey);
+  const label = (catObj && catObj.label) || catKey;
+  const actionLabel = availVal ? "恢复全部在售" : "全部设为已沽清";
+  if (!confirm(`确定将系列「${label}」下共 ${targets.length} 道菜品${actionLabel}吗？`)) return;
+
+  for (const item of targets) {
+    if (Boolean(item.available !== false) !== !!availVal) {
+      await togglePosDishAvailability(item.id);
+    }
+  }
+  showPosToast(`已将「${label}」${actionLabel}`, "success", 2200);
 }
 
 function renderDishGrid() {
@@ -1167,31 +1726,78 @@ function renderDishGrid() {
   if (!grid) return;
   const filtered = posMenuItems.filter(it => String(it.category || "Другое") === currentCategory);
 
-  if (!filtered.length) {
-    grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:#94a3b8;padding:40px 0;">该分类下暂无菜品</div>`;
+  if (!filtered.length && !isDishManageMode) {
+    grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;color:#94a3b8;padding:40px 0;">该系列下暂无菜品</div>`;
     return;
   }
 
-  grid.innerHTML = filtered.map(item => {
+  let cardsHtml = filtered.map(item => {
     const isAvail = item.available !== false;
-    const badgeHtml = isDishManageMode
-      ? (isAvail
-        ? '<span class="dish-card-badge avail-pill">点击沽清</span>'
-        : '<span class="dish-card-badge">已售罄 · 点击恢复</span>')
-      : (isAvail ? "" : '<span class="dish-card-badge">已售罄</span>');
+    const imgUrl = safeHttpUrl(item.image_url);
+    const titleZh = String(item.name_zh || item.name || "未命名");
+    const titleCompactCls = titleZh.length >= (imgUrl ? 6 : 9) ? "compact" : "";
+
+    let badgeHtml = "";
+    if (isQuickSoldoutMode) {
+      badgeHtml = `<span class="dish-card-badge ${isAvail ? "avail-pill" : ""}">${isAvail ? "在售 · 点沽清" : "已沽清 · 点恢复"}</span>`;
+    } else if (isDishManageMode) {
+      badgeHtml = `<button type="button" class="dish-card-badge avail-toggle-btn ${isAvail ? "avail-pill" : ""}" title="一键切换在售/沽清" onclick="event.stopPropagation(); togglePosDishAvailability(${Number(item.id)})">${isAvail ? "在售" : "已沽清"}</button>`;
+    } else if (!isAvail) {
+      badgeHtml = `<span class="dish-card-badge">已售罄</span>`;
+    }
+
+    const miniTags = [];
+    if (item.is_hot) miniTags.push(`<span class="dish-mini-tag hot">招牌</span>`);
+    if (item.has_spice) miniTags.push(`<span class="dish-mini-tag spice">可选辣</span>`);
+    if (item.is_addon) miniTags.push(`<span class="dish-mini-tag addon">配菜</span>`);
+
+    const delBadgeHtml = (isDishManageMode && isMenuDeleteJiggleMode)
+      ? `<button type="button" class="pos-card-del-badge" title="删除此菜品" onclick="event.stopPropagation(); deletePosDish(${Number(item.id)})"><svg class="pos-ico" style="width:13px;height:13px;" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>`
+      : "";
+
+    const cardCls = [
+      "pos-dish-card",
+      isAvail ? "" : "soldout",
+      isQuickSoldoutMode ? "soldout-mode" : "",
+      isDishManageMode ? "manage-mode" : "",
+      (isDishManageMode && isMenuDeleteJiggleMode) ? "jiggle-delete" : ""
+    ].filter(Boolean).join(" ");
+
     return `
-      <div class="pos-dish-card ${isAvail ? "" : "soldout"} ${isDishManageMode ? "manage-mode" : ""}" onclick="handleDishClick(${item.id})">
-        <div>
-          <div class="dish-card-name-zh">${escHtml(item.name_zh || item.name || "")}</div>
-          <div class="dish-card-name-ru">${escHtml(item.name || "")}</div>
+      <div class="${cardCls}" data-dish-id="${Number(item.id)}"
+        onclick="handleDishClick(${Number(item.id)})"
+        onpointerdown="startPosAndroidPointerInteraction(event, 'dish')"
+        oncontextmenu="if(isDishManageMode){event.preventDefault();setMenuDeleteJiggleMode(true);}">
+        ${delBadgeHtml}
+        <div class="pos-dish-card-top">
+          <div class="pos-dish-card-titlewrap">
+            <div class="dish-card-name-zh ${titleCompactCls}">${escHtml(titleZh)}</div>
+            <div class="dish-card-name-ru">${escHtml(item.name || "")}</div>
+          </div>
+          ${imgUrl ? `<img class="pos-dish-card-thumb" src="${escHtml(imgUrl)}" alt="" loading="lazy" />` : ""}
         </div>
         <div class="dish-card-footer">
-          <span class="dish-card-price">${item.price} ₽</span>
-          ${badgeHtml}
+          <span class="dish-card-price">${Number(item.price || 0)} ₽</span>
+          <div class="pos-dish-footer-right">
+            ${miniTags.join("")}${badgeHtml}
+          </div>
         </div>
       </div>
     `;
   }).join("");
+
+  if (isDishManageMode) {
+    cardsHtml += `
+      <button type="button" class="pos-dish-add-tile" onclick="openPosAddDishModal()" title="在此系列中添加新菜品">
+        <span class="pos-dish-add-iconbox">
+          <svg class="pos-ico" style="width:28px;height:28px;stroke-width:2.2;" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </span>
+        <span class="pos-dish-add-label">添加</span>
+      </button>
+    `;
+  }
+
+  grid.innerHTML = cardsHtml;
 }
 
 async function togglePosDishAvailability(dishId) {
@@ -1200,7 +1806,6 @@ async function togglePosDishAvailability(dishId) {
   const nextAvail = dish.available === false;
   const label = dish.name_zh || dish.name || `#${dishId}`;
 
-  // 本地暂未上云的临时菜品直接改本地队列即可
   if (dishId < 0) {
     dish.available = nextAvail;
     const op = posPendingMenuOps.find(x => x.op === "add_dish" && x.temp_id === dishId);
@@ -1246,7 +1851,6 @@ async function togglePosDishAvailability(dishId) {
     } catch (e) {}
   }
 
-  // 离线或未登录时本地生效，并记入待上传菜单队列
   dish.available = nextAvail;
   localStorage.setItem(POS_STORAGE_KEY_MENU, JSON.stringify(posMenuItems));
   posPendingMenuOps = posPendingMenuOps.filter(x => !(x.op === "toggle_avail" && x.dish_id === dishId));
@@ -1256,32 +1860,189 @@ async function togglePosDishAvailability(dishId) {
   showPosToast(`「${label}」已本地${nextAvail ? "恢复在售" : "设为沽清"}（联网后点“同步菜单”上传）`, "warn", 2500);
 }
 
-// POS 快捷加菜弹窗逻辑
-function openPosAddDishModal() {
-  if (!requirePosCapability("dish_manage", "新增菜品")) return;
-  const sel = document.getElementById("posNewDishCatSelect");
-  if (sel) {
-    const opts = posCategories.map(c => `<option value="${escHtml(c.key)}">${escHtml(c.label)}${c.label !== c.key ? ` (${escHtml(c.key)})` : ""}</option>`).join("");
-    sel.innerHTML = opts + `<option value="__NEW__">+ 新建分类...</option>`;
-    if (currentCategory && posCategories.some(c => c.key === currentCategory)) {
-      sel.value = currentCategory;
-    }
-  }
-  ["posNewDishNameZh", "posNewDishNameRu", "posNewDishPrice", "posNewDishCatZh", "posNewDishCatRu"].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.value = "";
+// 图片压缩与 Supabase Storage 上传（对齐 Admin 逻辑）
+function compressPosImageFile(file, maxWidth = 1000) {
+  return new Promise((resolve, reject) => {
+    const objUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objUrl);
+      let w = img.naturalWidth || img.width;
+      let h = img.naturalHeight || img.height;
+      if (w > maxWidth) {
+        h = Math.round(h * (maxWidth / w));
+        w = maxWidth;
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, w, h);
+      canvas.toBlob(blob => {
+        if (blob) resolve(blob);
+        else reject(new Error("图片压缩失败"));
+      }, "image/jpeg", 0.84);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+      reject(new Error("无法读取该图片文件"));
+    };
+    img.src = objUrl;
   });
-  document.getElementById("posNewDishHasSpice").checked = false;
-  document.getElementById("posNewDishIsHot").checked = false;
-  document.getElementById("posNewDishAvailable").checked = true;
-  document.getElementById("posNewDishStatus").textContent = "";
-  onPosDishCatSelectChange();
+}
+
+async function uploadPosDishImage(inputEl) {
+  const file = inputEl && inputEl.files && inputEl.files[0];
+  if (!file) return;
+  if (!authSession) {
+    inputEl.value = "";
+    alert("上传图片需要先登录收银员/管理员账号！");
+    openPosLoginModal(false);
+    return;
+  }
+  const stEl = document.getElementById("posDishImgStatus");
+  if (stEl) { stEl.style.color = "#2563eb"; stEl.textContent = "正在压缩并上传..."; }
+  try {
+    const blob = await compressPosImageFile(file, 1000);
+    const objectPath = `dishes/dish_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.jpg`;
+    const res = await authFetch(`${SUPABASE_ORIGIN}/storage/v1/object/${SUPABASE_STORAGE_BUCKET}/${objectPath}`, {
+      method: "POST",
+      headers: {
+        "apikey": SUPABASE_KEY,
+        "Content-Type": blob.type || "image/jpeg",
+        "x-upsert": "true"
+      },
+      body: blob
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || err.error || `HTTP ${res.status}`);
+    }
+    const publicUrl = `${SUPABASE_ORIGIN}/storage/v1/object/public/${SUPABASE_STORAGE_BUCKET}/${objectPath}`;
+    const urlInput = document.getElementById("posNewDishImgUrl");
+    if (urlInput) urlInput.value = publicUrl;
+    syncPosDishImgPreview();
+    if (stEl) { stEl.style.color = "#16a34a"; stEl.textContent = "已上传至云端，记得点保存"; }
+  } catch (e) {
+    if (stEl) { stEl.style.color = "#dc2626"; stEl.textContent = e.message || "上传失败"; }
+    alert(`上传图片失败：${e.message || "网络异常"}`);
+  } finally {
+    inputEl.value = "";
+  }
+}
+
+function syncPosDishImgPreview() {
+  const url = safeHttpUrl(document.getElementById("posNewDishImgUrl")?.value || "");
+  const box = document.getElementById("posDishImgPreview");
+  if (!box) return;
+  box.innerHTML = url ? `<img src="${escHtml(url)}" alt="菜品预览" />` : "无图";
+}
+
+function clearPosDishImage() {
+  const urlInput = document.getElementById("posNewDishImgUrl");
+  const stEl = document.getElementById("posDishImgStatus");
+  if (urlInput) urlInput.value = "";
+  if (stEl) stEl.textContent = "";
+  syncPosDishImgPreview();
+}
+
+function populatePosDishCatSelect(targetCatKey) {
+  const sel = document.getElementById("posNewDishCatSelect");
+  if (!sel) return;
+  const opts = posCategories.map(c =>
+    `<option value="${escHtml(c.key)}">${escHtml(c.label)}${c.label !== c.key ? ` (${escHtml(c.key)})` : ""}</option>`
+  ).join("");
+  sel.innerHTML = opts + `<option value="__NEW__">+ 新建系列...</option>`;
+  if (targetCatKey && posCategories.some(c => c.key === targetCatKey)) {
+    sel.value = targetCatKey;
+  } else if (posCategories.length && !targetCatKey) {
+    sel.value = posCategories[0].key;
+  } else {
+    sel.value = "__NEW__";
+  }
+}
+
+// POS 全字段菜品编辑与新增弹窗逻辑
+function openPosDishEditor(dishId) {
+  if (!requirePosCapability("dish_manage", "编辑菜品信息")) return;
+  const dish = posMenuItems.find(d => d.id === dishId);
+  if (!dish) return;
+  openPosAddDishModal(dish);
+}
+
+function openPosAddDishModal(editOrPrefillDish = null) {
+  if (!requirePosCapability("dish_manage", editOrPrefillDish && editOrPrefillDish.id ? "编辑菜品" : "新增菜品")) return;
+  const isEdit = !!(editOrPrefillDish && editOrPrefillDish.id !== undefined && editOrPrefillDish.id !== null);
+  editingDishId = isEdit ? editOrPrefillDish.id : null;
+
+  const titleEl = document.getElementById("posDishModalTitle");
+  if (titleEl) {
+    titleEl.textContent = isEdit
+      ? `编辑菜品：${editOrPrefillDish.name_zh || editOrPrefillDish.name || `#${editingDishId}`}`
+      : "+ 添加新菜品";
+  }
+
+  const targetCat = (editOrPrefillDish && editOrPrefillDish.category) ? String(editOrPrefillDish.category) : currentCategory;
+  populatePosDishCatSelect(targetCat);
+
+  const src = editOrPrefillDish || {};
+  document.getElementById("posNewDishNameZh").value = src.name_zh || "";
+  document.getElementById("posNewDishNameRu").value = src.name || "";
+  document.getElementById("posNewDishPrice").value = src.price ? String(src.price) : "";
+  document.getElementById("posNewDishDescZh").value = src.description_zh || "";
+  document.getElementById("posNewDishDescRu").value = src.description || "";
+  document.getElementById("posNewDishImgUrl").value = src.image_url || "";
+
+  document.getElementById("posNewDishAvailable").checked = src.available !== false;
+  document.getElementById("posNewDishIsHot").checked = !!src.is_hot;
+  document.getElementById("posNewDishHasSpice").checked = !!src.has_spice;
+  document.getElementById("posNewDishIncludeStats").checked = src.include_in_stats !== false;
+
+  if (src.category || src.category_zh) {
+    document.getElementById("posNewDishCatZh").value = src.category_zh || src.category || "";
+    document.getElementById("posNewDishCatRu").value = src.category || "";
+  } else {
+    onPosDishCatSelectChange();
+  }
+
+  syncPosDishImgPreview();
+  const imgSt = document.getElementById("posDishImgStatus");
+  if (imgSt) imgSt.textContent = "";
+  const stEl = document.getElementById("posNewDishStatus");
+  if (stEl) stEl.textContent = "";
+
+  const dupBtn = document.getElementById("btnPosDishDuplicate");
+  const delBtn = document.getElementById("btnPosDishDelete");
+  const submitBtn = document.getElementById("btnPosAddDishSubmit");
+  if (dupBtn) dupBtn.style.display = isEdit ? "inline-flex" : "none";
+  if (delBtn) delBtn.style.display = isEdit ? "inline-flex" : "none";
+  if (submitBtn) submitBtn.textContent = isEdit ? "保存修改并同步" : "保存并同步上架";
+
   document.getElementById("posAddDishModal").classList.add("open");
   setTimeout(() => document.getElementById("posNewDishNameZh")?.focus(), 60);
 }
 
 function closePosAddDishModal() {
+  editingDishId = null;
   document.getElementById("posAddDishModal").classList.remove("open");
+}
+
+function duplicatePosDishFromEditor() {
+  if (!editingDishId) return;
+  const origNameZh = document.getElementById("posNewDishNameZh").value.trim();
+  const origNameRu = document.getElementById("posNewDishNameRu").value.trim();
+  editingDishId = null;
+  document.getElementById("posDishModalTitle").textContent = "+ 复制为新菜品";
+  document.getElementById("posNewDishNameZh").value = origNameZh ? `${origNameZh} (新)` : "";
+  document.getElementById("posNewDishNameRu").value = origNameRu ? `${origNameRu} (new)` : "";
+  const dupBtn = document.getElementById("btnPosDishDuplicate");
+  const delBtn = document.getElementById("btnPosDishDelete");
+  const submitBtn = document.getElementById("btnPosAddDishSubmit");
+  if (dupBtn) dupBtn.style.display = "none";
+  if (delBtn) delBtn.style.display = "none";
+  if (submitBtn) submitBtn.textContent = "保存并同步上架";
+  const stEl = document.getElementById("posNewDishStatus");
+  if (stEl) { stEl.style.color = "#0284C7"; stEl.textContent = "已转为新建草稿，请核对名称与价格后点“保存并同步上架”"; }
 }
 
 function onPosDishCatSelectChange() {
@@ -1291,7 +2052,8 @@ function onPosDishCatSelectChange() {
   if (!sel || !zhEl || !ruEl) return;
   if (sel.value && sel.value !== "__NEW__") {
     const matched = posMenuItems.find(x => String(x.category || "") === sel.value);
-    zhEl.value = (matched && matched.category_zh) ? matched.category_zh : sel.value;
+    const customCat = posCategories.find(c => c.key === sel.value);
+    zhEl.value = (matched && matched.category_zh) ? matched.category_zh : ((customCat && customCat.label) || sel.value);
     ruEl.value = sel.value;
   } else if (sel.value === "__NEW__") {
     zhEl.value = "";
@@ -1303,9 +2065,10 @@ function onPosDishCatSelectChange() {
 async function aiTranslatePosNewDish() {
   const nameZh = document.getElementById("posNewDishNameZh").value.trim();
   const catZh = document.getElementById("posNewDishCatZh").value.trim();
+  const descZh = document.getElementById("posNewDishDescZh").value.trim();
   const stEl = document.getElementById("posNewDishStatus");
-  if (!nameZh && !catZh) {
-    if (stEl) { stEl.style.color = "#dc2626"; stEl.textContent = "请先填写中文菜名"; }
+  if (!nameZh && !catZh && !descZh) {
+    if (stEl) { stEl.style.color = "#dc2626"; stEl.textContent = "请先填写中文菜名或简介"; }
     return;
   }
   const btn = document.getElementById("btnPosAiTransDish");
@@ -1316,7 +2079,8 @@ async function aiTranslatePosNewDish() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         name_zh: nameZh,
-        category_zh: document.getElementById("posNewDishCatRu").value.trim() ? "" : catZh
+        category_zh: document.getElementById("posNewDishCatRu").value.trim() ? "" : catZh,
+        description_zh: descZh
       })
     });
     const data = await res.json().catch(() => ({}));
@@ -1327,11 +2091,14 @@ async function aiTranslatePosNewDish() {
     if (data.category_ru && !document.getElementById("posNewDishCatRu").value.trim()) {
       document.getElementById("posNewDishCatRu").value = data.category_ru;
     }
-    if (stEl) { stEl.style.color = "#15803d"; stEl.textContent = `✅ AI 翻译完成 (${data.provider || "AI"})`; }
+    if (data.description_ru && !document.getElementById("posNewDishDescRu").value.trim()) {
+      document.getElementById("posNewDishDescRu").value = data.description_ru;
+    }
+    if (stEl) { stEl.style.color = "#15803d"; stEl.textContent = `AI 翻译完成 (${data.provider || "AI"})`; }
   } catch (e) {
     if (stEl) { stEl.style.color = "#dc2626"; stEl.textContent = "AI 翻译暂不可用，可直接保存（中文兜底）"; }
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "AI翻译"; }
+    if (btn) { btn.disabled = false; btn.textContent = "AI 翻译"; }
   }
 }
 
@@ -1341,31 +2108,42 @@ async function submitPosNewDish() {
   const price = Math.round(Number(document.getElementById("posNewDishPrice").value) || 0);
   const catZh = document.getElementById("posNewDishCatZh").value.trim() || "精品新菜";
   let catRu = document.getElementById("posNewDishCatRu").value.trim();
-  const hasSpice = document.getElementById("posNewDishHasSpice").checked;
+  const descZh = document.getElementById("posNewDishDescZh").value.trim();
+  let descRu = document.getElementById("posNewDishDescRu").value.trim();
+  const imageUrl = safeHttpUrl(document.getElementById("posNewDishImgUrl").value.trim()) || "";
   const isHot = document.getElementById("posNewDishIsHot").checked;
+  const hasSpice = document.getElementById("posNewDishHasSpice").checked;
   const available = document.getElementById("posNewDishAvailable").checked;
+  const includeInStats = document.getElementById("posNewDishIncludeStats").checked;
   const stEl = document.getElementById("posNewDishStatus");
 
   if (!nameZh && !nameRu) return alert("请至少填写中文菜名或俄文菜名");
   if (!price || price <= 0) return alert("请填写有效价格");
 
+  const isEdit = editingDishId !== null && editingDishId !== undefined;
+  const existingDish = isEdit ? posMenuItems.find(d => d.id === editingDishId) : null;
+  const isAddon = existingDish ? !!existingDish.is_addon : false;
   const btn = document.getElementById("btnPosAddDishSubmit");
   if (btn) { btn.disabled = true; btn.textContent = "保存中..."; }
 
   try {
-    // 若在线且已登录、未填俄文，尝试自动 AI 翻译补全
-    if ((!nameRu || !catRu) && navigator.onLine !== false && authSession) {
+    if ((!nameRu || !catRu || (descZh && !descRu)) && navigator.onLine !== false && authSession) {
       try {
-        if (stEl) { stEl.style.color = "#2563eb"; stEl.textContent = "⏳ 正在尝试 AI 自动生成俄文..."; }
+        if (stEl) { stEl.style.color = "#2563eb"; stEl.textContent = "正在尝试 AI 自动生成俄文..."; }
         const trRes = await authFetch(`${SUPABASE_ORIGIN}/functions/v1/translate-menu-ru`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name_zh: nameRu ? "" : nameZh, category_zh: catRu ? "" : catZh })
+          body: JSON.stringify({
+            name_zh: nameRu ? "" : nameZh,
+            category_zh: catRu ? "" : catZh,
+            description_zh: descRu ? "" : descZh
+          })
         });
         const tr = await trRes.json().catch(() => ({}));
         if (trRes.ok && tr && tr.ok) {
           if (!nameRu && tr.name_ru) nameRu = tr.name_ru;
           if (!catRu && tr.category_ru) catRu = tr.category_ru;
+          if (!descRu && tr.description_ru) descRu = tr.description_ru;
         }
       } catch (e) {}
     }
@@ -1375,6 +2153,9 @@ async function submitPosNewDish() {
     const maxSort = posMenuItems
       .filter(i => String(i.category || "") === finalCatRu)
       .reduce((m, i) => Math.max(m, Number(i.sort_order) || Number(i.id) || 0), 0);
+    const sortOrder = (existingDish && existingDish.sort_order !== undefined && existingDish.sort_order !== null)
+      ? Math.round(Number(existingDish.sort_order))
+      : (maxSort + 10);
 
     const payload = {
       name: finalNameRu,
@@ -1382,17 +2163,91 @@ async function submitPosNewDish() {
       category: finalCatRu,
       category_zh: catZh,
       price,
-      description: "",
-      description_zh: "",
-      image_url: "",
+      description: descRu || descZh,
+      description_zh: descZh,
+      image_url: imageUrl,
       is_hot: isHot,
-      is_addon: false,
+      is_addon: isAddon,
       has_spice: hasSpice,
       available,
-      include_in_stats: true,
-      sort_order: maxSort + 10
+      include_in_stats: includeInStats,
+      sort_order: sortOrder
     };
 
+    if (isEdit) {
+      const targetId = editingDishId;
+      if (targetId < 0) {
+        const idx = posMenuItems.findIndex(d => d.id === targetId);
+        if (idx > -1) posMenuItems[idx] = { ...posMenuItems[idx], ...payload };
+        const op = posPendingMenuOps.find(x => x.op === "add_dish" && x.temp_id === targetId);
+        if (op) {
+          op.payload = payload;
+          op.local_item = { ...payload, id: targetId };
+          savePendingMenuOps();
+        }
+        sortPosMenuItemsLocal();
+        localStorage.setItem(POS_STORAGE_KEY_MENU, JSON.stringify(posMenuItems));
+        currentCategory = finalCatRu;
+        extractCategories();
+        renderCategoryTabs();
+        renderDishGrid();
+        closePosAddDishModal();
+        showPosToast(`菜品「${nameZh || finalNameRu}」已在本地更新`, "info", 2400);
+        return;
+      }
+
+      if (navigator.onLine !== false && authSession) {
+        const res = await authFetch(`${SUPABASE_URL}/menu?id=eq.${targetId}`, {
+          method: "PATCH",
+          headers: { ...HEADERS, "Prefer": "return=representation" },
+          body: JSON.stringify(payload)
+        });
+        if (res.ok) {
+          const updatedArr = await res.json().catch(() => []);
+          const updated = Array.isArray(updatedArr) ? updatedArr[0] : updatedArr;
+          const idx = posMenuItems.findIndex(d => d.id === targetId);
+          if (idx > -1) posMenuItems[idx] = updated || { ...posMenuItems[idx], ...payload };
+          sortPosMenuItemsLocal();
+          localStorage.setItem(POS_STORAGE_KEY_MENU, JSON.stringify(posMenuItems));
+          currentCategory = finalCatRu;
+          extractCategories();
+          renderCategoryTabs();
+          renderDishGrid();
+          closePosAddDishModal();
+          await bumpPosMenuVersion();
+          showPosToast(`菜品「${nameZh || finalNameRu}」已保存并同步至云端`, "success", 2600);
+          return;
+        }
+        const err = await res.json().catch(() => ({}));
+        if (res.status === 401 || res.status === 403 || err.code === "42501") {
+          alert(`修改菜品失败：${err.message || "当前账号无修改菜品或调价权限，请联系店主开通"}`);
+          return;
+        }
+      }
+
+      if (!authSession && navigator.onLine !== false) {
+        openPosLoginModal(false);
+        alert("修改完整菜品信息或价格需要登录收银员/管理员账号！");
+        return;
+      }
+
+      const idx = posMenuItems.findIndex(d => d.id === targetId);
+      if (idx > -1) posMenuItems[idx] = { ...posMenuItems[idx], ...payload };
+      sortPosMenuItemsLocal();
+      localStorage.setItem(POS_STORAGE_KEY_MENU, JSON.stringify(posMenuItems));
+      posPendingMenuOps = posPendingMenuOps.filter(x => !(x.op === "edit_dish" && x.dish_id === targetId));
+      posPendingMenuOps.push({ op: "edit_dish", dish_id: targetId, payload, ts: Date.now() });
+      savePendingMenuOps();
+      currentCategory = finalCatRu;
+      extractCategories();
+      renderCategoryTabs();
+      renderDishGrid();
+      closePosAddDishModal();
+      showPosToast(`菜品「${nameZh || finalNameRu}」已本地更新，联网后点“同步菜单”上传`, "warn", 3000);
+      return;
+    }
+
+    // 新增菜品
     if (navigator.onLine !== false && authSession) {
       const res = await authFetch(`${SUPABASE_URL}/menu`, {
         method: "POST",
@@ -1403,13 +2258,15 @@ async function submitPosNewDish() {
         const createdArr = await res.json().catch(() => []);
         const created = Array.isArray(createdArr) ? createdArr[0] : createdArr;
         if (created) posMenuItems.push(created);
+        sortPosMenuItemsLocal();
         localStorage.setItem(POS_STORAGE_KEY_MENU, JSON.stringify(posMenuItems));
         currentCategory = finalCatRu;
         extractCategories();
         renderCategoryTabs();
         renderDishGrid();
         closePosAddDishModal();
-        showPosToast(`✅ 新菜品「${nameZh || finalNameRu}」已添加并同步至云端`, "success", 2800);
+        await bumpPosMenuVersion();
+        showPosToast(`新菜品「${nameZh || finalNameRu}」已添加并同步至云端`, "success", 2800);
         return;
       }
       const err = await res.json().catch(() => ({}));
@@ -1419,10 +2276,16 @@ async function submitPosNewDish() {
       }
     }
 
-    // 离线或无网络时先入本地暂存，待点「同步菜单」推送上云
+    if (!authSession && navigator.onLine !== false) {
+      openPosLoginModal(false);
+      alert("上架新菜品需要先登录收银员/管理员账号！");
+      return;
+    }
+
     const tempId = -Date.now();
     const localItem = { ...payload, id: tempId };
     posMenuItems.push(localItem);
+    sortPosMenuItemsLocal();
     localStorage.setItem(POS_STORAGE_KEY_MENU, JSON.stringify(posMenuItems));
     posPendingMenuOps.push({ op: "add_dish", temp_id: tempId, payload, local_item: localItem, ts: Date.now() });
     savePendingMenuOps();
@@ -1432,15 +2295,359 @@ async function submitPosNewDish() {
     renderCategoryTabs();
     renderDishGrid();
     closePosAddDishModal();
-    showPosToast(`新菜品「${nameZh || finalNameRu}」已在本地上架，联网后点「同步菜单」上传`, "warn", 3200);
+    showPosToast(`新菜品「${nameZh || finalNameRu}」已在本地上架，联网后点“同步菜单”上传`, "warn", 3200);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "保存并同步上架"; }
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = isEdit ? "保存修改并同步" : "保存并同步上架";
+    }
   }
 }
 
+async function deleteEditingPosDish() {
+  if (!editingDishId) return;
+  const idToDelete = editingDishId;
+  const ok = await deletePosDish(idToDelete);
+  if (ok) closePosAddDishModal();
+}
+
+async function deletePosDish(dishId) {
+  if (!requirePosCapability("dish_manage", "删除菜品")) return false;
+  const dish = posMenuItems.find(d => d.id === dishId);
+  if (!dish) return false;
+  const label = dish.name_zh || dish.name || `#${dishId}`;
+  if (!confirm(`确定要彻底删除菜品「${label}」吗？\n删除后前后台菜单将同步移除该菜品。`)) {
+    return false;
+  }
+
+  if (dishId < 0) {
+    posMenuItems = posMenuItems.filter(d => d.id !== dishId);
+    posPendingMenuOps = posPendingMenuOps.filter(op => !(op.op === "add_dish" && op.temp_id === dishId));
+    savePendingMenuOps();
+    localStorage.setItem(POS_STORAGE_KEY_MENU, JSON.stringify(posMenuItems));
+    extractCategories();
+    renderCategoryTabs();
+    renderDishGrid();
+    showPosToast(`已移除本地菜品「${label}」`, "info", 2200);
+    return true;
+  }
+
+  if (navigator.onLine !== false && authSession) {
+    try {
+      const res = await authFetch(`${SUPABASE_URL}/menu?id=eq.${dishId}`, {
+        method: "DELETE",
+        headers: HEADERS
+      });
+      if (res.ok) {
+        posMenuItems = posMenuItems.filter(d => d.id !== dishId);
+        posPendingMenuOps = posPendingMenuOps.filter(op => op.dish_id !== dishId);
+        savePendingMenuOps();
+        localStorage.setItem(POS_STORAGE_KEY_MENU, JSON.stringify(posMenuItems));
+        extractCategories();
+        renderCategoryTabs();
+        renderDishGrid();
+        await bumpPosMenuVersion();
+        showPosToast(`菜品「${label}」已从云端删除`, "success", 2400);
+        return true;
+      }
+      const err = await res.json().catch(() => ({}));
+      if (res.status === 401 || res.status === 403 || err.code === "42501") {
+        alert(`删除失败：${err.message || "当前账号无删除菜品权限，请联系店主开通"}`);
+        return false;
+      }
+    } catch (e) {}
+  }
+
+  if (!authSession && navigator.onLine !== false) {
+    openPosLoginModal(false);
+    alert("删除菜品需要先登录具有对应权限的账号！");
+    return false;
+  }
+
+  posMenuItems = posMenuItems.filter(d => d.id !== dishId);
+  localStorage.setItem(POS_STORAGE_KEY_MENU, JSON.stringify(posMenuItems));
+  posPendingMenuOps = posPendingMenuOps.filter(op => op.dish_id !== dishId);
+  posPendingMenuOps.push({ op: "delete_dish", dish_id: dishId, ts: Date.now() });
+  savePendingMenuOps();
+  extractCategories();
+  renderCategoryTabs();
+  renderDishGrid();
+  showPosToast(`已本地标记删除「${label}」，联网后点“同步菜单”生效`, "warn", 2800);
+  return true;
+}
+
+// POS 系列（分类）新建 / 改名 / 排序 / 统计 / 删除管理
+function openPosCategoryModal(catKey = "") {
+  if (!requirePosCapability("dish_manage", "管理菜品系列")) return;
+  editingCatKey = String(catKey || "").trim();
+  const isEdit = !!editingCatKey && posCategories.some(c => c.key === editingCatKey);
+  if (!isEdit) editingCatKey = "";
+
+  const titleEl = document.getElementById("posCatModalTitle");
+  const zhEl = document.getElementById("posCatModalNameZh");
+  const ruEl = document.getElementById("posCatModalNameRu");
+  const extraPanel = document.getElementById("posCatEditExtraPanel");
+  const countEl = document.getElementById("posCatDishCount");
+  const delBtn = document.getElementById("btnPosCatDelete");
+  const stEl = document.getElementById("posCatModalStatus");
+
+  if (stEl) stEl.textContent = "";
+
+  if (isEdit) {
+    const matched = posMenuItems.find(d => String(d.category || "") === editingCatKey);
+    const catObj = posCategories.find(c => c.key === editingCatKey);
+    const dishCount = posMenuItems.filter(d => String(d.category || "Другое") === editingCatKey).length;
+    if (titleEl) titleEl.textContent = `编辑系列：${(catObj && catObj.label) || editingCatKey}`;
+    if (zhEl) zhEl.value = (matched && matched.category_zh) || (catObj && catObj.label) || editingCatKey;
+    if (ruEl) ruEl.value = editingCatKey;
+    if (extraPanel) extraPanel.style.display = "block";
+    if (countEl) countEl.textContent = String(dishCount);
+    if (delBtn) delBtn.style.display = "inline-flex";
+  } else {
+    if (titleEl) titleEl.textContent = "+ 新建菜品系列";
+    if (zhEl) zhEl.value = "";
+    if (ruEl) ruEl.value = "";
+    if (extraPanel) extraPanel.style.display = "none";
+    if (delBtn) delBtn.style.display = "none";
+  }
+
+  document.getElementById("posCategoryModal").classList.add("open");
+  setTimeout(() => document.getElementById("posCatModalNameZh")?.focus(), 60);
+}
+
+function closePosCategoryModal() {
+  editingCatKey = "";
+  document.getElementById("posCategoryModal").classList.remove("open");
+}
+
+async function aiTranslatePosCategory() {
+  const catZh = document.getElementById("posCatModalNameZh").value.trim();
+  const stEl = document.getElementById("posCatModalStatus");
+  if (!catZh) {
+    if (stEl) { stEl.style.color = "#dc2626"; stEl.textContent = "请先填写中文系列名"; }
+    return;
+  }
+  const btn = document.getElementById("btnPosAiTransCat");
+  if (btn) { btn.disabled = true; btn.textContent = "翻译中..."; }
+  try {
+    const res = await authFetch(`${SUPABASE_ORIGIN}/functions/v1/translate-menu-ru`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ category_zh: catZh })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data || !data.ok) {
+      throw new Error((data && (data.detail || data.error)) || `HTTP ${res.status}`);
+    }
+    if (data.category_ru) document.getElementById("posCatModalNameRu").value = data.category_ru;
+    if (stEl) { stEl.style.color = "#15803d"; stEl.textContent = `AI 翻译完成 (${data.provider || "AI"})`; }
+  } catch (e) {
+    if (stEl) { stEl.style.color = "#dc2626"; stEl.textContent = "AI 翻译暂不可用，可直接保存（中文兜底）"; }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "AI 翻译"; }
+  }
+}
+
+async function savePosCategoryModal() {
+  const catZh = document.getElementById("posCatModalNameZh").value.trim();
+  let catRu = document.getElementById("posCatModalNameRu").value.trim();
+  const stEl = document.getElementById("posCatModalStatus");
+  if (!catZh && !catRu) return alert("请至少填写中文系列名或俄文系列名");
+
+  const btn = document.getElementById("btnPosCatSave");
+  if (btn) { btn.disabled = true; btn.textContent = "保存中..."; }
+
+  try {
+    if (!catRu && navigator.onLine !== false && authSession) {
+      try {
+        const trRes = await authFetch(`${SUPABASE_ORIGIN}/functions/v1/translate-menu-ru`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ category_zh: catZh })
+        });
+        const tr = await trRes.json().catch(() => ({}));
+        if (trRes.ok && tr && tr.ok && tr.category_ru) catRu = tr.category_ru;
+      } catch (e) {}
+    }
+
+    const finalCatRu = catRu || catZh;
+    const finalCatZh = catZh || finalCatRu;
+
+    if (!editingCatKey) {
+      if (!posCustomCategories.some(c => c.key === finalCatRu)) {
+        posCustomCategories.push({ key: finalCatRu, label: finalCatZh });
+        savePosCustomCategories();
+      }
+      if (!posCategoryOrder.includes(finalCatRu)) {
+        posCategoryOrder = posCategories.map(c => c.key).concat([finalCatRu]);
+        await savePosCategoryOrderRemote();
+      }
+      currentCategory = finalCatRu;
+      extractCategories();
+      renderCategoryTabs();
+      renderDishGrid();
+      closePosCategoryModal();
+      showPosToast(`已新建系列「${finalCatZh}」，可直接点击下方「+ 添加」上架菜品`, "success", 2800);
+      return;
+    }
+
+    // 重命名已有系列
+    const oldKey = editingCatKey;
+    const affectedDishes = posMenuItems.filter(d => String(d.category || "") === oldKey);
+    if (affectedDishes.length > 0 && navigator.onLine !== false) {
+      if (!authSession) {
+        openPosLoginModal(false);
+        alert("修改系列名称并同步菜单需要先登录账号！");
+        return;
+      }
+      const res = await authFetch(`${SUPABASE_URL}/menu?category=eq.${encodeURIComponent(oldKey)}`, {
+        method: "PATCH",
+        headers: HEADERS,
+        body: JSON.stringify({ category: finalCatRu, category_zh: finalCatZh })
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(`系列改名失败：${err.message || "当前账号无修改菜单权限"}`);
+        return;
+      }
+    }
+
+    posMenuItems.forEach(d => {
+      if (String(d.category || "") === oldKey) {
+        d.category = finalCatRu;
+        d.category_zh = finalCatZh;
+      }
+    });
+    localStorage.setItem(POS_STORAGE_KEY_MENU, JSON.stringify(posMenuItems));
+
+    posCustomCategories = posCustomCategories.map(c => c.key === oldKey ? { key: finalCatRu, label: finalCatZh } : c);
+    savePosCustomCategories();
+
+    posCategoryOrder = posCategories.map(c => (c.key === oldKey ? finalCatRu : c.key));
+    await savePosCategoryOrderRemote();
+
+    currentCategory = finalCatRu;
+    extractCategories();
+    renderCategoryTabs();
+    renderDishGrid();
+    closePosCategoryModal();
+    showPosToast(`系列已更新为「${finalCatZh}」`, "success", 2400);
+  } catch (e) {
+    if (stEl) { stEl.style.color = "#dc2626"; stEl.textContent = e.message || "保存失败"; }
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "保存系列"; }
+  }
+}
+
+async function nudgePosCategoryOrder(catKey, delta) {
+  if (!catKey) return;
+  const keys = posCategories.map(c => c.key);
+  const idx = keys.indexOf(catKey);
+  const targetIdx = idx + delta;
+  if (idx < 0 || targetIdx < 0 || targetIdx >= keys.length) {
+    showPosToast(delta < 0 ? "已经是第一个系列" : "已经是最后一个系列", "info", 1600);
+    return;
+  }
+  const tmp = keys[idx];
+  keys[idx] = keys[targetIdx];
+  keys[targetIdx] = tmp;
+  posCategoryOrder = keys;
+  extractCategories();
+  renderCategoryTabs();
+  await savePosCategoryOrderRemote();
+  showPosToast("系列展示顺序已更新", "success", 1800);
+}
+
+async function togglePosCategoryStats(catKey, val) {
+  if (!catKey) return;
+  const affected = posMenuItems.filter(d => String(d.category || "") === catKey);
+  if (!affected.length) {
+    showPosToast("该系列暂无菜品", "info", 1600);
+    return;
+  }
+  if (navigator.onLine !== false && authSession) {
+    const res = await authFetch(`${SUPABASE_URL}/menu?category=eq.${encodeURIComponent(catKey)}`, {
+      method: "PATCH",
+      headers: HEADERS,
+      body: JSON.stringify({ include_in_stats: !!val })
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      alert(`批量设置失败：${err.message || "当前账号无此权限"}`);
+      return;
+    }
+    await bumpPosMenuVersion();
+  }
+  affected.forEach(d => { d.include_in_stats = !!val; });
+  localStorage.setItem(POS_STORAGE_KEY_MENU, JSON.stringify(posMenuItems));
+  showPosToast(`已将该系列全部 ${affected.length} 道菜品设为「${val ? "计入统计" : "不计统计"}」`, "success", 2400);
+}
+
+async function deleteEditingPosCategory() {
+  if (!editingCatKey) return;
+  const ok = await deletePosCategory(editingCatKey);
+  if (ok) closePosCategoryModal();
+}
+
+async function deletePosCategory(catKey) {
+  if (!requirePosCapability("dish_manage", "删除菜品系列")) return false;
+  if (!catKey) return false;
+  const catObj = posCategories.find(c => c.key === catKey);
+  const label = (catObj && catObj.label) || catKey;
+  const dishes = posMenuItems.filter(d => String(d.category || "Другое") === catKey);
+  const confirmMsg = dishes.length
+    ? `系列「${label}」下目前有 ${dishes.length} 道菜品！\n确定要删除整个系列以及这 ${dishes.length} 道菜品吗？`
+    : `确定要删除空系列「${label}」吗？`;
+  if (!confirm(confirmMsg)) return false;
+
+  const remoteDishes = dishes.filter(d => d.id > 0);
+  if (remoteDishes.length > 0 && navigator.onLine !== false) {
+    if (!authSession) {
+      openPosLoginModal(false);
+      alert("删除含云端菜品的系列需要先登录有删除权限的账号！");
+      return false;
+    }
+    const res = await authFetch(`${SUPABASE_URL}/menu?category=eq.${encodeURIComponent(catKey)}`, {
+      method: "DELETE",
+      headers: HEADERS
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      alert(`删除系列失败：${err.message || "当前账号无删除菜单权限"}`);
+      return false;
+    }
+  }
+
+  const deletedIds = new Set(dishes.map(d => d.id));
+  posMenuItems = posMenuItems.filter(d => !deletedIds.has(d.id));
+  posPendingMenuOps = posPendingMenuOps.filter(op => !deletedIds.has(op.dish_id) && !deletedIds.has(op.temp_id));
+  savePendingMenuOps();
+  localStorage.setItem(POS_STORAGE_KEY_MENU, JSON.stringify(posMenuItems));
+
+  posCustomCategories = posCustomCategories.filter(c => c.key !== catKey);
+  savePosCustomCategories();
+  posCategoryOrder = posCategoryOrder.filter(k => k !== catKey);
+  await savePosCategoryOrderRemote();
+
+  extractCategories();
+  renderCategoryTabs();
+  renderDishGrid();
+  showPosToast(`已删除系列「${label}」`, "success", 2400);
+  return true;
+}
+
 function handleDishClick(dishId) {
-  if (isDishManageMode) {
+  if (isPosClickSuppressed()) return;
+  if (isQuickSoldoutMode) {
     togglePosDishAvailability(dishId);
+    return;
+  }
+  if (isDishManageMode) {
+    if (isMenuDeleteJiggleMode) {
+      setMenuDeleteJiggleMode(false);
+      return;
+    }
+    openPosDishEditor(dishId);
     return;
   }
   const dish = posMenuItems.find(d => d.id === dishId);
@@ -1790,6 +2997,7 @@ async function refreshMembersCache(isManual = false) {
     if (res.ok) {
       const rows = await res.json().catch(() => []);
       cachedMembersList = Array.isArray(rows) ? rows : [];
+      lastMembersFetchAt = Date.now();
       localStorage.setItem(POS_STORAGE_KEY_MEMBERS, JSON.stringify(cachedMembersList));
       if (activeMember) {
         const refreshed = cachedMembersList.find(m => m.id === activeMember.id);
@@ -1821,6 +3029,7 @@ function updateMemberUI() {
   const textEl = document.getElementById("posActiveMemberText");
   const chkInfo = document.getElementById("chkMemberInfo");
   const chkBalDesc = document.getElementById("chkMemberBalanceDesc");
+  const isOffline = navigator.onLine === false && !isPosDebugMode;
   if (!hasPosCapability("members_lookup_consume")) {
     if (textEl) textEl.textContent = "会员信息已锁定（请先登录账号后查询会员）";
     if (chkInfo) chkInfo.textContent = "散客（受限模式未开放会员）";
@@ -1832,25 +3041,38 @@ function updateMemberUI() {
     const discStr = disc < 100 ? `(${(disc / 10).toFixed(disc % 10 === 0 ? 0 : 1)}折)` : "";
     if (textEl) textEl.textContent = `会员: ${activeMember.name} | 余额: ${activeMember.balance} ₽ ${discStr}`;
     if (chkInfo) chkInfo.textContent = `${activeMember.name} (${activeMember.phone}) 余额: ${activeMember.balance} ₽`;
-    if (chkBalDesc) chkBalDesc.textContent = `余额: ${activeMember.balance} ₽`;
+    if (chkBalDesc) {
+      chkBalDesc.textContent = isOffline
+        ? "离线模式（不可扣余额）"
+        : `余额: ${activeMember.balance} ₽`;
+    }
   } else {
     if (textEl) textEl.textContent = "散客（点击绑定会员享受折扣与余额）";
     if (chkInfo) chkInfo.textContent = "散客（无会员折扣）";
-    if (chkBalDesc) chkBalDesc.textContent = "余额: 0 ₽";
+    if (chkBalDesc) chkBalDesc.textContent = isOffline ? "离线模式（仅享现付）" : "未绑定会员";
   }
 }
 
 function openMemberSearchModal() {
   if (!requirePosCapability("members_lookup_consume", "会员查询与扣款")) return;
   document.getElementById("memSearchInput").value = "";
+  const detachBtn = document.getElementById("btnMemModalDetach");
+  if (detachBtn) detachBtn.style.display = activeMember ? "inline-flex" : "none";
   renderMemberSearchResults(cachedMembersList.slice(0, 20));
   document.getElementById("memberSearchModal").classList.add("open");
-  if (!cachedMembersList.length) refreshMembersCache(false).then(() => renderMemberSearchResults(cachedMembersList.slice(0, 20)));
+  if (!cachedMembersList.length && navigator.onLine !== false) {
+    refreshMembersCache(false).then(() => renderMemberSearchResults(cachedMembersList.slice(0, 20)));
+  }
   setTimeout(() => document.getElementById("memSearchInput")?.focus(), 50);
 }
 
 function closeMemberSearchModal() {
   document.getElementById("memberSearchModal").classList.remove("open");
+  // 若从结账弹窗点“会员卡余额”跳来但未绑定会员直接返回，切回现金支付防止状态滞留
+  const chkOpen = document.getElementById("checkoutModal")?.classList.contains("open");
+  if (chkOpen && checkoutPayMethod === "member" && !activeMember) {
+    selectPayMethod("cash");
+  }
 }
 
 let memSearchTimer = null;
@@ -1929,7 +3151,10 @@ function openMemberManagerModal(initialTab = "list") {
   switchMgrTab(initialTab);
   renderMgrMembersTable(cachedMembersList);
   document.getElementById("memberManagerModal").classList.add("open");
-  refreshMembersCache(false);
+  // 20秒内已成功拉取过全量会员则复用内存缓存，减少冗余查询
+  if (!cachedMembersList.length || (Date.now() - lastMembersFetchAt > 20000)) {
+    refreshMembersCache(false);
+  }
 }
 
 function closeMemberManagerModal() {
@@ -1981,6 +3206,10 @@ function renderMgrMembersTable(list) {
 
 // 快速建卡（遵循 v11 rbac_guard_members：先 0 余额建卡，再调 member_adjust_balance 充首充）
 async function submitQuickCreateMember() {
+  if (navigator.onLine === false) {
+    alert("当前处于离线状态，新增会员卡需要联网实时建档，请恢复网络后再开卡。");
+    return;
+  }
   const name = document.getElementById("newMemName").value.trim();
   const phone = document.getElementById("newMemPhone").value.trim();
   const discount = Math.min(100, Math.max(10, Number(document.getElementById("newMemDiscount").value) || 100));
@@ -2126,6 +3355,10 @@ function closeMemberRechargeModal() {
 async function submitNormalRecharge() {
   if (!requirePosCapability("members_recharge", "会员充值")) return;
   if (!rechargeTargetMemberId) return;
+  if (navigator.onLine === false) {
+    alert("当前处于离线状态，会员充值需要联网实时入账，请恢复网络后再操作。");
+    return;
+  }
   const amt = Math.max(0, Number(document.getElementById("recFormActual").value) || 0);
   const gift = Math.max(0, Number(document.getElementById("recFormGift").value) || 0);
   const method = document.getElementById("recFormMethod").value;
@@ -2201,7 +3434,7 @@ function openCheckoutModal() {
   splitSubMethod = "cash";
   updateMemberUI();
 
-  if (canMem && activeMember) {
+  if (canMem && activeMember && (navigator.onLine !== false || isPosDebugMode)) {
     selectPayMethod("member");
   } else {
     selectPayMethod("cash");
@@ -2258,6 +3491,10 @@ function renderCashCalculatorBox() {
 
 function selectPayMethod(method) {
   if (method === "member" && !requirePosCapability("members_lookup_consume", "会员卡余额扣款")) {
+    method = "cash";
+  }
+  if ((method === "member" || method === "split") && navigator.onLine === false && !isPosDebugMode) {
+    showPosToast("当前处于离线状态，不可核销会员卡余额，请改用现金 / 刷卡 / СБП（仍享受会员折扣）", "warn", 3400);
     method = "cash";
   }
   checkoutPayMethod = method;
@@ -2639,6 +3876,11 @@ async function submitQuickRecharge() {
     }
   }
 
+  if (!isPosDebugMode && navigator.onLine === false) {
+    alert("当前处于离线状态，现场秒充需要联网入账，请改用「方案 A 现金/刷卡/СБП」收款！");
+    return;
+  }
+
   const btn = document.getElementById("btnSubmitQuickRec");
   if (btn) { btn.disabled = true; btn.textContent = "正在充值并扣款..."; }
 
@@ -2717,6 +3959,10 @@ async function callMemberDeductRPC(memberId, amount, orderNo) {
       updateMemberUI();
     }
     return true;
+  }
+  if (navigator.onLine === false) {
+    alert("当前处于离线状态，会员卡余额扣款必须联网实时核销以防超扣/双花。\n请改用「现金 / 刷卡 / СБП」结账（仍可享会员折扣）。");
+    return false;
   }
   try {
     const res = isPosStaffLoggedIn()
@@ -2904,7 +4150,145 @@ async function executeCheckoutOrder() {
   }
 }
 
-// ================= 8. 晚上 22:30 自动定时上云 & 断点续传 =================
+function getPosAutoSyncTimeLabel() {
+  const hh = String(posAutoSyncTime.hour).padStart(2, "0");
+  const mm = String(posAutoSyncTime.minute).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+function updateAutoSyncTimeTipUI() {
+  const txtEl = document.getElementById("posAutoSyncTipText");
+  if (txtEl) {
+    txtEl.textContent = `${getPosAutoSyncTimeLabel()} 自动批量上云`;
+  }
+}
+
+function buildAutoSyncWheelsIfNeeded() {
+  if (autoSyncWheelsBuilt) return;
+  const hWheel = document.getElementById("autoSyncHourWheel");
+  const mWheel = document.getElementById("autoSyncMinuteWheel");
+  if (!hWheel || !mWheel) return;
+
+  hWheel.innerHTML = Array.from({ length: 24 }, (_, i) =>
+    `<div class="pos-wheel-item" data-val="${i}">${String(i).padStart(2, "0")}</div>`
+  ).join("");
+  mWheel.innerHTML = Array.from({ length: 60 }, (_, i) =>
+    `<div class="pos-wheel-item" data-val="${i}">${String(i).padStart(2, "0")}</div>`
+  ).join("");
+
+  const bindWheel = (wheelEl, maxIdx, onPick) => {
+    let snapTimer = null;
+    const syncSelectedVisual = () => {
+      const idx = Math.max(0, Math.min(maxIdx, Math.round(wheelEl.scrollTop / 44)));
+      wheelEl.querySelectorAll(".pos-wheel-item").forEach((el, k) => {
+        el.classList.toggle("selected", k === idx);
+      });
+      onPick(idx);
+    };
+    wheelEl.addEventListener("scroll", () => {
+      syncSelectedVisual();
+      clearTimeout(snapTimer);
+      snapTimer = setTimeout(() => {
+        const idx = Math.max(0, Math.min(maxIdx, Math.round(wheelEl.scrollTop / 44)));
+        if (Math.abs(wheelEl.scrollTop - idx * 44) > 2) {
+          wheelEl.scrollTo({ top: idx * 44, behavior: "smooth" });
+        }
+      }, 90);
+    }, { passive: true });
+
+    wheelEl.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const cur = Math.round(wheelEl.scrollTop / 44);
+      const step = e.deltaY > 0 ? 1 : -1;
+      const next = Math.max(0, Math.min(maxIdx, cur + step));
+      wheelEl.scrollTo({ top: next * 44, behavior: "smooth" });
+    }, { passive: false });
+
+    wheelEl.addEventListener("click", (e) => {
+      const itemEl = e.target.closest(".pos-wheel-item");
+      if (!itemEl) return;
+      const val = Number(itemEl.dataset.val);
+      if (!isNaN(val)) {
+        wheelEl.scrollTo({ top: val * 44, behavior: "smooth" });
+      }
+    });
+  };
+
+  bindWheel(hWheel, 23, (val) => {
+    autoSyncPickerHour = val;
+    updateAutoSyncWheelPreviewUI();
+  });
+  bindWheel(mWheel, 59, (val) => {
+    autoSyncPickerMinute = val;
+    updateAutoSyncWheelPreviewUI();
+  });
+
+  autoSyncWheelsBuilt = true;
+}
+
+function updateAutoSyncWheelPreviewUI() {
+  const prev = document.getElementById("autoSyncWheelPreview");
+  if (prev) {
+    prev.textContent = `${String(autoSyncPickerHour).padStart(2, "0")}:${String(autoSyncPickerMinute).padStart(2, "0")}`;
+  }
+}
+
+function scrollAutoSyncWheelsTo(hour, minute, smooth = true) {
+  autoSyncPickerHour = Math.max(0, Math.min(23, Math.floor(Number(hour) || 0)));
+  autoSyncPickerMinute = Math.max(0, Math.min(59, Math.floor(Number(minute) || 0)));
+  const hWheel = document.getElementById("autoSyncHourWheel");
+  const mWheel = document.getElementById("autoSyncMinuteWheel");
+  const behavior = smooth ? "smooth" : "auto";
+  if (hWheel) {
+    hWheel.scrollTo({ top: autoSyncPickerHour * 44, behavior });
+    hWheel.querySelectorAll(".pos-wheel-item").forEach((el, k) => el.classList.toggle("selected", k === autoSyncPickerHour));
+  }
+  if (mWheel) {
+    mWheel.scrollTo({ top: autoSyncPickerMinute * 44, behavior });
+    mWheel.querySelectorAll(".pos-wheel-item").forEach((el, k) => el.classList.toggle("selected", k === autoSyncPickerMinute));
+  }
+  updateAutoSyncWheelPreviewUI();
+}
+
+function openAutoSyncTimeModal() {
+  buildAutoSyncWheelsIfNeeded();
+  document.getElementById("autoSyncTimeModal").classList.add("open");
+  requestAnimationFrame(() => {
+    scrollAutoSyncWheelsTo(posAutoSyncTime.hour, posAutoSyncTime.minute, false);
+  });
+}
+
+function closeAutoSyncTimeModal() {
+  document.getElementById("autoSyncTimeModal").classList.remove("open");
+}
+
+function saveAutoSyncTimeSetting() {
+  const prevTotal = posAutoSyncTime.hour * 60 + posAutoSyncTime.minute;
+  const nextH = autoSyncPickerHour;
+  const nextM = autoSyncPickerMinute;
+  const nextTotal = nextH * 60 + nextM;
+
+  posAutoSyncTime = { hour: nextH, minute: nextM };
+  try {
+    localStorage.setItem(POS_STORAGE_KEY_AUTO_SYNC_TIME, JSON.stringify(posAutoSyncTime));
+  } catch (e) {}
+
+  // 若把上云时间调到比当前更晚，重置今日已自动执行标记以便到点再次触发
+  const now = new Date();
+  const nowTotal = now.getHours() * 60 + now.getMinutes();
+  const today = getLocalTodayDateStr(now);
+  if (nextTotal > nowTotal && (posSyncState.last_auto_sync_date === today || prevTotal !== nextTotal)) {
+    posSyncState.last_auto_sync_date = "";
+    posSyncState.auto_sync_failed = false;
+    saveSyncState();
+  }
+
+  updateAutoSyncTimeTipUI();
+  closeAutoSyncTimeModal();
+  showPosToast(`已设置每日 ${getPosAutoSyncTimeLabel()} 自动批量上云`, "success", 2400);
+}
+
+// ================= 8. 每日定时自动上云 & 断点续传 =================
 function startClockAndAutoSyncTimer() {
   if (clockTimer) clearInterval(clockTimer);
   clockTimer = setInterval(() => {
@@ -2925,9 +4309,11 @@ function startClockAndAutoSyncTimer() {
       syncDailySeqWithIndexedDB();
     }
 
-    // 每天系统时间到达 22:30 后自动触发一次批量静默上传（防止浏览器降频漏掉 22:30:00 单秒）
-    if ((hhNum > 22 || (hhNum === 22 && mmNum >= 30)) && posSyncState.last_auto_sync_date !== today) {
-      console.log("⏰ 22:30 日结定时器触发：开始执行今日流水批量静默上云...");
+    // 每天系统时间到达设定时间后自动触发一次批量静默上传（防止浏览器降频漏掉单秒）
+    const targetH = Number(posAutoSyncTime.hour) || 0;
+    const targetM = Number(posAutoSyncTime.minute) || 0;
+    if ((hhNum > targetH || (hhNum === targetH && mmNum >= targetM)) && posSyncState.last_auto_sync_date !== today) {
+      console.log(`⏰ ${getPosAutoSyncTimeLabel()} 日结定时器触发：开始执行今日流水批量静默上云...`);
       syncPendingOrders({ isManual: false, triggerSource: "auto_2230" });
     }
   }, 1000);
@@ -2938,10 +4324,16 @@ function startClockAndAutoSyncTimer() {
   }, 8000);
 }
 
-async function runLightweightHeartbeat() {
+async function runLightweightHeartbeat(forceNow = false) {
   if (heartbeatInFlight || navigator.onLine === false) return;
+  if (!forceNow && document.visibilityState === "hidden") return;
+  const needFastPoll = hasPosCapability("online_orders_listen") || posPendingMenuOps.length > 0;
+  if (!forceNow && !needFastPoll && (Date.now() - lastPosSettingsCheckAt < 28000)) {
+    return;
+  }
   heartbeatInFlight = true;
   try {
+    lastPosSettingsCheckAt = Date.now();
     await checkMenuVersionUpdate(false);
   } finally {
     heartbeatInFlight = false;
@@ -2973,7 +4365,7 @@ async function syncPendingOrders({ isManual = true, triggerSource = "manual" } =
     posSyncState.auto_sync_failed = false;
     if (triggerSource === "auto_2230") {
       posSyncState.last_auto_sync_date = today;
-      setSyncBannerState("success", "22:30 今日流水已全量备份至云端 (共0待传)");
+      setSyncBannerState("success", `${getPosAutoSyncTimeLabel()} 今日流水已全量备份至云端 (共0待传)`);
       setTimeout(() => setSyncBannerState(null, ""), 10000);
     } else if (isManual) {
       showPosToast("今日订单全部已在云端备份完毕，无需重复上传！", "success");
@@ -2987,7 +4379,7 @@ async function syncPendingOrders({ isManual = true, triggerSource = "manual" } =
       posSyncState.last_auto_sync_date = today;
       posSyncState.auto_sync_failed = true;
       saveSyncState();
-      setSyncBannerState("error", "22:30 自动上传未成功（当前离线）");
+      setSyncBannerState("error", `${getPosAutoSyncTimeLabel()} 自动上传未成功（当前离线）`);
     } else if (isManual) {
       alert("当前处于离线状态，无法连接云端。订单已安全保存在本地，请联网后再备份！");
     }
@@ -3072,7 +4464,7 @@ async function syncPendingOrders({ isManual = true, triggerSource = "manual" } =
     }
     saveSyncState();
 
-    const timeTag = triggerSource === "auto_2230" ? "22:30" : formatLocalDateTime(new Date()).slice(11, 16);
+    const timeTag = triggerSource === "auto_2230" ? getPosAutoSyncTimeLabel() : formatLocalDateTime(new Date()).slice(11, 16);
     const doneMsg = `${timeTag} 今日流水已全量备份至云端 (共${totalUploaded}单)`;
     setSyncBannerState("success", doneMsg);
     setTimeout(() => setSyncBannerState(null, ""), 15000);
@@ -3090,7 +4482,7 @@ async function syncPendingOrders({ isManual = true, triggerSource = "manual" } =
     }
     saveSyncState();
 
-    setSyncBannerState("error", triggerSource === "auto_2230" ? "22:30 自动上传未成功" : "上传中断，断点已保存");
+    setSyncBannerState("error", triggerSource === "auto_2230" ? `${getPosAutoSyncTimeLabel()} 自动上传未成功` : "上传中断，断点已保存");
 
     if (e.code === "POS_NOT_AUTHENTICATED" || e.code === "POS_SESSION_EXPIRED") {
       if (isManual) {
@@ -3562,10 +4954,17 @@ async function checkFallbackOnlineOrderSignal() {
     return;
   }
   try {
-    const res = await authFetch(
-      `${SUPABASE_URL}/orders?select=id,status,is_paid&order=id.desc&limit=1`,
-      { headers: HEADERS }
-    );
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const tId = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (err) {} }, 6000) : null;
+    let res;
+    try {
+      res = await authFetch(
+        `${SUPABASE_URL}/orders?select=id,status,is_paid&order=id.desc&limit=1`,
+        ctrl ? { headers: HEADERS, signal: ctrl.signal } : { headers: HEADERS }
+      );
+    } finally {
+      if (tId) clearTimeout(tId);
+    }
     if (!res.ok) return;
     const rows = await res.json().catch(() => []);
     const top = Array.isArray(rows) && rows[0] ? rows[0] : null;
@@ -3997,7 +5396,7 @@ async function renderTodayOrdersTable() {
   if (lastEl) {
     lastEl.textContent = posSyncState.last_uploaded_order_id
       ? `最近备份：${posSyncState.last_uploaded_order_id} (${posSyncState.last_uploaded_at || ""})`
-      : "每日 22:30 自动同步，支持随时手动备份";
+      : `每日 ${getPosAutoSyncTimeLabel()} 自动同步，支持随时手动备份`;
   }
 
   const listToShow = todayOrdersFilter === "pending" ? pending : todayOrPendingLocal;
@@ -4110,17 +5509,26 @@ window.addEventListener("keydown", (e) => {
 
 window.addEventListener("online", () => {
   updateNetworkStatusUI();
-  showPosToast("网络已恢复连接", "success", 2000);
-  runLightweightHeartbeat();
+  updateMemberUI();
+  showPosToast("网络已恢复连接", "success", 2200);
+  runLightweightHeartbeat(true);
+  if (posSyncState.pending_count > 0 && !isSyncingOrders) {
+    if (hasPosCapability("sync_upload")) {
+      syncPendingOrders({ isManual: false, triggerSource: "reconnect" });
+    } else {
+      showPosToast(`检测到本地有 ${posSyncState.pending_count} 笔待传订单，请登录后点击「备份上云」`, "warn", 3800);
+    }
+  }
 });
 window.addEventListener("offline", () => {
   updateNetworkStatusUI();
-  showPosToast("网络已断开，已自动切换本地离线收银模式", "warn", 3200);
+  updateMemberUI();
+  showPosToast("网络已断开，已自动切换本地离线收银模式（现付/刷卡/СБП正常出单）", "warn", 3600);
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
     if (posListenEnabled) requestPosWakeLock();
-    runLightweightHeartbeat();
+    runLightweightHeartbeat(true);
   } else {
     releasePosWakeLock();
   }
@@ -4283,6 +5691,20 @@ async function initPOS() {
   applyPosAuthRestrictionsUI();
   renderPosDebugBanner();
   bindPosDebugSecretTap();
+
+  const dishGridEl = document.getElementById("posDishGrid");
+  if (dishGridEl) {
+    dishGridEl.addEventListener("click", (e) => {
+      if (isDishManageMode && isMenuDeleteJiggleMode && e.target === dishGridEl) {
+        setMenuDeleteJiggleMode(false);
+      }
+    });
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && isMenuDeleteJiggleMode) {
+      setMenuDeleteJiggleMode(false);
+    }
+  });
 
   await initIndexedDB();
   await syncDailySeqWithIndexedDB();

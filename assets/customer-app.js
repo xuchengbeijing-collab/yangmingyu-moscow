@@ -891,16 +891,24 @@ function updateCartBar() {
   if (hintEl) {
     if (!lotteryEnabled || lotteryMinAmount <= 0) {
       hintEl.style.display = "none";
-      hintEl.textContent = "";
+      hintEl.innerHTML = "";
     } else {
       const t = I18N[lang];
-      hintEl.style.display = "block";
+      hintEl.style.display = "flex";
       if (total <= 0) {
         hintEl.className = "cart-threshold-bar need";
         hintEl.textContent = t.thresholdZeroTip(lotteryMinAmount);
       } else if (total < lotteryMinAmount) {
         hintEl.className = "cart-threshold-bar need";
-        hintEl.textContent = t.thresholdNeedTip(lotteryMinAmount - total, lotteryMinAmount);
+        const diff = lotteryMinAmount - total;
+        const match = findBestLotteryAddonMatch(diff);
+        if (match && match.items.length) {
+          const idsArg = match.items.map(x => Number(x.id)).join(",");
+          const namesLabel = match.items.map(x => getField(x, "name")).join(" + ");
+          hintEl.innerHTML = `<span>${escHtml(t.thresholdNeedTip(diff, lotteryMinAmount))}</span><button type="button" class="threshold-upsell-btn" onclick="applySmartLotteryUpsell([${idsArg}])">${escHtml(t.thresholdSmartBtn(namesLabel, match.totalPrice, match.unlocksFull))}</button>`;
+        } else {
+          hintEl.textContent = t.thresholdNeedTip(diff, lotteryMinAmount);
+        }
       } else {
         hintEl.className = "cart-threshold-bar met";
         hintEl.textContent = t.thresholdMetTip(lotteryMinAmount);
@@ -928,9 +936,17 @@ function renderThresholdTipHtml(total) {
   if (!lotteryEnabled || lotteryMinAmount <= 0 || total <= 0) return "";
   const t = I18N[lang];
   if (total < lotteryMinAmount) {
-    return `<div class="threshold-tip need">${t.thresholdNeedTip(lotteryMinAmount - total, lotteryMinAmount)}</div>`;
+    const diff = lotteryMinAmount - total;
+    const match = findBestLotteryAddonMatch(diff);
+    let btnHtml = "";
+    if (match && match.items.length) {
+      const idsArg = match.items.map(x => Number(x.id)).join(",");
+      const namesLabel = match.items.map(x => getField(x, "name")).join(" + ");
+      btnHtml = `<div style="margin-top:5px;"><button type="button" class="threshold-upsell-btn" onclick="applySmartLotteryUpsell([${idsArg}])">${escHtml(t.thresholdSmartBtn(namesLabel, match.totalPrice, match.unlocksFull))}</button></div>`;
+    }
+    return `<div class="threshold-tip need"><div>${escHtml(t.thresholdNeedTip(diff, lotteryMinAmount))}</div>${btnHtml}</div>`;
   }
-  return `<div class="threshold-tip met">${t.thresholdMetTip(lotteryMinAmount)}</div>`;
+  return `<div class="threshold-tip met">${escHtml(t.thresholdMetTip(lotteryMinAmount))}</div>`;
 }
 
 function renderCartDrawer() {
@@ -1173,35 +1189,128 @@ function renderCheckoutSummary() {
   renderUpsellChips();
 }
 
-function renderUpsellChips() {
-  const box = document.getElementById("upsellBox");
-  if (!box) return;
-  const availableUnpicked = menuData.filter(i => i.available && getItemTotalQty(i.id) === 0);
-  const hasExplicitAddons = menuData.some(i => i.is_addon === true);
-
-  let picks = [];
+function getAddonCandidates(preferUnpicked = true) {
+  const available = menuData.filter(i => i && i.available && Number(i.price || 0) > 0);
+  const hasExplicitAddons = available.some(i => i.is_addon === true);
+  let pool = [];
   if (hasExplicitAddons) {
-    // 商家已在后台明确标记「设为加购推荐」的菜品，严格只推荐这些
-    picks = availableUnpicked.filter(i => i.is_addon === true);
+    pool = available.filter(i => i.is_addon === true);
   } else {
-    // 兜底逻辑（尚未手动勾选加购项时）：仅匹配饮料/米饭/配菜类关键词
     const addonRegex = /配菜|加料|饮料|饮品|米饭|小菜|汤|гарнир|напит|добавк|рис|чай|кола|соус/i;
-    picks = availableUnpicked.filter(i =>
+    pool = available.filter(i =>
       addonRegex.test(`${i.category || ""} ${i.category_zh || ""} ${i.name || ""} ${i.name_zh || ""}`)
     );
   }
+  if (!preferUnpicked) return pool;
+  const unpicked = pool.filter(i => getItemTotalQty(i.id) === 0);
+  return unpicked.length ? unpicked : pool;
+}
 
-  picks = picks.slice(0, 6);
-  if (picks.length === 0) {
+// 0ms 纯前端规则匹配：从后台标记的 is_addon 菜品中找出“以最小额外花费恰好跨过抽奖门槛”的1道或2道组合
+function findBestLotteryAddonMatch(diff) {
+  const need = Number(diff || 0);
+  if (need <= 0) return null;
+  const pool = getAddonCandidates(true);
+  if (!pool.length) return null;
+
+  const sorted = [...pool].sort((a, b) => {
+    const pa = Number(a.price || 0);
+    const pb = Number(b.price || 0);
+    if (pa !== pb) return pa - pb;
+    // 同价优先选不需要额外选辣度的品（饮料/米饭/小菜可直接1键加车）
+    return (dishAllowsSpice(a) ? 1 : 0) - (dishAllowsSpice(b) ? 1 : 0);
+  });
+
+  // 1) 单品刚好达标（最小溢价）
+  const bestSingle = sorted.find(it => Number(it.price || 0) >= need) || null;
+  let bestMatch = bestSingle
+    ? { items: [bestSingle], totalPrice: Number(bestSingle.price), unlocksFull: true }
+    : null;
+
+  // 2) 两件加购组合（仅当它比单品更省钱或单品无法独立达标时胜出）
+  for (let i = 0; i < sorted.length; i++) {
+    for (let j = i + 1; j < sorted.length; j++) {
+      const sum = Number(sorted[i].price) + Number(sorted[j].price);
+      if (sum >= need) {
+        if (!bestMatch || sum < bestMatch.totalPrice) {
+          bestMatch = { items: [sorted[i], sorted[j]], totalPrice: sum, unlocksFull: true };
+        }
+        break;
+      }
+    }
+  }
+
+  // 3) 若两件内都未满门槛，选最接近门槛的高性价比加购项（1件拉近距离）
+  if (!bestMatch) {
+    const biggest = sorted[sorted.length - 1];
+    return { items: [biggest], totalPrice: Number(biggest.price), unlocksFull: false };
+  }
+  return bestMatch;
+}
+
+function applySmartLotteryUpsell(ids) {
+  if (!Array.isArray(ids) || !ids.length) return;
+  if (ids.length === 1) {
+    addUpsellItem(ids[0]);
+    return;
+  }
+  let openedPicker = false;
+  for (const id of ids) {
+    const item = menuData.find(i => i.id == id);
+    if (!item || !item.available) continue;
+    if (!openedPicker && dishAllowsSpice(item)) {
+      openSpicePicker(item.id, null);
+      openedPicker = true;
+      continue;
+    }
+    const defaultSpice = dishAllowsSpice(item) ? "mild" : "";
+    const key = getCartKey(item.id, defaultSpice);
+    if (!cart[key]) cart[key] = { id: item.id, spice: defaultSpice, qty: 0 };
+    cart[key].qty += 1;
+  }
+  refreshCartViews();
+}
+
+function renderUpsellChips() {
+  const box = document.getElementById("upsellBox");
+  if (!box) return;
+  const picks = getAddonCandidates(true).slice(0, 6);
+
+  const subtotal = getCartItemsSubtotal();
+  const pkgFee = getPackagingFeeForMode(diningMode);
+  const discount = appliedCoupon ? calcCouponDiscount(appliedCoupon, subtotal) : 0;
+  const currentTotal = Math.max(0, subtotal + pkgFee - discount);
+  const needDiff = (lotteryEnabled && lotteryMinAmount > 0 && currentTotal < lotteryMinAmount)
+    ? (lotteryMinAmount - currentTotal)
+    : 0;
+  const smartMatch = needDiff > 0 ? findBestLotteryAddonMatch(needDiff) : null;
+
+  if (picks.length === 0 && !smartMatch) {
     box.style.display = "none";
     return;
   }
+  const t = I18N[lang];
+  let smartHtml = "";
+  if (smartMatch && smartMatch.items.length) {
+    const idsArg = smartMatch.items.map(x => Number(x.id)).join(",");
+    const namesLabel = smartMatch.items.map(x => getField(x, "name")).join(" + ");
+    smartHtml = `
+      <div class="upsell-smart-banner">
+        <span>${escHtml(t.thresholdSmartUnlockBanner(needDiff))}</span>
+        <button type="button" class="upsell-smart-btn" onclick="applySmartLotteryUpsell([${idsArg}])">${escHtml(t.thresholdSmartBtn(namesLabel, smartMatch.totalPrice, smartMatch.unlocksFull))}</button>
+      </div>
+    `;
+  }
+
   box.style.display = "block";
   box.innerHTML = `
-    <div class="upsell-title">${I18N[lang].upsellTitle}</div>
-    <div class="upsell-list">
-      ${picks.map(i => `<button type="button" class="upsell-chip" onclick="addUpsellItem(${i.id})">+ ${getField(i, "name")} (${i.price} ₽)</button>`).join("")}
-    </div>
+    ${smartHtml}
+    ${picks.length ? `
+      <div class="upsell-title">${I18N[lang].upsellTitle}</div>
+      <div class="upsell-list">
+        ${picks.map(i => `<button type="button" class="upsell-chip" onclick="addUpsellItem(${i.id})">+ ${escHtml(getField(i, "name"))} (${i.price} ₽)</button>`).join("")}
+      </div>
+    ` : ""}
   `;
 }
 
@@ -1305,6 +1414,7 @@ function openCheckoutModal() {
 }
 
 function closeModal() {
+  if (successPollTimer) { clearInterval(successPollTimer); successPollTimer = null; }
   document.getElementById("cartModal").classList.remove("open");
 }
 
@@ -1584,6 +1694,7 @@ function openOrderDetailModal(orderView) {
   if (isCourier) renderSuccessCourierSlot();
   refreshSuccessLotteryBox();
   if (successPollTimer) clearInterval(successPollTimer);
+  if (typeof successPollStartedAt !== "undefined") successPollStartedAt = Date.now();
   successPollTimer = setInterval(refreshSuccessLotteryBox, 3500);
 }
 

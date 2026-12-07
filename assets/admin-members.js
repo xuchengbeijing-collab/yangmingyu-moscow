@@ -26,9 +26,16 @@ function setMemberFilter(mode) {
   renderMembersList();
 }
 
-async function loadMembersAdmin() {
+let lastAdminMembersFetchAt = 0;
+
+async function loadMembersAdmin(forceRefresh = true) {
   const listEl = document.getElementById("membersListContainer");
   if (!listEl) return;
+  if (!forceRefresh && adminMembersList.length > 0 && (Date.now() - lastAdminMembersFetchAt < 15000)) {
+    renderMembersSummary();
+    renderMembersList();
+    return;
+  }
   listEl.innerHTML = `<div class="panel-card" style="color:#64748b;">正在读取会员数据...</div>`;
   try {
     const res = await authFetch(`${SUPABASE_URL}/members?select=*&order=updated_at.desc`, { headers: HEADERS });
@@ -47,6 +54,7 @@ async function loadMembersAdmin() {
       return;
     }
     adminMembersList = rows;
+    lastAdminMembersFetchAt = Date.now();
     renderMembersSummary();
     renderMembersList();
   } catch (e) {

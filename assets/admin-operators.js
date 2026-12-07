@@ -294,7 +294,8 @@ function applyAdminPermissionsUI() {
   setShown("subTabPayConfig", hasPermSpec("settings_pay_config|settings_rate_fee"));
   setShown("subTabBrandIcon", hasPerm("settings_brand_icon"));
   setShown("subTabSecurityDebug", hasPerm("settings_debug_pwd"));
-  setShown("tabSettings", hasPermSpec("settings_store_info|settings_brand_icon|settings_pay_config|settings_rate_fee|settings_debug_pwd"));
+  setShown("subTabAiModels", isOwner());
+  setShown("tabSettings", isOwner() || hasPermSpec("settings_store_info|settings_brand_icon|settings_pay_config|settings_rate_fee|settings_debug_pwd"));
 
   const hasAnyBusinessTab = BUSINESS_TABS.some(k => isShown("tab" + k.charAt(0).toUpperCase() + k.slice(1)));
   showNoPermNotice(activeUser && !isOwner() && !hasAnyBusinessTab);
@@ -344,8 +345,8 @@ const HANDLER_PERM_RULES = [
   [/\b(saveRate|savePackagingFee)\(/, "settings_rate_fee"],
   [/\bsaveAssetsTextSettings\(/, "settings_pay_config"],
   [/\bsaveDebugPassword\(/, "settings_debug_pwd"],
-  // 运营账户与 POS 离线端权限（仅店主）
-  [/\b(openCreateOperatorModal|openEditOperatorModal|saveOperatorForm|toggleOperatorActive|resetOperatorPassword|deleteOperatorAccount|loadPosOfflinePermsAdmin|applyPosOfflinePreset|savePosOfflinePerms)\(/, "__owner__"]
+  // 运营账户、POS 离线端权限与 AI 模型配置（仅店主）
+  [/\b(openCreateOperatorModal|openEditOperatorModal|saveOperatorForm|toggleOperatorActive|resetOperatorPassword|deleteOperatorAccount|loadPosOfflinePermsAdmin|applyPosOfflinePreset|savePosOfflinePerms|loadAiProvidersAdmin|openAiProviderModal|saveAiProviderForm|toggleAiProviderEnabled|moveAiProvider|deleteAiProvider|testAiProviderCard|discoverModelsInModal|testAiProviderInModal)\(/, "__owner__"]
 ];
 
 function permSpecForCode(code) {

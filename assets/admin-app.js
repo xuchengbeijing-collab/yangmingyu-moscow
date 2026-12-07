@@ -195,11 +195,17 @@ async function init() {
   }
   fetchRate();
   archiveAndCleanupOldOrders();
-  fetchOrders();
-  if (!pollTimer) pollTimer = setInterval(fetchOrders, 4000);
+  fetchOrders(true);
+  if (!pollTimer) pollTimer = setInterval(() => fetchOrders(false), 5000);
   if (!rateTimer) rateTimer = setInterval(checkMoscowRateReminder, 20000);
   scheduleMidnightRefresh();
 }
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && authSession) {
+    fetchOrders(false);
+  }
+});
 
 function scheduleMidnightRefresh() {
   const now = new Date();
@@ -385,15 +391,21 @@ function switchPromoSubTab(sub) {
 
 function switchSettingsSubTab(sub) {
   if (typeof resolveAllowedSub === "function") {
-    sub = resolveAllowedSub(["storeInfo", "payConfig", "brandIcon", "securityDebug"], k => "subTab" + capFirst(k), sub);
+    sub = resolveAllowedSub(["storeInfo", "payConfig", "brandIcon", "securityDebug", "aiModels"], k => "subTab" + capFirst(k), sub);
+  }
+  if (sub === "aiModels" && typeof isOwner === "function" && !isOwner()) {
+    sub = "storeInfo";
   }
   currentSettingsSubTab = sub;
-  ["storeInfo", "payConfig", "brandIcon", "securityDebug"].forEach(k => {
+  ["storeInfo", "payConfig", "brandIcon", "securityDebug", "aiModels"].forEach(k => {
     const sec = document.getElementById(k + "SubSection");
     const btn = document.getElementById("subTab" + k.charAt(0).toUpperCase() + k.slice(1));
     if (sec) sec.style.display = k === sub ? "block" : "none";
     if (btn) btn.classList.toggle("active", k === sub);
   });
+  if (sub === "aiModels" && typeof loadAiProvidersAdmin === "function") {
+    loadAiProvidersAdmin();
+  }
 }
 
 function switchAccountsSubTab(sub) {
@@ -473,14 +485,13 @@ function switchTab(tab) {
   if (mainTab === "orders") switchOrdersSubTab(currentOrdersSubTab);
   if (mainTab === "menu") {
     switchMenuSubTab(currentMenuSubTab);
-    fetchAdminMenu();
+    fetchAdminMenu(false);
   }
   if (mainTab === "promo") switchPromoSubTab(currentPromoSubTab);
-  if (mainTab === "members") loadMembersAdmin();
+  if (mainTab === "members") loadMembersAdmin(false);
   if (mainTab === "accounts") switchAccountsSubTab(currentAccountsSubTab);
   if (mainTab === "settings") {
     switchSettingsSubTab(currentSettingsSubTab);
-    fetchRate();
     loadAssetsAdmin();
   }
 }

@@ -540,8 +540,16 @@ async function saveCouponCardImage(code, btnEl) {
   }
 }
 
+let successPollStartedAt = 0;
+const _settledOrderLookupCache = new Map();
+
 async function refreshSuccessLotteryBox() {
   if (!activeSuccessOrder || isDrawing) return;
+  if (document.visibilityState === "hidden") return;
+  if (successPollStartedAt && (Date.now() - successPollStartedAt > 12 * 60 * 1000)) {
+    if (successPollTimer) { clearInterval(successPollTimer); successPollTimer = null; }
+    return;
+  }
   const box = document.getElementById("successLotteryBox");
   if (!box) return;
   const t = I18N[lang];
@@ -626,19 +634,32 @@ async function syncMyOrders(showSpinner) {
       document.getElementById("ordersModalList").innerHTML = spinHtml;
     }
   }
-  const results = [];
-  for (const item of saved.slice(0, 10)) {
+  const targets = saved.slice(0, 10);
+  const results = await Promise.all(targets.map(async (item) => {
+    const cacheKey = `${item.order_no}|${item.claim_pin}`;
+    if (!showSpinner && _settledOrderLookupCache.has(cacheKey)) {
+      return { ...item, remote: _settledOrderLookupCache.get(cacheKey) };
+    }
     try {
       const res = await callRpc("lookup_order_lottery", {
         p_order_no: item.order_no,
         p_pin: item.claim_pin
       });
       if (res && res.ok) {
-        results.push({ ...item, remote: res });
+        const ord = res.order || {};
+        const isTerminal = ord.status === "cancelled" ||
+          (ord.status === "done" && ord.is_paid && (ord.lottery_status === "won" || ord.lottery_status === "lost"));
+        if (isTerminal) {
+          _settledOrderLookupCache.set(cacheKey, res);
+        } else {
+          _settledOrderLookupCache.delete(cacheKey);
+        }
+        return { ...item, remote: res };
       }
     } catch (e) {}
-  }
-  syncedOrders = results;
+    return null;
+  }));
+  syncedOrders = results.filter(Boolean);
   renderLotteryBanner();
   if (typeof renderActiveOrderBanner === "function") renderActiveOrderBanner();
   if (document.getElementById("lotteryModal").classList.contains("open")) {

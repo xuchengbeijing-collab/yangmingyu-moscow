@@ -43,6 +43,8 @@ function doubleConfirmDelete(msg) {
 let latestDebugOrderIds = [];
 let latestHistoryOrders = [];
 const expandedHistoryDates = new Set();
+let lastOrdersProbeSig = "";
+let lastArchiveRunDate = "";
 
 function isDebugOrderRecord(o) {
   if (!o) return false;
@@ -74,13 +76,18 @@ async function cleanupDebugOrders() {
 }
 
 async function archiveAndCleanupOldOrders() {
+  const todayKey = toDateStr(new Date());
+  if (lastArchiveRunDate === todayKey) return;
   try {
     const rpcRes = await authFetch(`${SUPABASE_URL}/rpc/archive_and_cleanup_orders`, {
       method: "POST",
       headers: HEADERS,
       body: "{}"
     });
-    if (rpcRes.ok) return;
+    if (rpcRes.ok) {
+      lastArchiveRunDate = todayKey;
+      return;
+    }
     if (rpcRes.status !== 404) return;
   } catch (e) {}
 
@@ -124,6 +131,7 @@ async function archiveAndCleanupOldOrders() {
     for (const id of idsToDelete) {
       await authFetch(`${SUPABASE_URL}/orders?id=eq.${id}`, { method: "DELETE", headers: HEADERS });
     }
+    lastArchiveRunDate = todayKey;
   } catch (e) {}
 }
 
@@ -253,13 +261,41 @@ function triggerCustomOrderUpdateAlert(voiceText, notifTitle, notifBody) {
   speechTimer = setTimeout(() => speakText(voiceText), 700);
 }
 
-async function fetchOrders() {
+function buildOrdersProbeSig(rows) {
+  if (!Array.isArray(rows) || !rows.length) return "empty";
+  return `${rows.length}:` + rows.slice(0, 30).map(r =>
+    `${r.id}:${r.status || ""}:${r.is_paid ? 1 : 0}:${r.payment_proof_url ? 1 : 0}:${r.proof_ai_status || ""}:${r.courier_arriving_at || ""}`
+  ).join("|");
+}
+
+async function fetchOrders(forceFull = true) {
   if (isFetchingOrders) return;
+  if (!forceFull && (document.visibilityState === "hidden" || navigator.onLine === false)) return;
   isFetchingOrders = true;
   try {
+    if (!forceFull && hasLoadedInitialOrders) {
+      const probeRes = await authFetch(
+        `${SUPABASE_URL}/orders?select=id,status,is_paid,payment_proof_url,proof_ai_status,courier_arriving_at&order=id.desc&limit=30`,
+        { headers: HEADERS }
+      );
+      if (probeRes.ok) {
+        const probeRows = await probeRes.json().catch(() => null);
+        if (Array.isArray(probeRows)) {
+          const probeSig = buildOrdersProbeSig(probeRows);
+          if (probeSig === lastOrdersProbeSig) {
+            return;
+          }
+          lastOrdersProbeSig = probeSig;
+        }
+      }
+    }
+
     const res = await authFetch(`${SUPABASE_URL}/orders?select=*&order=id.desc&limit=300`, { headers: HEADERS });
     if (!res.ok) return;
     const orders = await res.json();
+    if (Array.isArray(orders)) {
+      lastOrdersProbeSig = buildOrdersProbeSig(orders);
+    }
 
     const maxId = orders.length > 0 ? Math.max(...orders.map(o => Number(o.id) || 0)) : 0;
     if (!hasLoadedInitialOrders) {
