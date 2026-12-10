@@ -6,7 +6,7 @@
   <title>杨铭宇黄焖鸡 · 商家后台</title>
   <link rel="icon" type="image/png" href="mascot.png" />
   <link rel="apple-touch-icon" href="mascot.png" />
-  <link rel="stylesheet" href="assets/admin.css?v=20261207_01" />
+  <link rel="stylesheet" href="assets/admin.css?v=20261210_02" />
   <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 </head>
 <body>
@@ -33,15 +33,25 @@
         <span id="adminUserEmail" style="font-size:12px;color:#94a3b8;"></span>
         <button class="btn btn-amber" id="topScanShortcutBtn" onclick="switchTab('scan')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg> 扫码核销</button>
         <button class="btn btn-green" id="orderMonitorBtn" onclick="toggleOrderMonitor()"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg> 后台订单提示：开</button>
+        <button class="btn btn-debug-off" id="adminDebugToggleBtn" onclick="toggleAdminDebugMode()" title="开启全后台调试模式：不向企微正式群推消息，页面与利润总表正常展示并标注「调试」">🧪 调试模式：关</button>
         <button class="btn btn-gray" onclick="logout()">退出</button>
       </div>
     </header>
+
+    <div id="adminDebugBanner" class="admin-debug-banner" style="display:none;">
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span class="debug-pill-tag">🧪 调试模式</span>
+        <span>当前整个后台处于<b>调试模式</b>：所有企微消息<b>仅发调试群，绝不发往正式群</b>；订单、收支流水与经营利润总表均正常展示并标注「调试」。</span>
+      </div>
+      <button type="button" class="btn btn-debug-exit" onclick="toggleAdminDebugMode()">退出调试模式</button>
+    </div>
 
     <div class="tabs">
       <button class="tab-btn active" id="tabOrders" onclick="switchTab('orders')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg> 接单与流水</button>
       <button class="tab-btn" id="tabMenu" onclick="switchTab('menu')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg> 菜单管理</button>
       <button class="tab-btn" id="tabPromo" onclick="switchTab('promo')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg> 抽奖与验券</button>
       <button class="tab-btn" id="tabMembers" onclick="switchTab('members')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> 会员管理</button>
+      <button class="tab-btn" id="tabFinance" onclick="switchTab('finance')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg> 收支与利润</button>
       <button class="tab-btn" id="tabSettings" onclick="switchTab('settings')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> 门店与收款</button>
       <button class="tab-btn" id="tabAccounts" onclick="switchTab('accounts')" style="display:none;"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> 账号管理</button>
     </div>
@@ -53,17 +63,17 @@
           <button type="button" class="sub-tab-btn active" id="subTabToday" onclick="switchOrdersSubTab('today')">今日订单</button>
           <button type="button" class="sub-tab-btn" id="subTabHistory" onclick="switchOrdersSubTab('history')">历史订单（近30天）</button>
           <button type="button" class="sub-tab-btn" id="subTabDaily" onclick="switchOrdersSubTab('daily')">每日营业额</button>
-          <button type="button" class="sub-tab-btn" id="subTabAnalytics" onclick="switchOrdersSubTab('analytics')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> 统计分析</button>
+          <button type="button" class="sub-tab-btn" id="subTabAnalytics" onclick="switchOrdersSubTab('analytics')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> 菜品与客流分析</button>
         </div>
 
         <div id="todaySection">
           <div class="stats-bar" id="todayStatsBar">
             <div class="stat-card">
-              <div class="stat-label">今日线上订单总金额（不含已取消）</div>
+              <div class="stat-label" id="todayTotalAmountLabel">今日线上订单总金额（不含已取消）</div>
               <div class="stat-val" id="todayTotalAmount">0 ₽</div>
             </div>
             <div class="stat-card" style="border-left-color:#16a34a;">
-              <div class="stat-label">今日有效订单数</div>
+              <div class="stat-label" id="todayOrderCountLabel">今日有效订单数</div>
               <div class="stat-val" id="todayOrderCount">0 单</div>
             </div>
           </div>
@@ -514,7 +524,7 @@
                   <span>AI 接口与模型手账（仅店主）</span>
                 </div>
                 <svg class="ai-brush-underline" viewBox="0 0 120 8" fill="none"><path d="M2 5.5 C28 1.8, 68 6.8, 118 3" stroke="#C86D14" stroke-width="2.4" stroke-linecap="round"/></svg>
-                <p style="font-size:12.5px;color:#786452;margin-top:4px;">按 #1 → #2 → #3 顺序自动顺延兜底；填 <code>auto</code> 会实时匹配官方最新模型，不再怕旧版本下线。</p>
+                <p style="font-size:12.5px;color:#786452;margin-top:4px;">按 #1 → #2 → #3 顺序自动顺延兜底；填 <code>auto</code> 会优先从最老且低成本的可用版本开始尝试，遇到下线或限额自动顺延。</p>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button type="button" class="ai-sketch-btn primary" onclick="openAiProviderModal()">+ 新增 API</button>
@@ -563,6 +573,148 @@
         </div>
 
         <div id="membersListContainer"></div>
+      </div>
+
+      <!-- 5.5 AI 收支记账与经营利润工作台 -->
+      <div id="financeSection" style="display:none;">
+        <div class="sub-tabs" style="justify-content:space-between;align-items:center;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="sub-tab-btn active" id="subTabFinanceProfit" onclick="switchFinanceSubTab('profit')">📊 经营利润总表</button>
+            <button type="button" class="sub-tab-btn" id="subTabFinanceAi" onclick="switchFinanceSubTab('ai')">🤖 AI 记账台</button>
+            <button type="button" class="sub-tab-btn" id="subTabFinanceLedger" onclick="switchFinanceSubTab('ledger')">📒 收支流水</button>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <span id="accAiRateBadge" style="font-size:12px;color:#5C432D;">汇率加载中...</span>
+            <button type="button" class="btn btn-gray" id="btnQuickSetMonthRate" style="padding:4px 10px;font-size:12px;" onclick="quickSetMonthRateFromAiBar()">💱 设本月汇率</button>
+          </div>
+        </div>
+
+        <!-- 5.5.1 AI 记账台（群聊文本 / 语音 / 小票图片 / 企微拉取） -->
+        <div id="financeAiSubSection" style="display:none;">
+          <div class="panel-card" style="padding:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+              <div>
+                <h3 style="margin:0;">🤖 AI 智能记账台（支持文本 / 语音 / 图片 / 企微群拉取）</h3>
+                <p style="font-size:12.5px;color:#786452;margin:4px 0 0;">自动识别卢布（₽）与人民币（¥），按月度汇率统一折合卢布入账，先核对草稿再确认入库。</p>
+              </div>
+              <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+                <span id="accDebugModePill" class="debug-sync-pill" style="display:none;">🧪 调试模式：新增草稿自动标「调试」· 仅发调试群</span>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <label style="font-size:12px;font-weight:700;color:#5C432D;">默认日期：</label>
+                  <input id="accDefaultDateInput" type="date" onchange="updateAiRateBadge()" style="padding:6px 8px;border:1px solid #DECBB4;border-radius:7px;font-size:12.5px;" />
+                </div>
+              </div>
+            </div>
+
+            <!-- 文字 + 语音 + 传图主操作区 -->
+            <textarea id="accBatchTextInput" rows="4" oninput="syncAccSmartButtonLabel()" placeholder="粘贴微信/企微群里的多笔收支文字（输入框留空时点下方按钮可直接说话记账，说完自动拆账）：&#10;例如：&#10;老张买猪肉和青菜 3850卢布 Сбер付的&#10;微信买国内花椒底料和运费 460元&#10;下午团餐客户对公转入 18000" style="width:100%;padding:10px 12px;border:1.5px solid #DECBB4;border-radius:10px;font-size:13.5px;line-height:1.55;resize:vertical;box-sizing:border-box;background:#FFFDF9;"></textarea>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center;">
+              <button type="button" class="btn btn-blue" id="btnAccSmartAction" onclick="handleSmartVoiceOrTextAccounting()">🎙️ 说话记账 / 粘贴文字拆账</button>
+              <label class="btn btn-green" style="cursor:pointer;display:inline-flex;align-items:center;gap:5px;margin:0;">
+                🖼️ 上传小票 / 转账截图（可多选）
+                <input type="file" id="accImageFilesInput" accept="image/*" multiple style="display:none;" onchange="handleAccountingImageFiles(this)" />
+              </label>
+              <button type="button" class="btn btn-gray" onclick="addBlankAccountingDraft()" title="输入框有文字时自动按行提取金额和事由；输入框为空时新增空白草稿">+ 手工记一笔</button>
+            </div>
+            <div id="accAiStatus" style="font-size:12.5px;font-weight:700;margin-top:8px;min-height:18px;color:#64748b;"></div>
+          </div>
+
+          <!-- 从企业微信群拉取待记账消息 -->
+          <div class="panel-card" style="padding:14px 16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <h3 style="margin:0;">💬 从企业微信群拉取记账消息</h3>
+                <span class="ai-sketch-chip" id="wecomPendingCountBadge">0 条待拉取</span>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-amber" id="btnPullAndParseWecom" style="padding:5px 10px;font-size:12px;" onclick="pullAndParseWecomInbox()">🔄 拉取并 AI 解析企微消息</button>
+                <button type="button" class="btn btn-gray" style="padding:5px 10px;font-size:12px;" onclick="insertSampleWecomMessage()">🧪 写入测试消息</button>
+              </div>
+            </div>
+            <div id="wecomInboxList"></div>
+          </div>
+
+          <!-- AI 解析预览与确认区 -->
+          <div class="panel-card" style="padding:14px 16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+              <div>
+                <h3 style="margin:0;">📋 待确认入账草稿（核对无误后一键入库）</h3>
+                <div id="accDraftSummaryText" style="font-size:12.5px;color:#786452;margin-top:3px;"></div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-gray" style="padding:6px 12px;font-size:12.5px;" onclick="clearAllAccountingDrafts()">清空草稿</button>
+                <button type="button" class="btn btn-green" id="btnConfirmAllDrafts" onclick="confirmAllAccountingDrafts()">✅ 确认全部入账</button>
+              </div>
+            </div>
+            <div id="accDraftsContainer"></div>
+          </div>
+        </div>
+
+        <!-- 5.5.2 收支流水台账 -->
+        <div id="financeLedgerSubSection" style="display:none;">
+          <div class="stats-bar">
+            <div class="stat-card" style="border-left-color:#B91C1C;">
+              <div class="stat-label">当前筛选总支出（折合卢布）</div>
+              <div class="stat-val" id="ledgerKpiExp" style="color:#B91C1C;">0 ₽</div>
+            </div>
+            <div class="stat-card" style="border-left-color:#15803D;">
+              <div class="stat-label">当前筛选额外收入（折合卢布）</div>
+              <div class="stat-val" id="ledgerKpiInc" style="color:#15803D;">0 ₽</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">其中人民币支出原币合计</div>
+              <div class="stat-val" id="ledgerKpiCny">0 ¥</div>
+            </div>
+          </div>
+
+          <div class="panel-card" style="padding:12px 14px;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <input id="ledgerMonthFilter" type="month" onchange="loadAccountingLedger()" style="padding:7px 9px;border:1px solid #DECBB4;border-radius:7px;font-size:13px;" />
+              <select id="ledgerTypeFilter" onchange="loadAccountingLedger()" style="padding:7px 9px;border:1px solid #DECBB4;border-radius:7px;font-size:13px;">
+                <option value="all">全部收支</option>
+                <option value="expense">仅看支出</option>
+                <option value="income">仅看额外收入</option>
+              </select>
+              <select id="ledgerCurrencyFilter" onchange="loadAccountingLedger()" style="padding:7px 9px;border:1px solid #DECBB4;border-radius:7px;font-size:13px;">
+                <option value="all">全部币种</option>
+                <option value="RUB">卢布 (₽)</option>
+                <option value="CNY">人民币 (¥)</option>
+              </select>
+              <select id="ledgerTestFilter" onchange="this.dataset.userTouched='1';renderAccountingLedger()" style="padding:7px 9px;border:1px solid #DECBB4;border-radius:7px;font-size:13px;">
+                <option value="prod">仅看正式账目</option>
+                <option value="all">全部（含调试账目）</option>
+                <option value="test">仅看调试账目</option>
+              </select>
+              <select id="ledgerCatFilter" onchange="renderAccountingLedger()" style="padding:7px 9px;border:1px solid #DECBB4;border-radius:7px;font-size:13px;">
+                <option value="all">全部分类</option>
+              </select>
+              <input id="ledgerSearchInput" placeholder="搜索事由 / 经手人 / 渠道..." oninput="renderAccountingLedger()" style="flex:1;min-width:160px;padding:7px 10px;border:1px solid #DECBB4;border-radius:7px;font-size:13px;" />
+              <button type="button" class="btn btn-gray" onclick="loadAccountingLedger()">🔄 刷新</button>
+              <button type="button" class="btn btn-blue" onclick="exportAccountingCsv()">📥 导出 CSV</button>
+            </div>
+          </div>
+
+          <div id="accDebugCleanupBar" style="display:none;margin-bottom:10px;"></div>
+          <div id="accLedgerList"></div>
+        </div>
+
+        <!-- 5.5.3 经营利润总表（默认卢布呈现 + 日均营业额 + 客单价分析 + 分门别类占比 + 月度汇率） -->
+        <div id="financeProfitSubSection">
+          <div class="analytics-toolbar" style="margin-bottom:12px;">
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <label style="font-size:13px;font-weight:700;color:#4A3525;">统计月份：</label>
+              <input id="profitMonthPicker" type="month" onchange="loadFinanceProfitSummary()" style="padding:7px 10px;border:1px solid #DECBB4;border-radius:8px;font-size:13.5px;font-weight:700;" />
+              <button type="button" class="pill-btn" onclick="selectProfitQuickMonth(0)">本月</button>
+              <button type="button" class="pill-btn" onclick="selectProfitQuickMonth(-1)">上月</button>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-amber" id="btnPushFinanceReport" style="padding:6px 12px;font-size:12.5px;" onclick="pushFinanceReportToWecom()">📣 推送战报到采购群</button>
+              <button type="button" class="btn btn-gray" style="padding:6px 12px;font-size:12.5px;" onclick="loadFinanceProfitSummary()">🔄 刷新总表</button>
+            </div>
+          </div>
+          <div id="financeProfitBody"></div>
+        </div>
       </div>
 
       <!-- 6. 账号管理（所有账号可修改密码；运营管理仅店主可见） -->
@@ -914,12 +1066,13 @@
       <svg class="ai-brush-underline" viewBox="0 0 120 8" fill="none" style="margin-bottom:10px;"><path d="M2 5.5 C28 1.8, 68 6.8, 118 3" stroke="#C86D14" stroke-width="2.4" stroke-linecap="round"/></svg>
 
       <div class="ai-preset-row" id="aiPresetRow">
-        <button type="button" class="ai-preset-pill" onclick="applyAiProviderPreset('gemini', this)">Google Gemini</button>
-        <button type="button" class="ai-preset-pill" onclick="applyAiProviderPreset('zhipu', this)">智谱 GLM</button>
-        <button type="button" class="ai-preset-pill" onclick="applyAiProviderPreset('dashscope', this)">阿里云百炼</button>
-        <button type="button" class="ai-preset-pill" onclick="applyAiProviderPreset('deepseek', this)">DeepSeek</button>
-        <button type="button" class="ai-preset-pill" onclick="applyAiProviderPreset('openrouter', this)">OpenRouter</button>
-        <button type="button" class="ai-preset-pill" onclick="applyAiProviderPreset('custom', this)">+ 自定义</button>
+        <button type="button" class="ai-preset-pill" data-preset="groq" onclick="applyAiProviderPreset('groq', this)">Groq 免费高速</button>
+        <button type="button" class="ai-preset-pill" data-preset="gemini" onclick="applyAiProviderPreset('gemini', this)">Google Gemini</button>
+        <button type="button" class="ai-preset-pill" data-preset="zhipu" onclick="applyAiProviderPreset('zhipu', this)">智谱 GLM</button>
+        <button type="button" class="ai-preset-pill" data-preset="dashscope" onclick="applyAiProviderPreset('dashscope', this)">阿里云百炼</button>
+        <button type="button" class="ai-preset-pill" data-preset="deepseek" onclick="applyAiProviderPreset('deepseek', this)">DeepSeek</button>
+        <button type="button" class="ai-preset-pill" data-preset="openrouter" onclick="applyAiProviderPreset('openrouter', this)">OpenRouter</button>
+        <button type="button" class="ai-preset-pill" data-preset="custom" onclick="applyAiProviderPreset('custom', this)">+ 自定义</button>
       </div>
 
       <div style="display:grid;grid-template-columns:1fr 150px;gap:8px;">
@@ -963,7 +1116,7 @@
             <button type="button" class="ai-sketch-btn" style="padding:2px 8px;font-size:11px;" onclick="discoverModelsInModal()">🔍 拉取模型</button>
           </div>
         </div>
-        <input id="aiProvTextModel" placeholder="auto（自动匹配最新可用）或手动指定模型名" />
+        <input id="aiProvTextModel" placeholder="auto（优先低版本省成本）或手动指定模型名" />
         <div id="aiDiscoveredModelsBox" class="ai-model-picks" style="display:none;"></div>
       </div>
 
@@ -972,7 +1125,7 @@
           <input id="aiProvVisionOn" type="checkbox" checked onchange="onAiVisionToggleChange()" /> 参与付款截图识图核验
         </label>
         <label id="aiProvAudioWrap" style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;cursor:pointer;">
-          <input id="aiProvAudioOn" type="checkbox" /> 支持语音录音直传（Gemini 协议）
+          <input id="aiProvAudioOn" type="checkbox" /> 支持语音录音直传（Gemini / Groq Whisper）
         </label>
       </div>
 
@@ -996,13 +1149,87 @@
     </div>
   </div>
 
+  <div class="modal-bg" id="editAccountingModal">
+    <div class="modal-box" style="max-width:480px;">
+      <h3>编辑收支流水</h3>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div class="edit-field">
+          <label>收 / 支</label>
+          <select id="editAccType" onchange="onEditAccTypeChange()" style="width:100%;padding:9px;border:1px solid #DECBB4;border-radius:8px;">
+            <option value="expense">支出</option>
+            <option value="income">收入</option>
+          </select>
+        </div>
+        <div class="edit-field">
+          <label>日期 (MSK)</label>
+          <input id="editAccDate" type="date" />
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div class="edit-field">
+          <label>科目分类</label>
+          <select id="editAccCategory" style="width:100%;padding:9px;border:1px solid #DECBB4;border-radius:8px;"></select>
+        </div>
+        <div class="edit-field">
+          <label>支付渠道</label>
+          <select id="editAccChannel" style="width:100%;padding:9px;border:1px solid #DECBB4;border-radius:8px;"></select>
+        </div>
+      </div>
+      <div class="edit-field">
+        <label>事由 / 明细 *</label>
+        <input id="editAccTitle" />
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+        <div class="edit-field">
+          <label>币种</label>
+          <select id="editAccCurrency" onchange="onEditAccCurrencyChange()" style="width:100%;padding:9px;border:1px solid #DECBB4;border-radius:8px;">
+            <option value="RUB">卢布 (₽)</option>
+            <option value="CNY">人民币 (¥)</option>
+          </select>
+        </div>
+        <div class="edit-field">
+          <label>原币金额 *</label>
+          <input id="editAccAmount" type="number" step="0.01" min="0" />
+        </div>
+        <div class="edit-field" id="editAccRateWrap">
+          <label>汇率 (¥→₽)</label>
+          <input id="editAccRate" type="number" step="0.01" min="0.01" />
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div class="edit-field">
+          <label>经手人</label>
+          <input id="editAccHandler" />
+        </div>
+        <div class="edit-field">
+          <label>备注</label>
+          <input id="editAccNote" />
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-gray" onclick="closeEditAccountingModal()">取消</button>
+        <button type="button" class="btn btn-amber" onclick="saveEditAccountingModal()">保存修改</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="accImagePreviewModal" onclick="closeAccImagePreview()">
+    <div style="max-width:92vw;max-height:90vh;text-align:center;" onclick="event.stopPropagation()">
+      <img id="accImagePreviewImg" style="max-width:90vw;max-height:82vh;border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,0.4);" />
+      <div style="margin-top:10px;">
+        <button type="button" class="btn btn-gray" onclick="closeAccImagePreview()">关闭预览</button>
+      </div>
+    </div>
+  </div>
+
   <script src="assets/config.js?v=20261206v2"></script>
   <script src="assets/admin-audio.js?v=20261206v2"></script>
-  <script src="assets/admin-orders.js?v=20261207_01"></script>
+  <script src="assets/admin-orders.js?v=20261210_02"></script>
   <script src="assets/admin-menu-lottery.js?v=20261207_06"></script>
   <script src="assets/admin-members.js?v=20261207_01"></script>
-  <script src="assets/admin-operators.js?v=20261207_01"></script>
-  <script src="assets/admin-ai.js?v=20261207_02"></script>
-  <script src="assets/admin-app.js?v=20261207_02"></script>
+  <script src="assets/admin-accounting.js?v=20261210_03"></script>
+  <script src="assets/admin-operators.js?v=20261210_03"></script>
+  <script src="assets/admin-ai.js?v=20261210_03"></script>
+  <script src="assets/admin-app.js?v=20261210_02"></script>
 </body>
 </html>
