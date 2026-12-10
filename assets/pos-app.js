@@ -1749,7 +1749,6 @@ function renderDishGrid() {
     const miniTags = [];
     if (item.is_hot) miniTags.push(`<span class="dish-mini-tag hot">招牌</span>`);
     if (item.has_spice) miniTags.push(`<span class="dish-mini-tag spice">可选辣</span>`);
-    if (item.is_addon) miniTags.push(`<span class="dish-mini-tag addon">配菜</span>`);
 
     const delBadgeHtml = (isDishManageMode && isMenuDeleteJiggleMode)
       ? `<button type="button" class="pos-card-del-badge" title="删除此菜品" onclick="event.stopPropagation(); deletePosDish(${Number(item.id)})"><svg class="pos-ico" style="width:13px;height:13px;" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>`

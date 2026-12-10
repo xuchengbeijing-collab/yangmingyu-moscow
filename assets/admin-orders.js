@@ -192,7 +192,7 @@ function renderOrderCard(o) {
       ` : ""}
       <div class="order-meta">
         <span>时间：${timeStr}</span>
-        ${isDebugOrd ? `<span class="tag" style="background:#EDE9FE;color:#6D28D9;border:1px solid #C4B5FD;">${pencilIcon('shield', true)} 调试单（不计营业额）</span>` : ""}
+        ${isDebugOrd ? `<span class="tag" style="background:#EDE9FE;color:#6D28D9;border:1px solid #C4B5FD;">${pencilIcon('shield', true)} ${typeof isAdminDebugMode === "function" && isAdminDebugMode() ? "调试单（调试视图已计入）" : "调试单（正式模式不计营业额）"}</span>` : ""}
         ${o.nickname ? `<span class="tag">昵称：${escHtml(o.nickname)}</span>` : ""}
         ${customerPhone ? `<a href="tel:${customerTelHref}" class="tag" style="background:#dcfce7;color:#15803d;text-decoration:none;">${pencilIcon('phone', true)} ${escHtml(customerPhone)}</a>` : ""}
         ${o.spice ? `<span class="tag">口味：${escHtml(o.spice)}</span>` : ""}
@@ -358,10 +358,12 @@ async function fetchOrders(forceFull = true) {
     }
 
     const todayStr = toDateStr(new Date());
+    const dbgOn = typeof isAdminDebugMode === "function" && isAdminDebugMode();
     const todayOrders = [];
     const historyOrders = [];
     let todaySum = 0;
     let todayCount = 0;
+    let todayDebugCount = 0;
     latestDebugOrderIds = [];
 
     orders.forEach(o => {
@@ -370,14 +372,28 @@ async function fetchOrders(forceFull = true) {
       const dStr = toDateStr(new Date(o.created_at));
       if (dStr === todayStr) {
         todayOrders.push(o);
-        if (o.status !== "cancelled" && !isDebugOrd) {
+        if (o.status !== "cancelled" && (dbgOn || !isDebugOrd)) {
           todaySum += (o.total_price || 0);
           todayCount += 1;
+          if (isDebugOrd) todayDebugCount += 1;
         }
       } else {
         historyOrders.push(o);
       }
     });
+
+    const amtLbl = document.getElementById("todayTotalAmountLabel");
+    const cntLbl = document.getElementById("todayOrderCountLabel");
+    if (amtLbl) {
+      amtLbl.innerHTML = dbgOn
+        ? `今日线上订单总金额（不含已取消） <span class="debug-inline-badge">🧪 调试视图${todayDebugCount > 0 ? ` · 含${todayDebugCount}单` : ""}</span>`
+        : "今日线上订单总金额（不含已取消）";
+    }
+    if (cntLbl) {
+      cntLbl.innerHTML = dbgOn
+        ? `今日有效订单数 <span class="debug-inline-badge">🧪 调试视图</span>`
+        : "今日有效订单数";
+    }
 
     document.getElementById("todayTotalAmount").textContent = `${todaySum} ₽`;
     document.getElementById("todayOrderCount").textContent = `${todayCount} 单`;
@@ -388,7 +404,7 @@ async function fetchOrders(forceFull = true) {
         debugBar.className = "debug-cleanup-bar";
         debugBar.style.display = "flex";
         debugBar.innerHTML = `
-          <span>${pencilIcon('shield', true)} 当前共有 ${latestDebugOrderIds.length} 笔调试测试单（已自动排除出营业额统计）</span>
+          <span>${pencilIcon('shield', true)} 当前共有 ${latestDebugOrderIds.length} 笔调试测试单（${dbgOn ? "全站调试模式下已纳入今日/历史及利润表展示" : "正式模式下已自动排除出营业额统计"}）</span>
           <button type="button" class="btn btn-gray" style="padding:5px 12px;font-size:12.5px;background:#6D28D9;color:#fff;" onclick="cleanupDebugOrders()">${pencilIcon('trash', true)} 一键清理全部调试单</button>
         `;
       } else {
@@ -432,17 +448,20 @@ function renderHistoryOrdersByDay() {
     return;
   }
 
+  const dbgOn = typeof isAdminDebugMode === "function" && isAdminDebugMode();
   const groups = new Map();
   latestHistoryOrders.forEach(o => {
     const dateKey = toDateStr(new Date(o.created_at));
     if (!groups.has(dateKey)) {
-      groups.set(dateKey, { orders: [], validCount: 0, validSum: 0 });
+      groups.set(dateKey, { orders: [], validCount: 0, validSum: 0, debugCount: 0 });
     }
     const g = groups.get(dateKey);
+    const isDebugOrd = isDebugOrderRecord(o);
     g.orders.push(o);
-    if (o.status !== "cancelled" && !isDebugOrderRecord(o)) {
+    if (o.status !== "cancelled" && (dbgOn || !isDebugOrd)) {
       g.validCount += 1;
       g.validSum += (o.total_price || 0);
+      if (isDebugOrd) g.debugCount += 1;
     }
   });
 
@@ -467,6 +486,7 @@ function renderHistoryOrdersByDay() {
           <div style="display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap;">
             <span>${isExpanded ? '▾' : '▸'} ${pencilIcon('calendar', true)} ${dateKey}</span>
             <span style="font-size:12px;color:#64748b;font-weight:600;">(${grp.validCount} 笔有效 / 共 ${grp.orders.length} 笔)</span>
+            ${dbgOn && grp.debugCount > 0 ? `<span class="debug-inline-badge">🧪 含调试 ${grp.debugCount} 单</span>` : ""}
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
             <span style="font-size:14px;font-weight:800;color:#C86D14;">${grp.validSum} ₽</span>
@@ -850,27 +870,34 @@ function renderOrderAnalytics() {
   const pct = (v) => (modeSum > 0 ? ((v / modeSum) * 100).toFixed(1) : "0.0");
 
   const closedDays = Number(s.closed_days || 0);
+  const avgDailyOrders = closedDays > 0 ? (Number(s.total_orders || 0) / closedDays).toFixed(1) : "0.0";
+  const canProfit = typeof hasPerm === "function" ? hasPerm("accounting_view_profit") : true;
   const emptyDayNote = closedDays === 0
     ? `<div style="margin-top:8px;font-size:12px;color:#B45309;font-weight:600;">${pencilIcon('lightbulb', true)} 说明：为避免今天未打烊的半天拉低均值，统计基于「截至昨日已关账完整天」；首日营业订单将在明日自动纳入。</div>`
     : `<div style="margin-top:6px;font-size:12px;color:#786452;">统计周期：${escHtml(s.start_date || "-")} ~ ${escHtml(s.end_date || "-")}（共 ${closedDays} 个已关账日，已排除取消单与测试单）</div>`;
 
   bodyEl.innerHTML = `
+    ${canProfit ? `
+      <div class="panel-card" style="background:#FFFBF4;border:1.5px solid #E5C9A8;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div style="font-size:12.5px;color:#5C432D;">
+          💰 <b>日均营业额（周一~周日）、客单价深度分析、各项支出占营收比与净利润率</b>已统一整合至「收支与利润 → 经营利润总表」，本页聚焦前厅时段客流与菜品表现。
+        </div>
+        <button type="button" class="btn btn-amber" style="padding:5px 11px;font-size:12px;" onclick="currentFinanceSubTab='profit';switchTab('finance')">前往经营利润总表 ›</button>
+      </div>
+    ` : ""}
+
     <div class="analytics-kpi-grid">
       <div class="analytics-kpi">
-        <div class="analytics-kpi-lbl">区间总营业额</div>
-        <div class="analytics-kpi-val" style="color:#C86D14;">${Math.round(Number(s.total_revenue || 0))} ₽</div>
+        <div class="analytics-kpi-lbl">统计已关账天数</div>
+        <div class="analytics-kpi-val">${closedDays} 天</div>
       </div>
       <div class="analytics-kpi">
-        <div class="analytics-kpi-lbl">日均营业额</div>
-        <div class="analytics-kpi-val">${Math.round(Number(s.avg_daily_revenue || 0))} ₽</div>
-      </div>
-      <div class="analytics-kpi">
-        <div class="analytics-kpi-lbl">总有效单数</div>
+        <div class="analytics-kpi-lbl">区间总有效单数</div>
         <div class="analytics-kpi-val">${Number(s.total_orders || 0)} 单</div>
       </div>
       <div class="analytics-kpi">
-        <div class="analytics-kpi-lbl">平均客单价</div>
-        <div class="analytics-kpi-val">${Math.round(Number(s.avg_ticket || 0))} ₽</div>
+        <div class="analytics-kpi-lbl">日均订单量</div>
+        <div class="analytics-kpi-val" style="color:#C86D14;">${avgDailyOrders} 单/天</div>
       </div>
     </div>
 
@@ -889,11 +916,6 @@ function renderOrderAnalytics() {
         <span><span class="pie-dot" style="background:#F59E0B;"></span> 打包自提：<b>${Math.round(takeaway)} ₽</b> (${pct(takeaway)}%)</span>
         <span><span class="pie-dot" style="background:#0EA5E9;"></span> Yandex 速递：<b>${Math.round(courier)} ₽</b> (${pct(courier)}%)</span>
       </div>
-    </div>
-
-    <div class="panel-card">
-      <h3>${pencilIcon('chart-bar')} 周一 ~ 周日 日均营业额对比（备货与排班参考）</h3>
-      ${renderWeekdayBarChart(latestAnalyticsData.weekday_stats)}
     </div>
 
     <div class="panel-card">

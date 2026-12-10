@@ -4,7 +4,9 @@ const AUTH_EMAIL_KEY = "ymg_admin_email";
 let authSession = null;
 let refreshPromise = null;
 const ORDER_MONITOR_KEY = "ymg_order_monitor_enabled";
+const ADMIN_DEBUG_MODE_KEY = "ymg_admin_debug_mode";
 let orderMonitorEnabled = localStorage.getItem(ORDER_MONITOR_KEY) !== "off";
+let adminDebugModeEnabled = localStorage.getItem(ADMIN_DEBUG_MODE_KEY) === "on";
 let voiceEnabled = orderMonitorEnabled;
 let audioGestureArmed = false;
 let lastMaxOrderId = 0;
@@ -24,6 +26,64 @@ let currentSettingsSubTab = "storeInfo";
 let currentAccountsSubTab = "password";
 let adminMenuItems = [];
 let editingMenuId = null;
+
+function isAdminDebugMode() {
+  return Boolean(adminDebugModeEnabled);
+}
+
+function updateAdminDebugUI() {
+  const on = isAdminDebugMode();
+  document.body.classList.toggle("admin-debug-mode", on);
+  const btn = document.getElementById("adminDebugToggleBtn");
+  if (btn) {
+    btn.classList.toggle("btn-debug-on", on);
+    btn.classList.toggle("btn-debug-off", !on);
+    btn.textContent = on ? "🧪 调试模式：开" : "🧪 调试模式：关";
+  }
+  const banner = document.getElementById("adminDebugBanner");
+  if (banner) {
+    banner.style.display = on ? "flex" : "none";
+  }
+  const accPill = document.getElementById("accDebugModePill");
+  if (accPill) {
+    accPill.style.display = on ? "inline-flex" : "none";
+  }
+  const pushBtn = document.getElementById("btnPushFinanceReport");
+  if (pushBtn) {
+    pushBtn.textContent = on ? "🧪 推送调试战报到调试群" : "📣 推送战报到采购群";
+    pushBtn.className = on ? "btn btn-debug-on" : "btn btn-amber";
+  }
+  const ledgerTestSel = document.getElementById("ledgerTestFilter");
+  if (ledgerTestSel && !ledgerTestSel.dataset.userTouched) {
+    ledgerTestSel.value = on ? "all" : "prod";
+  }
+}
+
+function toggleAdminDebugMode() {
+  adminDebugModeEnabled = !adminDebugModeEnabled;
+  localStorage.setItem(ADMIN_DEBUG_MODE_KEY, adminDebugModeEnabled ? "on" : "off");
+  const ledgerTestSel = document.getElementById("ledgerTestFilter");
+  if (ledgerTestSel) {
+    delete ledgerTestSel.dataset.userTouched;
+    ledgerTestSel.value = adminDebugModeEnabled ? "all" : "prod";
+  }
+  updateAdminDebugUI();
+  if (typeof fetchOrders === "function") fetchOrders(true);
+  if (currentTab === "orders" && currentOrdersSubTab === "analytics" && typeof loadOrderAnalytics === "function") {
+    loadOrderAnalytics();
+  }
+  if (currentTab === "finance") {
+    if (typeof currentFinanceSubTab !== "undefined") {
+      if (currentFinanceSubTab === "profit" && typeof loadFinanceProfitSummary === "function") {
+        loadFinanceProfitSummary();
+      } else if (currentFinanceSubTab === "ledger" && typeof renderAccountingLedger === "function") {
+        renderAccountingLedger();
+      } else if (currentFinanceSubTab === "ai" && typeof renderAccountingDrafts === "function") {
+        renderAccountingDrafts();
+      }
+    }
+  }
+}
 
 function toDateStr(d) {
   const y = d.getFullYear();
@@ -176,6 +236,7 @@ async function init() {
   const badgeEl = document.getElementById("adminUserEmail");
   if (badgeEl) badgeEl.textContent = authSession.email || "";
   updateNotifyUI();
+  updateAdminDebugUI();
 
   if (typeof loadMyAdminProfile === "function") {
     const profRes = await loadMyAdminProfile();
@@ -462,7 +523,7 @@ function switchTab(tab) {
     const allowed = resolveAllowedMainTab(mainTab);
     if (!allowed) {
       // 账号未激活或无任何可访问入口：隐藏所有区域
-      ["orders", "menu", "promo", "members", "settings", "accounts"].forEach(k => {
+      ["orders", "menu", "promo", "members", "finance", "settings", "accounts"].forEach(k => {
         const sec = document.getElementById(k + "Section");
         if (sec) sec.style.display = "none";
       });
@@ -475,7 +536,7 @@ function switchTab(tab) {
   currentTab = mainTab;
   if (mainTab !== "promo") stopQrScanner();
 
-  ["orders", "menu", "promo", "members", "settings", "accounts"].forEach(k => {
+  ["orders", "menu", "promo", "members", "finance", "settings", "accounts"].forEach(k => {
     const sec = document.getElementById(k + "Section");
     const btn = document.getElementById("tab" + k.charAt(0).toUpperCase() + k.slice(1));
     if (sec) sec.style.display = k === mainTab ? "block" : "none";
@@ -489,6 +550,9 @@ function switchTab(tab) {
   }
   if (mainTab === "promo") switchPromoSubTab(currentPromoSubTab);
   if (mainTab === "members") loadMembersAdmin(false);
+  if (mainTab === "finance" && typeof switchFinanceSubTab === "function") {
+    switchFinanceSubTab(typeof currentFinanceSubTab !== "undefined" ? currentFinanceSubTab : "profit");
+  }
   if (mainTab === "accounts") switchAccountsSubTab(currentAccountsSubTab);
   if (mainTab === "settings") {
     switchSettingsSubTab(currentSettingsSubTab);

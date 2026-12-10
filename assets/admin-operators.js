@@ -66,6 +66,16 @@ const ADMIN_PERMISSION_GROUPS = [
     ]
   },
   {
+    group: "收支记账与利润（AI）",
+    items: [
+      { key: "accounting_submit", label: "使用 AI 记账台（文本/语音/识图/企微拉取）并提交入账", level: "operate" },
+      { key: "accounting_view_list", label: "查看全店收支流水台账与导出 CSV", level: "view" },
+      { key: "accounting_edit_delete", label: "修改或删除已入账的收支流水", level: "danger" },
+      { key: "accounting_view_profit", label: "查看经营利润总表与各项支出占比", level: "view", hint: "含全店营收与净利润" },
+      { key: "accounting_manage_rates", label: "设置每月人民币汇率并重算当月账目", level: "money" }
+    ]
+  },
+  {
     group: "门店与收款设置",
     items: [
       { key: "settings_store_info", label: "修改门店信息、速递坐标、店主微信码", level: "config" },
@@ -221,8 +231,8 @@ function resolveAllowedSub(keys, idOf, requested) {
   return keys.find(k => isShown(idOf(k))) || requested;
 }
 
-const MAIN_TABS = ["orders", "menu", "promo", "members", "settings", "accounts"];
-const BUSINESS_TABS = ["orders", "menu", "promo", "members", "settings"];
+const MAIN_TABS = ["orders", "menu", "promo", "members", "finance", "settings", "accounts"];
+const BUSINESS_TABS = ["orders", "menu", "promo", "members", "finance", "settings"];
 
 function resolveAllowedMainTab(requested) {
   const idOf = k => "tab" + k.charAt(0).toUpperCase() + k.slice(1);
@@ -289,6 +299,13 @@ function applyAdminPermissionsUI() {
   setShown("membersKpiBar", hasPerm("members_view_kpi"));
   setShown("tabMembers", hasPermSpec("members_view|members_consume|members_recharge|members_gift|members_add_edit"));
 
+  // 收支与利润
+  setShown("subTabFinanceAi", hasPerm("accounting_submit"));
+  setShown("subTabFinanceLedger", hasPermSpec("accounting_view_list|accounting_submit|accounting_edit_delete"));
+  setShown("subTabFinanceProfit", hasPerm("accounting_view_profit"));
+  setShown("btnQuickSetMonthRate", hasPerm("accounting_manage_rates"));
+  setShown("tabFinance", hasPermSpec("accounting_submit|accounting_view_list|accounting_edit_delete|accounting_view_profit"));
+
   // 设置
   setShown("subTabStoreInfo", hasPerm("settings_store_info"));
   setShown("subTabPayConfig", hasPermSpec("settings_pay_config|settings_rate_fee"));
@@ -339,6 +356,12 @@ const HANDLER_PERM_RULES = [
   [/\bopenMemberTxModal\(/, "members_view_tx"],
   [/\b(openAddMemberModal|openEditMemberModal|saveMemberForm)\(/, "members_add_edit"],
   [/\bdeleteMember\(/, "members_delete"],
+  // 收支记账与利润
+  [/\b(handleSmartVoiceOrTextAccounting|parseAccountingTextBatch|toggleAccountingVoiceCapture|pullAndParseWecomInbox|parseSelectedWecomInbox|ignoreWecomInboxItem|insertSampleWecomMessage|confirmAllAccountingDrafts)\(/, "accounting_submit"],
+  [/\bcleanupDebugAccountingEntries\(/, "accounting_submit|accounting_edit_delete"],
+  [/\b(openEditAccountingModal|saveEditAccountingModal|deleteAccountingEntry)\(/, "accounting_edit_delete"],
+  [/\b(quickSetMonthRateFromAiBar|applyProfitMonthRateFromBar|saveMonthlyAccountingRate)\(/, "accounting_manage_rates"],
+  [/\b(loadFinanceProfitSummary|selectProfitQuickMonth|setFinanceWeekdayRange|pushFinanceReportToWecom)\(/, "accounting_view_profit"],
   // 设置
   [/\b(?:uploadStaticSettingImage|resetStaticSettingImage)\((?:this,\s*)?'(\w+)'/, m => SETTING_KEY_PERM[m[1]] || "__owner__"],
   [/\bsaveStoreBasicSettings\(/, "settings_store_info"],

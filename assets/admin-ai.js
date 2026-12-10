@@ -6,6 +6,16 @@ const GEMINI_DEFAULT_URL = "https://generativelanguage.googleapis.com/v1beta";
 const OPENAI_DEFAULT_URL = "https://api.openai.com/v1/chat/completions";
 
 const AI_PROVIDER_PRESETS = {
+  groq: {
+    name: "Groq（免费高速）",
+    provider_type: "openai_compatible",
+    base_url: "https://api.groq.com/openai/v1/chat/completions",
+    secret_hint: "GROQ_API_KEY",
+    text_model: "auto",
+    vision_model: "qwen/qwen3.8-27b",
+    audio_supported: true,
+    vision_supported: true
+  },
   gemini: {
     name: "Google Gemini",
     provider_type: "gemini",
@@ -116,7 +126,7 @@ async function loadAiProvidersAdmin() {
 
 function formatModelBadge(modelVal) {
   const m = String(modelVal || "auto").trim() || "auto";
-  return m.toLowerCase() === "auto" ? "auto（自动匹配最新）" : m;
+  return m.toLowerCase() === "auto" ? "auto（优先低版本省成本）" : m;
 }
 
 function renderAiProvidersList() {
@@ -151,7 +161,7 @@ function renderAiProvidersList() {
             <span class="ai-sketch-chip">${isGemini ? "Gemini 协议" : "OpenAI 兼容"}</span>
             <span class="ai-sketch-chip ${textVal === "auto" ? "auto" : ""}">📝 ${escHtml(formatModelBadge(textVal))}</span>
             ${showVision ? `<span class="ai-sketch-chip ${visionVal === "auto" ? "auto" : ""}">📷 ${escHtml(formatModelBadge(visionVal))}</span>` : ""}
-            ${p.audio_supported && isGemini ? `<span class="ai-sketch-chip">🎙 语音直传</span>` : ""}
+            ${p.audio_supported ? `<span class="ai-sketch-chip">${isGemini ? "🎙 语音直传" : "🎙 Whisper 语音"}</span>` : ""}
           </div>
           <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
             <button type="button" class="ai-sketch-btn" title="上移优先级" ${isFirst ? "disabled style='opacity:0.4;cursor:not-allowed;'" : ""} onclick="moveAiProvider('${safeId}', -1)">↑</button>
@@ -176,16 +186,12 @@ function onAiProviderTypeChange() {
   const pType = document.getElementById("aiProvType").value;
   const isGemini = pType === "gemini";
   const urlInput = document.getElementById("aiProvBaseUrl");
-  const audioChk = document.getElementById("aiProvAudioOn");
   if (urlInput) {
     const cur = urlInput.value.trim();
     if (!cur || cur === GEMINI_DEFAULT_URL || cur === OPENAI_DEFAULT_URL) {
       urlInput.value = isGemini ? GEMINI_DEFAULT_URL : OPENAI_DEFAULT_URL;
     }
-    urlInput.placeholder = isGemini ? GEMINI_DEFAULT_URL : "https://open.bigmodel.cn/api/paas/v4/chat/completions";
-  }
-  if (audioChk && !isGemini) {
-    audioChk.checked = false;
+    urlInput.placeholder = isGemini ? GEMINI_DEFAULT_URL : "https://api.groq.com/openai/v1/chat/completions";
   }
 }
 
@@ -244,7 +250,7 @@ function openAiProviderModal(providerId = null) {
     titleEl.textContent = "新增 AI 接口路线";
     if (presetRow) presetRow.style.display = "flex";
     document.getElementById("aiProvApiKey").value = "";
-    const deepseekPill = document.querySelector("#aiPresetRow .ai-preset-pill:nth-child(4)");
+    const deepseekPill = document.querySelector("#aiPresetRow .ai-preset-pill[data-preset='deepseek']");
     applyAiProviderPreset("deepseek", deepseekPill);
   }
   onAiProviderTypeChange();
@@ -309,7 +315,7 @@ async function discoverModelsInModal() {
 
 function pickDiscoveredModel(modelName) {
   document.getElementById("aiProvTextModel").value = modelName;
-  if (document.getElementById("aiProvVisionOn").checked && /(4v|vl|vision|gemma-4|gpt-4o|gemini)/i.test(modelName)) {
+  if (document.getElementById("aiProvVisionOn").checked && /(4v|vl|vision|gemma-4|gpt-4o|gemini|qwen3\.8|llama-4-scout|llama-4-maverick)/i.test(modelName)) {
     document.getElementById("aiProvVisionModel").value = modelName;
   }
 }
@@ -392,7 +398,7 @@ async function saveAiProviderForm() {
   const vision_model = vision_supported
     ? (document.getElementById("aiProvVisionModel").value.trim() || "auto")
     : "none";
-  const audio_supported = provider_type === "gemini" ? document.getElementById("aiProvAudioOn").checked : false;
+  const audio_supported = document.getElementById("aiProvAudioOn").checked;
 
   if (!name) { alert("请填写接口名称"); return; }
   if (!base_url) { alert("请填写接口地址 (Base URL)"); return; }
