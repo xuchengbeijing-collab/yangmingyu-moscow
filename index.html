@@ -10,8 +10,8 @@
   <meta property="og:description" content="正宗黄焖鸡米饭（莫斯科西南地铁站8号出口），支持中俄双语点单、提前下单自提、消费即抽100卢布代金券！" />
   <meta property="og:image" content="mascot.png" />
   <meta property="og:type" content="website" />
-  <link rel="stylesheet" href="assets/customer.css?v=20261207_02" />
-  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <link rel="stylesheet" href="assets/customer.css?v=20261211_02" />
+  <script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 </head>
 <body>
   <div class="debug-banner" id="debugModeBanner">
@@ -25,6 +25,11 @@
   <div class="store-hero-wrap">
     <div class="store-banner">
       <div class="hero-float-actions">
+        <button class="hero-icon-pill" id="btnMemberNav" onclick="openMemberPortalModal()">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <span id="memberNavText">会员</span>
+          <span class="member-pending-dot" id="memberPendingDot" style="display:none;"></span>
+        </button>
         <button class="hero-icon-pill" id="btnOrdersNav" onclick="openOrdersModal()">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
           <span id="ordersNavText">我的</span>
@@ -43,7 +48,7 @@
     </div>
     <div class="store-hero-card">
       <div class="store-hero-top">
-        <img id="heroMascotImg" class="store-hero-avatar" src="mascot.png" alt="门店头像" onerror="this.style.display='none'" />
+        <img id="heroMascotImg" class="store-hero-avatar" src="mascot.webp" alt="门店头像" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='mascot.png';return;}this.style.display='none'" />
         <div class="store-hero-info">
           <h1 id="shopTitle">杨铭宇黄焖鸡莫斯科西南店</h1>
           <div class="store-hero-meta">
@@ -77,7 +82,11 @@
     <div class="categories" id="categories"></div>
     <div class="menu-pane">
       <div id="hotStripContainer"></div>
-      <div class="menu-list" id="menuList">Загрузка... / 加载中...</div>
+      <div class="menu-list" id="menuList">
+        <div class="skeleton-card"><div class="sk-img"></div><div class="sk-lines"><div class="sk-line w60"></div><div class="sk-line w90"></div><div class="sk-line w40"></div></div></div>
+        <div class="skeleton-card"><div class="sk-img"></div><div class="sk-lines"><div class="sk-line w70"></div><div class="sk-line w80"></div><div class="sk-line w40"></div></div></div>
+        <div class="skeleton-card"><div class="sk-img"></div><div class="sk-lines"><div class="sk-line w50"></div><div class="sk-line w85"></div><div class="sk-line w40"></div></div></div>
+      </div>
     </div>
   </div>
 
@@ -93,7 +102,7 @@
       <div class="cart-capsule">
         <div class="cart-capsule-left" onclick="openCartDrawer()">
           <div class="cart-chick-wrap">
-            <img id="cartMascotImg" class="cart-chick-img" src="mascot.png" alt="" onerror="this.style.display='none'" />
+            <img id="cartMascotImg" class="cart-chick-img" src="mascot.webp" alt="" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='mascot.png';return;}this.style.display='none'" />
             <span class="cart-badge" id="cartBadge">0</span>
           </div>
           <div class="cart-price-block">
@@ -111,7 +120,7 @@
 
   <div class="modal-bg" id="storeInfoModal">
     <div class="modal">
-      <h2 id="storeModalTitle">📍 门店地址与福利社群</h2>
+      <h2 id="storeModalTitle">门店地址与福利社群</h2>
       <div id="storeModalBody"></div>
       <div class="modal-actions">
         <button class="btn-secondary" id="btnCloseStoreModal" onclick="closeStoreInfoModal()">关闭</button>
@@ -140,7 +149,7 @@
           <img id="spicePickerDishImg" class="spec-dish-img" src="" alt="" onerror="this.style.display='none'" />
           <div style="flex:1;min-width:0;">
             <div id="spicePickerDishName" class="spec-dish-title"></div>
-            <div id="spicePickerTitle" class="spec-dish-sub">🌶️ 请选择辣度</div>
+            <div id="spicePickerTitle" class="spec-dish-sub">请选择辣度</div>
           </div>
         </div>
         <div class="spec-section">
@@ -204,6 +213,7 @@
               <span id="couponTriggerStatus"></span>
             </div>
             <div id="couponInputWrap" class="checkout-coupon-panel" style="display:none;">
+              <div id="checkoutMemberCouponsSlot"></div>
               <div class="nick-row">
                 <input type="text" id="couponCodeInput" maxlength="40" style="padding:9px 10px;border:1px solid #E5E7EB;border-radius:9px;font-size:13.5px;background:#F9FAFB;font-family:monospace;text-transform:uppercase;" onkeydown="if(event.key==='Enter'){ event.preventDefault(); toggleCheckoutCoupon(); }" />
                 <button type="button" class="btn-mini" id="btnApplyCoupon" onclick="toggleCheckoutCoupon()"></button>
@@ -211,6 +221,9 @@
               <div id="couponPreviewMsg" style="font-size:12px;font-weight:700;margin-top:5px;"></div>
             </div>
           </div>
+
+          <!-- 卡片 3.5：会员余额在线支付（第二期） -->
+          <div class="checkout-card" id="checkoutMemberBalanceBox" style="display:none;"></div>
 
           <!-- 卡片 4：取餐昵称、电话与备注 -->
           <div class="checkout-card">
@@ -300,7 +313,7 @@
 
   <div class="modal-bg" id="debugAuthModal">
     <div class="modal" style="max-width:420px;">
-      <h2 id="debugAuthTitle">🔐 调试者模式验证</h2>
+      <h2 id="debugAuthTitle">调试者模式验证</h2>
       <p id="debugAuthHint" style="font-size:13px;color:#5C432D;line-height:1.5;margin-bottom:10px;"></p>
       <div class="field" style="margin-top:8px;">
         <input type="password" id="debugAuthInput" autocomplete="current-password" onkeydown="if(event.key==='Enter') submitDebugAuth()" />
@@ -313,10 +326,24 @@
     </div>
   </div>
 
+  <div class="modal-bg" id="memberPortalModal">
+    <div class="modal" style="max-width:460px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h2 id="memberPortalTitle" style="margin:0;">会员中心</h2>
+        <button type="button" class="btn-mini" id="btnRefreshMemberPortal" onclick="refreshMemberDashboard(false)" style="display:none;">刷新</button>
+      </div>
+      <div id="memberPortalBody"></div>
+      <div class="modal-actions" style="margin-top:12px;">
+        <button type="button" class="btn-secondary" id="btnCloseMemberPortal" onclick="closeMemberPortalModal()">关闭</button>
+      </div>
+    </div>
+  </div>
+
   <script src="assets/config.js?v=20261204r"></script>
-  <script src="assets/customer-i18n.js?v=20261207_02"></script>
+  <script src="assets/customer-i18n.js?v=20261211_03"></script>
   <script src="assets/customer-payment.js?v=20261205i"></script>
-  <script src="assets/customer-lottery.js?v=20261207_01"></script>
-  <script src="assets/customer-app.js?v=20261207_02"></script>
+  <script src="assets/customer-lottery.js?v=20261211_03"></script>
+  <script src="assets/member-portal.js?v=20261211_03"></script>
+  <script src="assets/customer-app.js?v=20261211_03"></script>
 </body>
 </html>
