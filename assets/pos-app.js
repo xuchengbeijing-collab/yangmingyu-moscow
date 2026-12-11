@@ -8,6 +8,11 @@
 
 const AUTH_SESSION_KEY = "ymg_pos_session";
 const AUTH_EMAIL_KEY = "ymg_pos_email";
+const POS_STORAGE_KEY_OFFLINE_VAULT = "ymg_pos_offline_vault_v1";
+const POS_STORAGE_KEY_PROFILE = "ymg_pos_profile_v1";
+const POS_STORAGE_KEY_DEVICE_ID = "ymg_pos_device_id";
+const POS_OFFLINE_VAULT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const POS_OFFLINE_PBKDF2_ITERS = 100000;
 
 const POS_STORAGE_KEY_MENU = "pos_cache_menu_items";
 const POS_STORAGE_KEY_MENU_VER = "pos_cache_menu_version";
@@ -64,6 +69,7 @@ let idb = null;
 let authSession = null;
 let refreshPromise = null;
 let currentPosProfile = null;
+let posCloudReachable = navigator.onLine !== false;
 
 // POS 运行时状态
 let posMenuItems = [];
@@ -194,12 +200,53 @@ function showPosToast(msg, type = "info", durationMs = 2800) {
   }, durationMs);
 }
 
+function isPosOfflineAuthSession() {
+  return Boolean(authSession && (authSession.offline_mode || !authSession.access_token));
+}
+
+function hasCloudAuthSession() {
+  return Boolean(authSession && authSession.access_token && !authSession.offline_mode);
+}
+
+function isPosEffectivelyOffline() {
+  return navigator.onLine === false || !posCloudReachable;
+}
+
+function markPosCloudReachable(reachable) {
+  const next = Boolean(reachable);
+  if (posCloudReachable !== next) {
+    posCloudReachable = next;
+    updateNetworkStatusUI();
+    if (typeof updateMemberUI === "function") updateMemberUI();
+  }
+}
+
 function updateNetworkStatusUI() {
   const el = document.getElementById("posNetworkStatus");
   if (!el) return;
-  const online = navigator.onLine !== false;
-  el.className = `pos-tag ${online ? "online" : "offline"}`;
-  el.textContent = online ? "● 在线模式" : "● 离线模式";
+  if (navigator.onLine === false) {
+    el.className = "pos-tag offline";
+    el.textContent = "● 离线模式";
+    return;
+  }
+  if (!posCloudReachable) {
+    el.className = "pos-tag offline";
+    el.textContent = "● 云端不可达";
+    return;
+  }
+  if (isPosOfflineAuthSession()) {
+    el.className = "pos-tag";
+    el.style.background = "rgba(245,158,11,0.16)";
+    el.style.color = "#FBBF24";
+    el.style.borderColor = "rgba(245,158,11,0.45)";
+    el.textContent = "● 离线登录 (待云端验证)";
+    return;
+  }
+  el.style.background = "";
+  el.style.color = "";
+  el.style.borderColor = "";
+  el.className = "pos-tag online";
+  el.textContent = "● 在线模式";
 }
 
 function setSyncBannerState(mode, text) {
@@ -231,13 +278,200 @@ function updateAutoSyncFailStrip() {
   }
 }
 
-// ================= 1. Supabase Auth 会话与 RBAC 鉴权 =================
+// ================= 1. Supabase Auth 会话、本地离线凭证库与 RBAC 鉴权 =================
+function normalizeVaultEmail(email) {
+  return String(email || "").trim().toLowerCase();
+}
+
+function bytesToHex(bytes) {
+  return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function hexToBytes(hex) {
+  const clean = String(hex || "").trim();
+  const len = Math.floor(clean.length / 2);
+  const out = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16) || 0;
+  }
+  return out;
+}
+
+function constantTimeEqualHex(a, b) {
+  const sa = String(a || "");
+  const sb = String(b || "");
+  if (!sa || sa.length !== sb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < sa.length; i++) {
+    diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+async function deriveOfflinePasswordHash(password, saltHex, iterations = POS_OFFLINE_PBKDF2_ITERS) {
+  if (!window.crypto || !window.crypto.subtle) return "";
+  const enc = new TextEncoder();
+  const baseKey = await window.crypto.subtle.importKey(
+    "raw",
+    enc.encode(String(password || "")),
+    { name: "PBKDF2" },
+    false,
+    ["deriveBits"]
+  );
+  const bits = await window.crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      hash: "SHA-256",
+      salt: hexToBytes(saltHex),
+      iterations: Number(iterations) || POS_OFFLINE_PBKDF2_ITERS
+    },
+    baseKey,
+    256
+  );
+  return bytesToHex(new Uint8Array(bits));
+}
+
+function loadOfflineVault() {
+  try {
+    const raw = localStorage.getItem(POS_STORAGE_KEY_OFFLINE_VAULT);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveOfflineVault(vault) {
+  try {
+    localStorage.setItem(POS_STORAGE_KEY_OFFLINE_VAULT, JSON.stringify(vault || {}));
+  } catch (e) {
+    console.warn("保存本地离线凭证库失败:", e);
+  }
+}
+
+async function saveOfflineCredential(email, password, profile = null) {
+  const norm = normalizeVaultEmail(email);
+  if (!norm || !password || !window.crypto || !window.crypto.subtle) return false;
+  try {
+    const saltBytes = new Uint8Array(16);
+    window.crypto.getRandomValues(saltBytes);
+    const saltHex = bytesToHex(saltBytes);
+    const hashHex = await deriveOfflinePasswordHash(password, saltHex, POS_OFFLINE_PBKDF2_ITERS);
+    if (!hashHex) return false;
+    const vault = loadOfflineVault();
+    const now = Date.now();
+    vault[norm] = {
+      email: norm,
+      salt: saltHex,
+      hash: hashHex,
+      iterations: POS_OFFLINE_PBKDF2_ITERS,
+      profile: profile ? {
+        role: profile.role || "staff",
+        display_name: profile.display_name || "",
+        email: profile.email || norm,
+        is_active: profile.is_active !== false
+      } : null,
+      updated_at: now,
+      expires_at: now + POS_OFFLINE_VAULT_TTL_MS
+    };
+    saveOfflineVault(vault);
+    return true;
+  } catch (e) {
+    console.warn("写入本地离线凭证失败:", e);
+    return false;
+  }
+}
+
+function removeOfflineCredential(email) {
+  const norm = normalizeVaultEmail(email);
+  if (!norm) return;
+  const vault = loadOfflineVault();
+  if (vault[norm]) {
+    delete vault[norm];
+    saveOfflineVault(vault);
+  }
+}
+
+async function verifyOfflineCredential(email, password) {
+  if (!window.crypto || !window.crypto.subtle) {
+    return {
+      ok: false,
+      reason: "NO_CRYPTO",
+      message: "当前页面非 HTTPS/本地安全环境，浏览器禁用了本地密码校验，请通过 HTTPS 打开 POS"
+    };
+  }
+  const norm = normalizeVaultEmail(email);
+  const vault = loadOfflineVault();
+  const entry = vault[norm];
+  if (!entry || !entry.salt || !entry.hash) {
+    return {
+      ok: false,
+      reason: "NOT_FOUND",
+      message: "该账号尚未在本机联网登录过，首次登录需要联网验证以同步本机凭证"
+    };
+  }
+  if (entry.expires_at && Date.now() > entry.expires_at) {
+    return {
+      ok: false,
+      reason: "EXPIRED",
+      message: "该账号本机离线凭证已超过 30 天有效期，请联网重新登录刷新"
+    };
+  }
+  try {
+    const derived = await deriveOfflinePasswordHash(password, entry.salt, entry.iterations || POS_OFFLINE_PBKDF2_ITERS);
+    if (constantTimeEqualHex(derived, entry.hash)) {
+      return { ok: true, entry };
+    }
+    return {
+      ok: false,
+      reason: "BAD_PASSWORD",
+      message: "离线校验失败：密码错误（若近期修改过密码，请联网登录更新本机凭证）"
+    };
+  } catch (e) {
+    return { ok: false, reason: "VERIFY_ERROR", message: "本地离线校验异常，请重试" };
+  }
+}
+
+function loadStoredProfile() {
+  try {
+    const raw = localStorage.getItem(POS_STORAGE_KEY_PROFILE);
+    if (!raw) return null;
+    const p = JSON.parse(raw);
+    return p && typeof p === "object" ? p : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveStoredProfile(profile) {
+  if (!profile || profile.ok === false) return;
+  try {
+    localStorage.setItem(POS_STORAGE_KEY_PROFILE, JSON.stringify(profile));
+  } catch (e) {}
+}
+
+function restoreCachedMembersFromStorage() {
+  try {
+    const rawMem = localStorage.getItem(POS_STORAGE_KEY_MEMBERS);
+    if (rawMem) {
+      const parsed = JSON.parse(rawMem);
+      if (Array.isArray(parsed)) {
+        cachedMembersList = parsed;
+        return;
+      }
+    }
+  } catch (e) {}
+  cachedMembersList = [];
+}
+
 function loadStoredSession() {
   try {
     const raw = localStorage.getItem(AUTH_SESSION_KEY);
     if (!raw) return null;
     const s = JSON.parse(raw);
     if (s && s.access_token && s.refresh_token) return s;
+    if (s && s.offline_mode && s.email) return s;
   } catch (e) {}
   return null;
 }
@@ -249,16 +483,53 @@ function saveAuthSession(data, fallbackEmail = "") {
     access_token: data.access_token,
     refresh_token: data.refresh_token,
     expires_at: Date.now() + expiresIn * 1000,
-    email
+    email,
+    offline_mode: false,
+    cloud_expired: false
   };
   localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(authSession));
   if (email) localStorage.setItem(AUTH_EMAIL_KEY, email);
   updateOperatorBadgeUI();
+  updateNetworkStatusUI();
   return authSession;
 }
 
+function saveOfflineAuthSession(email, profile = null, cloudExpired = false) {
+  const norm = normalizeVaultEmail(email) || (authSession && authSession.email) || "";
+  authSession = {
+    access_token: "",
+    refresh_token: "",
+    expires_at: 0,
+    email: norm,
+    offline_mode: true,
+    cloud_expired: Boolean(cloudExpired),
+    logged_in_at: Date.now()
+  };
+  localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(authSession));
+  if (norm) localStorage.setItem(AUTH_EMAIL_KEY, norm);
+  if (profile) {
+    currentPosProfile = profile;
+    saveStoredProfile(profile);
+  }
+  restoreCachedMembersFromStorage();
+  updateOperatorBadgeUI();
+  updateNetworkStatusUI();
+  updateMemberUI();
+  updateTopSyncStatusUI();
+  return authSession;
+}
+
+function downgradeSessionToOffline(toastMsg = "") {
+  if (!authSession) return;
+  if (authSession.offline_mode) return;
+  const prevEmail = authSession.email || localStorage.getItem(AUTH_EMAIL_KEY) || "";
+  const prevProfile = currentPosProfile || loadStoredProfile();
+  saveOfflineAuthSession(prevEmail, prevProfile, true);
+  if (toastMsg) showPosToast(toastMsg, "warn", 3800);
+}
+
 function isPosStaffLoggedIn() {
-  return Boolean(authSession && authSession.access_token);
+  return Boolean(authSession && (authSession.access_token || authSession.offline_mode));
 }
 
 function hasPosCapability(capKey) {
@@ -281,6 +552,10 @@ function requirePosStaffAuth(actionDesc = "使用该功能") {
 
 function openAdminFromPos() {
   if (!requirePosStaffAuth("进入后台管理")) return;
+  if (isPosEffectivelyOffline() || isPosOfflineAuthSession()) {
+    showPosToast("后台管理需要联网且完成云端验证后进入", "warn", 3000);
+    return;
+  }
   window.location.href = "admin.html";
 }
 
@@ -291,7 +566,7 @@ function setPosButtonLockedState(el, allowed, unlockedTitle = "") {
     el.dataset.origTitle = unlockedTitle || el.getAttribute("title") || "";
   }
   if (!allowed) {
-    el.setAttribute("title", "未登录模式已锁定，请登录或由店主在后台开放权限");
+    el.setAttribute("title", "请先登录店主或运营账号后使用");
   } else if (el.dataset.origTitle) {
     el.setAttribute("title", el.dataset.origTitle);
   }
@@ -310,19 +585,6 @@ function applyPosAuthRestrictionsUI() {
   const guestBanner = document.getElementById("posGuestRestrictedBanner");
   if (guestBanner) {
     guestBanner.style.display = authed ? "none" : "flex";
-    const txtSpan = guestBanner.querySelector("span");
-    if (txtSpan && !authed) {
-      const enabledNames = [];
-      if (canListenOnline) enabledNames.push("线上来单与听单");
-      if (canMemberConsume) enabledNames.push("会员查询扣款");
-      if (canMemberRecharge) enabledNames.push("会员开卡充值");
-      if (canLocalOrders) enabledNames.push("本地流水");
-      if (canPriceEdit) enabledNames.push("改价");
-      if (canDishManage) enabledNames.push("沽清加菜");
-      if (canSyncUpload) enabledNames.push("云端同步");
-      const enabledTip = enabledNames.length ? `已开放：${enabledNames.join("、")}` : "仅开放基础点单与现付";
-      txtSpan.innerHTML = `<svg class="pos-ico" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> 未登录受限收银模式（${escHtml(enabledTip)}；其余权限由后台账号管理统一控制）`;
-    }
   }
 
   setPosButtonLockedState(document.getElementById("btnCartChangePrice"), canPriceEdit);
@@ -358,44 +620,47 @@ function clearAuthSession() {
   authSession = null;
   currentPosProfile = null;
   localStorage.removeItem(AUTH_SESSION_KEY);
-  if (!hasPosCapability("members_lookup_consume") && !hasPosCapability("members_recharge")) {
-    activeMember = null;
-    cachedMembersList = [];
-    localStorage.removeItem(POS_STORAGE_KEY_MEMBERS);
-    if (typeof renderMgrMembersTable === "function") renderMgrMembersTable([]);
-    if (typeof renderMemberSearchResults === "function") renderMemberSearchResults([]);
-  }
+  localStorage.removeItem(POS_STORAGE_KEY_PROFILE);
+  // 退出账号时仅清空内存态，保留 localStorage 中的 pos_cache_members 与离线凭证库，
+  // 以便离线换班登录后仍可查询会员并享受会员折扣（离线不可扣余额）。
+  activeMember = null;
+  cachedMembersList = [];
+  if (typeof renderMgrMembersTable === "function") renderMgrMembersTable([]);
+  if (typeof renderMemberSearchResults === "function") renderMemberSearchResults([]);
   updateOperatorBadgeUI();
+  updateNetworkStatusUI();
   updateMemberUI();
   updateCartSummary();
   updateTopSyncStatusUI();
   closeMemberManagerModal();
-  if (!hasPosCapability("online_orders_listen") && !hasPosCapability("local_orders_view")) {
-    closeTodayOrdersModal();
-  }
+  closeTodayOrdersModal();
 }
 
 async function refreshAuthSession() {
-  if (!authSession || !authSession.refresh_token) return null;
+  if (!authSession || !authSession.refresh_token || authSession.offline_mode) return null;
+  if (navigator.onLine === false) return null;
   if (refreshPromise) return refreshPromise;
   refreshPromise = (async () => {
     try {
-      const res = await fetch(`${SUPABASE_ORIGIN}/auth/v1/token?grant_type=refresh_token`, {
+      const res = await posFetchWithTimeout(`${SUPABASE_ORIGIN}/auth/v1/token?grant_type=refresh_token`, {
         method: "POST",
         headers: HEADERS,
         body: JSON.stringify({ refresh_token: authSession.refresh_token })
-      });
+      }, 8000);
+      markPosCloudReachable(true);
       if (!res.ok) {
         if (res.status === 400 || res.status === 401) {
-          clearAuthSession();
+          downgradeSessionToOffline("云端登录令牌已过期，已自动保持离线收银模式（联网后请重新输入密码验证以同步云端）");
         }
         return null;
       }
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (!data || !data.access_token) return null;
       saveAuthSession(data);
       return authSession.access_token;
     } catch (e) {
+      // 网络断开或超时绝不踢出当前收银员
+      markPosCloudReachable(false);
       return null;
     } finally {
       refreshPromise = null;
@@ -406,7 +671,7 @@ async function refreshAuthSession() {
 
 async function ensureValidAccessToken(forceRefresh = false) {
   if (!authSession) authSession = loadStoredSession();
-  if (!authSession) return null;
+  if (!authSession || authSession.offline_mode) return null;
   if (!forceRefresh && authSession.expires_at && Date.now() < authSession.expires_at - 90000) {
     return authSession.access_token;
   }
@@ -416,8 +681,9 @@ async function ensureValidAccessToken(forceRefresh = false) {
 async function authFetch(url, options = {}) {
   let token = await ensureValidAccessToken(false);
   if (!token) {
-    const err = new Error("POS_NOT_AUTHENTICATED");
-    err.code = "POS_NOT_AUTHENTICATED";
+    const code = isPosOfflineAuthSession() ? "POS_OFFLINE_AUTH_REQUIRED" : "POS_NOT_AUTHENTICATED";
+    const err = new Error(code);
+    err.code = code;
     throw err;
   }
   const makeHeaders = (tk) => {
@@ -429,16 +695,32 @@ async function authFetch(url, options = {}) {
     }
     return hdrs;
   };
-  let res = await fetch(url, { ...options, headers: makeHeaders(token) });
+  const timeoutMs = Number(options.timeoutMs) || 10000;
+  let res;
+  try {
+    res = await posFetchWithTimeout(url, { ...options, headers: makeHeaders(token) }, timeoutMs);
+    markPosCloudReachable(true);
+  } catch (netErr) {
+    markPosCloudReachable(false);
+    throw netErr;
+  }
   if (res.status === 401) {
     const newToken = await ensureValidAccessToken(true);
     if (!newToken) {
-      clearAuthSession();
+      if (authSession && !authSession.offline_mode && navigator.onLine !== false && posCloudReachable) {
+        downgradeSessionToOffline("云端会话已失效，已自动切入离线收银模式，请重新输入密码验证后再同步云端");
+      }
       const err = new Error("POS_SESSION_EXPIRED");
       err.code = "POS_SESSION_EXPIRED";
       throw err;
     }
-    res = await fetch(url, { ...options, headers: makeHeaders(newToken) });
+    try {
+      res = await posFetchWithTimeout(url, { ...options, headers: makeHeaders(newToken) }, timeoutMs);
+      markPosCloudReachable(true);
+    } catch (netErr) {
+      markPosCloudReachable(false);
+      throw netErr;
+    }
   }
   return res;
 }
@@ -448,11 +730,17 @@ async function loadPosAdminProfile() {
     updateOperatorBadgeUI();
     return null;
   }
+  if (authSession.offline_mode) {
+    if (!currentPosProfile) currentPosProfile = loadStoredProfile();
+    updateOperatorBadgeUI();
+    return currentPosProfile;
+  }
   try {
     const res = await authFetch(`${SUPABASE_URL}/rpc/get_my_admin_profile`, {
       method: "POST",
       headers: HEADERS,
-      body: "{}"
+      body: "{}",
+      timeoutMs: 8000
     });
     if (res.status === 404) {
       currentPosProfile = {
@@ -462,12 +750,14 @@ async function loadPosAdminProfile() {
         is_active: true,
         permissions: {}
       };
+      saveStoredProfile(currentPosProfile);
       updateOperatorBadgeUI();
       return currentPosProfile;
     }
     const data = await res.json().catch(() => null);
     if (res.ok && data && data.ok) {
       currentPosProfile = data;
+      saveStoredProfile(currentPosProfile);
       updateOperatorBadgeUI();
       return currentPosProfile;
     }
@@ -475,10 +765,10 @@ async function loadPosAdminProfile() {
       return { ok: false, error: data.error || "该账号未开通 POS 权限" };
     }
   } catch (e) {
-    // 离线时保留已登录邮箱展示
+    if (!currentPosProfile) currentPosProfile = loadStoredProfile();
   }
   updateOperatorBadgeUI();
-  return null;
+  return currentPosProfile;
 }
 
 function updateOperatorBadgeUI() {
@@ -493,13 +783,24 @@ function updateOperatorBadgeUI() {
   } else if (authSession && authSession.email) {
     displayLabel = authSession.email.split("@")[0];
   }
+  const offlineSuffix = isPosOfflineAuthSession() ? " [离线]" : "";
   if (el) {
-    el.textContent = displayLabel ? `收银员：${displayLabel}` : "收银员：未登录 (点击登录)";
+    el.textContent = displayLabel ? `收银员：${displayLabel}${offlineSuffix}` : "收银员：未登录 (点击登录)";
   }
   if (curInfoEl) {
     if (authSession) {
       curInfoEl.style.display = "block";
-      curInfoEl.textContent = `当前已登录：${authSession.email || displayLabel}${roleLabel ? `（${roleLabel}）` : ""}`;
+      if (isPosOfflineAuthSession()) {
+        curInfoEl.style.background = "#FFFBEB";
+        curInfoEl.style.borderColor = "#FCD34D";
+        curInfoEl.style.color = "#B45309";
+        curInfoEl.textContent = `当前离线登录：${authSession.email || displayLabel}${roleLabel ? `（${roleLabel}）` : ""} — 联网后在此重新输入密码即可恢复云端同步与会员扣款`;
+      } else {
+        curInfoEl.style.background = "#F0FDF4";
+        curInfoEl.style.borderColor = "#86EFAC";
+        curInfoEl.style.color = "#15803D";
+        curInfoEl.textContent = `当前已登录：${authSession.email || displayLabel}${roleLabel ? `（${roleLabel}）` : ""}`;
+      }
     } else {
       curInfoEl.style.display = "none";
       curInfoEl.textContent = "";
@@ -551,30 +852,72 @@ async function submitPosLogin() {
     btn.textContent = "登录验证中...";
   }
   try {
-    const res = await fetch(`${SUPABASE_ORIGIN}/auth/v1/token?grant_type=password`, {
-      method: "POST",
-      headers: HEADERS,
-      body: JSON.stringify({ email, password: pwd })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.access_token) {
-      if (errEl) errEl.textContent = data.error_description || data.msg || "账号或密码错误";
-      return;
+    let shouldFallbackOffline = navigator.onLine === false;
+
+    if (!shouldFallbackOffline) {
+      try {
+        const res = await posFetchWithTimeout(`${SUPABASE_ORIGIN}/auth/v1/token?grant_type=password`, {
+          method: "POST",
+          headers: HEADERS,
+          body: JSON.stringify({ email, password: pwd })
+        }, 7000);
+        markPosCloudReachable(true);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.access_token) {
+          if (errEl) errEl.textContent = data.error_description || data.msg || "账号或密码错误";
+          return;
+        }
+        saveAuthSession(data, email);
+        const prof = await loadPosAdminProfile();
+        if (prof && prof.ok === false) {
+          removeOfflineCredential(email);
+          clearAuthSession();
+          if (errEl) errEl.textContent = prof.error || "该账号未开通 POS 登录权限（仅限店主或运营账号）";
+          return;
+        }
+        // 在线登录成功后，立即在本地安全缓存 PBKDF2 离线校验凭证
+        const offlineSaved = await saveOfflineCredential(email, pwd, prof || currentPosProfile);
+        restoreCachedMembersFromStorage();
+        closePosLoginModal();
+        const opDisplayName = (prof && prof.display_name) || email;
+        if (offlineSaved) {
+          showPosToast(`POS 登录成功：${opDisplayName}（已同步本机离线凭证）`, "success", 3200);
+        } else {
+          showPosToast(`POS 登录成功：${opDisplayName}，但本机离线凭证未写入（请确认使用 HTTPS 并点顶部自检）`, "warn", 4600);
+        }
+        refreshOfflineReadiness();
+        // 后台非阻塞同步菜单、会员、线上单与本地待传订单，完成后再次刷新离线自检状态
+        (async () => {
+          await checkMenuVersionUpdate(false);
+          await refreshMembersCache(false);
+          await fetchOnlineIncomingOrders(false);
+          if (posSyncState.pending_count > 0 && !isSyncingOrders) {
+            syncPendingOrders({ isManual: false, triggerSource: "reconnect" });
+          }
+          const report = await refreshOfflineReadiness();
+          if (report && !report.ready && report.primaryHint) {
+            showPosToast(`离线自检提醒：${report.primaryHint}`, "warn", 4800);
+          }
+        })();
+        return;
+      } catch (netErr) {
+        markPosCloudReachable(false);
+        shouldFallbackOffline = true;
+      }
     }
-    saveAuthSession(data, email);
-    const prof = await loadPosAdminProfile();
-    if (prof && prof.ok === false) {
-      clearAuthSession();
-      if (errEl) errEl.textContent = prof.error || "该账号未开通 POS 登录权限（仅限店主或运营账号）";
-      return;
+
+    if (shouldFallbackOffline) {
+      const verify = await verifyOfflineCredential(email, pwd);
+      if (!verify.ok) {
+        if (errEl) errEl.textContent = verify.message || "离线校验失败";
+        return;
+      }
+      saveOfflineAuthSession(email, verify.entry.profile, false);
+      closePosLoginModal();
+      const nameLabel = (verify.entry.profile && verify.entry.profile.display_name) || email;
+      showPosToast(`已离线登录：${nameLabel}（现付/刷卡/转账与会员折扣正常可用，扣余额与上云待联网恢复）`, "warn", 4200);
+      refreshOfflineReadiness();
     }
-    closePosLoginModal();
-    showPosToast(`POS 登录成功：${(prof && prof.display_name) || email}`, "success");
-    await checkMenuVersionUpdate(false);
-    await refreshMembersCache(false);
-    await fetchOnlineIncomingOrders(false);
-  } catch (e) {
-    if (errEl) errEl.textContent = "网络异常，无法连接登录服务，请检查网络后重试";
   } finally {
     if (btn) {
       btn.disabled = false;
@@ -602,6 +945,7 @@ function posLogout() {
   const pwdEl = document.getElementById("posLoginPwd");
   if (pwdEl) pwdEl.value = "";
   updateOperatorBadgeUI();
+  refreshOfflineReadiness();
   showPosToast("已退出 POS 账号，请登录员工账号继续操作", "warn");
   openPosLoginModal(true);
 }
@@ -672,14 +1016,36 @@ function getMoscowCompactYYMMDD(d = new Date()) {
   return getMoscowTodayDateStr(d).replace(/-/g, "").slice(2);
 }
 
-// 比较两个 POS 单号大小（支持 P261206001 与历史 20261206-0001，确保断点续传严格递增）
+// 比较两个 POS 单号大小（支持 P261211-A3-001、P261206001 与历史 20261206-0001，确保断点续传严格递增）
 function parseOrderIdParts(orderNo) {
-  const s = String(orderNo || "");
+  const s = String(orderNo || "").trim();
+  const mDev = s.match(/^P(\d{6})-([A-Z0-9]{2,4})-(\d+)$/i);
+  if (mDev) return { date: "20" + mDev[1], device: mDev[2].toUpperCase(), seq: parseInt(mDev[3], 10) };
   const mPos = s.match(/^P(\d{6})(\d+)$/);
-  if (mPos) return { date: "20" + mPos[1], seq: parseInt(mPos[2], 10) };
+  if (mPos) return { date: "20" + mPos[1], device: "", seq: parseInt(mPos[2], 10) };
   const mLegacy = s.match(/^(\d{8})-(\d+)$/);
-  if (mLegacy) return { date: mLegacy[1], seq: parseInt(mLegacy[2], 10) };
+  if (mLegacy) return { date: mLegacy[1], device: "", seq: parseInt(mLegacy[2], 10) };
   return null;
+}
+
+function getOrCreatePosDeviceCode() {
+  try {
+    const existing = String(localStorage.getItem(POS_STORAGE_KEY_DEVICE_ID) || "").trim().toUpperCase();
+    if (/^[A-Z0-9]{2,4}$/.test(existing)) return existing;
+  } catch (e) {}
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = "";
+  try {
+    const arr = new Uint8Array(2);
+    window.crypto.getRandomValues(arr);
+    code = alphabet[arr[0] % alphabet.length] + alphabet[arr[1] % alphabet.length];
+  } catch (e) {
+    code = alphabet[Math.floor(Math.random() * alphabet.length)] + alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  try {
+    localStorage.setItem(POS_STORAGE_KEY_DEVICE_ID, code);
+  } catch (e) {}
+  return code;
 }
 
 function compareOrderIds(a, b) {
@@ -830,8 +1196,8 @@ function updateTopSyncStatusUI() {
     badge.style.color = "#94A3B8";
     badge.style.borderColor = "rgba(148,163,184,0.35)";
     badge.textContent = posSyncState.pending_count > 0
-      ? `● 受限收银 (${posSyncState.pending_count} 待上传)`
-      : `● 受限收银 (未登录)`;
+      ? `● 待登录 (${posSyncState.pending_count} 待上传)`
+      : `● 未登录`;
     return;
   }
   if (posSyncState.pending_count > 0 || posSyncState.has_pending_orders) {
@@ -864,13 +1230,13 @@ function getDailySeqStore() {
 async function syncDailySeqWithIndexedDB() {
   const todayMsk = getMoscowTodayDateStr();
   const yymmdd = getMoscowCompactYYMMDD();
+  const devCode = getOrCreatePosDeviceCode();
   const all = await idbGetAllOrders();
   let maxSeq = getDailySeqStore().seq;
   all.forEach(o => {
-    const m = String(o.order_no || "").match(/^P(\d{6})(\d+)$/);
-    if (m && m[1] === yymmdd) {
-      const n = parseInt(m[2], 10);
-      if (!isNaN(n) && n > maxSeq) maxSeq = n;
+    const parts = parseOrderIdParts(o.order_no);
+    if (parts && parts.date === "20" + yymmdd && (!parts.device || parts.device === devCode)) {
+      if (!isNaN(parts.seq) && parts.seq > maxSeq) maxSeq = parts.seq;
     }
   });
   localStorage.setItem(POS_STORAGE_KEY_DAILY_SEQ, JSON.stringify({ date: todayMsk, seq: maxSeq }));
@@ -880,13 +1246,14 @@ async function syncDailySeqWithIndexedDB() {
 function allocateNextOrderNo() {
   const todayMsk = getMoscowTodayDateStr();
   const yymmdd = getMoscowCompactYYMMDD();
+  const devCode = getOrCreatePosDeviceCode();
   if (isPosDebugMode) {
-    return `DBG-P${yymmdd}${String(Date.now()).slice(-4)}`;
+    return `DBG-P${yymmdd}-${devCode}-${String(Date.now()).slice(-4)}`;
   }
   const store = getDailySeqStore();
   const nextSeq = (store.date === todayMsk ? store.seq : 0) + 1;
   localStorage.setItem(POS_STORAGE_KEY_DAILY_SEQ, JSON.stringify({ date: todayMsk, seq: nextSeq }));
-  return `P${yymmdd}${String(nextSeq).padStart(3, "0")}`;
+  return `P${yymmdd}-${devCode}-${String(nextSeq).padStart(3, "0")}`;
 }
 
 function updateNextOrderPreview() {
@@ -899,19 +1266,19 @@ function updateNextOrderPreview() {
   }
   el.style.color = "";
   const yymmdd = getMoscowCompactYYMMDD();
+  const devCode = getOrCreatePosDeviceCode();
   const store = getDailySeqStore();
-  const nextNo = `P${yymmdd}${String((store.seq || 0) + 1).padStart(3, "0")}`;
+  const nextNo = `P${yymmdd}-${devCode}-${String((store.seq || 0) + 1).padStart(3, "0")}`;
   el.textContent = `下笔单号：${nextNo}`;
 }
 
 // ================= 4. 菜单本地缓存与极轻量心跳检查 =================
-async function loadLocalMenuAndRender() {
+function loadLocalMenuAndRender() {
   if (posMenuItems && posMenuItems.length) {
     extractCategories();
     renderCategoryTabs();
     renderDishGrid();
   }
-  await checkMenuVersionUpdate(false);
 }
 
 function savePosCustomCategories() {
@@ -1102,12 +1469,13 @@ async function syncMenuBidirectional(isManual = true) {
 
 async function checkMenuVersionUpdate(isManual = false, forceFetch = false) {
   if (navigator.onLine === false) {
+    markPosCloudReachable(false);
     if (isManual) showPosToast("当前处于离线模式，正在使用本地缓存菜单", "warn");
     return false;
   }
   try {
-    // 若有离线待推菜单变更且已登录，心跳时顺带先推后拉
-    if (!forceFetch && posPendingMenuOps.length > 0 && authSession) {
+    // 若有离线待推菜单变更且拥有云端会话，心跳时顺带先推后拉
+    if (!forceFetch && posPendingMenuOps.length > 0 && hasCloudAuthSession()) {
       return await syncMenuBidirectional(false);
     }
 
@@ -1119,6 +1487,7 @@ async function checkMenuVersionUpdate(isManual = false, forceFetch = false) {
       { headers: HEADERS },
       7000
     );
+    markPosCloudReachable(true);
 
     let remoteVer = null;
     let remoteOnlineSignal = "";
@@ -1154,8 +1523,8 @@ async function checkMenuVersionUpdate(isManual = false, forceFetch = false) {
       }
     }
 
-    // 检查是否有顾客线上下单（仅已登录有效员工账号）
-    if (isPosStaffLoggedIn() && typeof fetchOnlineIncomingOrders === "function") {
+    // 检查是否有顾客线上下单（仅云端在线会话）
+    if (hasCloudAuthSession() && typeof fetchOnlineIncomingOrders === "function") {
       if (hasOnlineSignalKey) {
         if (!hasLoadedOnlineOrders || (remoteOnlineSignal && remoteOnlineSignal !== lastRemoteOnlineSignal)) {
           lastRemoteOnlineSignal = remoteOnlineSignal;
@@ -1182,6 +1551,7 @@ async function checkMenuVersionUpdate(isManual = false, forceFetch = false) {
       return true;
     }
   } catch (e) {
+    markPosCloudReachable(false);
     console.warn("检查菜单版本跳过:", e);
     if (isManual) showPosToast("网络异常，菜单同步失败", "warn");
     return false;
@@ -1190,13 +1560,14 @@ async function checkMenuVersionUpdate(isManual = false, forceFetch = false) {
 
 async function fetchFullMenuFromServer(newVer) {
   try {
-    let res = await fetch(`${SUPABASE_URL}/menu?select=*&order=sort_order.asc,id.asc`, {
+    let res = await posFetchWithTimeout(`${SUPABASE_URL}/menu?select=*&order=sort_order.asc,id.asc`, {
       headers: HEADERS
-    });
+    }, 8000);
     if (!res.ok) {
-      res = await fetch(`${SUPABASE_URL}/menu?select=*&order=id.asc`, { headers: HEADERS });
+      res = await posFetchWithTimeout(`${SUPABASE_URL}/menu?select=*&order=id.asc`, { headers: HEADERS }, 8000);
     }
     if (!res.ok) return false;
+    markPosCloudReachable(true);
     const items = await res.json();
     if (Array.isArray(items)) {
       posMenuItems = applyPendingMenuOpsToItems(items);
@@ -2959,8 +3330,12 @@ async function refreshMembersCache(isManual = false) {
     if (isManual) showPosToast("当前处于离线状态，展示本地缓存会员列表", "warn");
     return false;
   }
+  if (!hasCloudAuthSession()) {
+    if (isManual) showPosToast("当前为离线登录，请先点击收银员联网验证后再刷新云端会员", "warn", 3200);
+    return false;
+  }
   try {
-    const res = await authFetch(`${SUPABASE_URL}/members?select=*&order=updated_at.desc`, { headers: HEADERS });
+    const res = await authFetch(`${SUPABASE_URL}/members?select=*&order=updated_at.desc`, { headers: HEADERS, timeoutMs: 8000 });
     if (res.ok) {
       const rows = await res.json().catch(() => []);
       cachedMembersList = Array.isArray(rows) ? rows : [];
@@ -2981,11 +3356,11 @@ async function refreshMembersCache(isManual = false) {
     if (isManual) showPosToast(`刷新会员失败 (HTTP ${res.status})`, "error");
   } catch (e) {
     if (isManual) {
-      if (e.code === "POS_NOT_AUTHENTICATED" || e.code === "POS_SESSION_EXPIRED") {
+      if (e.code === "POS_NOT_AUTHENTICATED" || e.code === "POS_SESSION_EXPIRED" || e.code === "POS_OFFLINE_AUTH_REQUIRED") {
         openPosLoginModal(false);
-        showPosToast("请先登录收银员账号以读取云端会员数据", "warn");
+        showPosToast("请先联网验证收银员账号以读取云端会员数据", "warn");
       } else {
-        showPosToast("会员缓存刷新失败，使用本地缓存", "warn");
+        showPosToast("会员缓存刷新失败，继续使用本地缓存", "warn");
       }
     }
   }
@@ -2996,27 +3371,31 @@ function updateMemberUI() {
   const textEl = document.getElementById("posActiveMemberText");
   const chkInfo = document.getElementById("chkMemberInfo");
   const chkBalDesc = document.getElementById("chkMemberBalanceDesc");
-  const isOffline = navigator.onLine === false && !isPosDebugMode;
+  const isOffline = (isPosEffectivelyOffline() || isPosOfflineAuthSession()) && !isPosDebugMode;
   if (!hasPosCapability("members_lookup_consume")) {
     if (textEl) textEl.textContent = "会员信息已锁定（请先登录账号后查询会员）";
-    if (chkInfo) chkInfo.textContent = "散客（受限模式未开放会员）";
+    if (chkInfo) chkInfo.textContent = "散客（请先登录账号）";
     if (chkBalDesc) chkBalDesc.textContent = "需登录可用";
     return;
   }
   if (activeMember) {
     const disc = Number(activeMember.discount_rate || 100);
     const discStr = disc < 100 ? `(${(disc / 10).toFixed(disc % 10 === 0 ? 0 : 1)}折)` : "";
-    if (textEl) textEl.textContent = `会员: ${activeMember.name} | 余额: ${activeMember.balance} ₽ ${discStr}`;
+    if (textEl) {
+      textEl.textContent = isOffline
+        ? `会员: ${activeMember.name} ${discStr} | 离线仅享折扣（不可扣余额）`
+        : `会员: ${activeMember.name} | 余额: ${activeMember.balance} ₽ ${discStr}`;
+    }
     if (chkInfo) chkInfo.textContent = `${activeMember.name} (${activeMember.phone}) 余额: ${activeMember.balance} ₽`;
     if (chkBalDesc) {
       chkBalDesc.textContent = isOffline
-        ? "离线模式（不可扣余额）"
+        ? (isPosOfflineAuthSession() && navigator.onLine !== false ? "离线登录（需联网验证后扣余额）" : "离线模式（可享折扣，不可扣余额）")
         : `余额: ${activeMember.balance} ₽`;
     }
   } else {
     if (textEl) textEl.textContent = "散客（点击绑定会员享受折扣与余额）";
     if (chkInfo) chkInfo.textContent = "散客（无会员折扣）";
-    if (chkBalDesc) chkBalDesc.textContent = isOffline ? "离线模式（仅享现付）" : "未绑定会员";
+    if (chkBalDesc) chkBalDesc.textContent = isOffline ? "离线模式（可查折扣，仅享现付）" : "未绑定会员";
   }
 }
 
@@ -3254,8 +3633,13 @@ async function posToggleMemberOnlinePay(memberId, enable) {
 
 // 快速建卡（遵循 v11 rbac_guard_members：先 0 余额建卡，再调 member_adjust_balance 充首充）
 async function submitQuickCreateMember() {
-  if (navigator.onLine === false) {
+  if (isPosEffectivelyOffline()) {
     alert("当前处于离线状态，新增会员卡需要联网实时建档，请恢复网络后再开卡。");
+    return;
+  }
+  if (isPosOfflineAuthSession()) {
+    alert("当前为离线登录会话，新增会员卡请先点击右上角收银员重新输入密码完成云端验证。");
+    openPosLoginModal(false);
     return;
   }
   const name = document.getElementById("newMemName").value.trim();
@@ -3375,8 +3759,13 @@ function closeMemberRechargeModal() {
 async function submitNormalRecharge() {
   if (!requirePosCapability("members_recharge", "会员充值")) return;
   if (!rechargeTargetMemberId) return;
-  if (navigator.onLine === false) {
+  if (isPosEffectivelyOffline()) {
     alert("当前处于离线状态，会员充值需要联网实时入账，请恢复网络后再操作。");
+    return;
+  }
+  if (isPosOfflineAuthSession()) {
+    alert("当前为离线登录会话，会员充值请先点击右上角收银员重新输入密码完成云端验证。");
+    openPosLoginModal(false);
     return;
   }
   const amt = Math.max(0, Number(document.getElementById("recFormActual").value) || 0);
@@ -3442,7 +3831,7 @@ function openCheckoutModal() {
   splitSubMethod = "cash";
   updateMemberUI();
 
-  if (canMem && activeMember && (navigator.onLine !== false || isPosDebugMode)) {
+  if (canMem && activeMember && ((!isPosEffectivelyOffline() && hasCloudAuthSession()) || isPosDebugMode)) {
     selectPayMethod("member");
   } else {
     selectPayMethod("cash");
@@ -3505,8 +3894,11 @@ function selectPayMethod(method) {
   if (method === "member" && !requirePosCapability("members_lookup_consume", "会员卡余额扣款")) {
     method = "cash";
   }
-  if ((method === "member" || method === "split") && navigator.onLine === false && !isPosDebugMode) {
-    showPosToast("当前处于离线状态，不可核销会员卡余额，请改用现金 / 刷卡 / СБП（仍享受会员折扣）", "warn", 3400);
+  if ((method === "member" || method === "split") && (isPosEffectivelyOffline() || isPosOfflineAuthSession()) && !isPosDebugMode) {
+    const msg = isPosOfflineAuthSession() && navigator.onLine !== false
+      ? "当前为离线登录会话，会员扣余额请先点击右上角收银员联网验证，或改用现金 / 刷卡 / 转账（仍享会员折扣）"
+      : "当前处于离线状态，不可核销会员卡余额，请改用现金 / 刷卡 / 转账（仍享受会员折扣）";
+    showPosToast(msg, "warn", 3600);
     method = "cash";
   }
   checkoutPayMethod = method;
@@ -4089,8 +4481,13 @@ async function callMemberDeductRPC(memberId, amount, orderNo) {
     }
     return true;
   }
-  if (navigator.onLine === false) {
-    alert("当前处于离线状态，会员卡余额扣款必须联网实时核销以防超扣/双花。\n请改用「现金 / 刷卡 / СБП」结账（仍可享会员折扣）。");
+  if (isPosEffectivelyOffline()) {
+    alert("当前处于离线状态，会员卡余额扣款必须联网实时核销以防超扣/双花。\n请改用「现金 / 刷卡 / 转账 / 微信 / 支付宝」结账（仍可享会员折扣）。");
+    return false;
+  }
+  if (isPosOfflineAuthSession()) {
+    alert("当前为离线登录会话，会员卡余额扣款需要先联网验证身份。\n请点击右上角收银员重新输入密码验证，或改用现付/刷卡/转账结账（仍可享会员折扣）。");
+    openPosLoginModal(false);
     return false;
   }
   try {
@@ -4511,7 +4908,22 @@ async function syncPendingOrders({ isManual = true, triggerSource = "manual" } =
       saveSyncState();
       setSyncBannerState("error", `${getPosAutoSyncTimeLabel()} 自动上传未成功（当前离线）`);
     } else if (isManual) {
-      alert("当前处于离线状态，无法连接云端。订单已安全保存在本地，请联网后再备份！");
+      alert("当前处于离线状态，无法连接云端。订单已安全保存在本地，可先点击「导出本地备份」，待联网后再上传！");
+    }
+    return false;
+  }
+
+  if (!hasCloudAuthSession()) {
+    if (triggerSource === "auto_2230") {
+      posSyncState.last_auto_sync_date = today;
+      posSyncState.auto_sync_failed = true;
+      saveSyncState();
+      setSyncBannerState("error", `${getPosAutoSyncTimeLabel()} 自动上传待验证（当前为离线登录）`);
+    } else if (isManual) {
+      openPosLoginModal(false);
+      alert("当前为离线登录会话，上传订单前请重新输入密码完成云端身份验证！");
+    } else {
+      showPosToast(`本地有 ${pendingList.length} 笔待传订单，请点击右上角收银员输入密码联网验证后自动上传`, "warn", 4200);
     }
     return false;
   }
@@ -4549,6 +4961,7 @@ async function syncPendingOrders({ isManual = true, triggerSource = "manual" } =
           discount_amount: o.discount_amount ?? 0,
           total_price: o.total_price,
           payment_method: o.payment_method || "",
+          member_id: o.member_id || null,
           is_test: Boolean(o.is_test),
           created_at: o.created_at,
           note: `${o.is_test ? "[DEBUG] " : ""}[POS前台出单] ${o.payment_method || ""}${o.member_name ? ` · 会员:${o.member_name}` : ""}`
@@ -4558,11 +4971,10 @@ async function syncPendingOrders({ isManual = true, triggerSource = "manual" } =
       const reqOpts = {
         method: "POST",
         headers: HEADERS,
-        body: JSON.stringify({ p_orders: chunkPayload })
+        body: JSON.stringify({ p_orders: chunkPayload }),
+        timeoutMs: 12000
       };
-      const res = isPosStaffLoggedIn()
-        ? await authFetch(`${SUPABASE_URL}/rpc/pos_batch_upload_orders`, reqOpts)
-        : await fetch(`${SUPABASE_URL}/rpc/pos_batch_upload_orders`, reqOpts);
+      const res = await authFetch(`${SUPABASE_URL}/rpc/pos_batch_upload_orders`, reqOpts);
 
       if (res.status === 404) {
         throw new Error("请先在 Supabase SQL Editor 执行 supabase_upgrade_v12_pos.sql 后再上传订单");
@@ -4628,7 +5040,54 @@ async function syncPendingOrders({ isManual = true, triggerSource = "manual" } =
   }
 }
 
-// ================= 9. 交班打烊强制防漏交校验 & 关闭保护 =================
+// ================= 9. 交班打烊强制防漏交校验、本地备份导出 & 关闭保护 =================
+async function exportLocalOrdersBackup(scope = "all") {
+  try {
+    const all = await idbGetAllOrders();
+    const list = scope === "pending"
+      ? all.filter(o => !o.synced)
+      : all;
+    if (!list.length) {
+      showPosToast(scope === "pending" ? "当前没有未上传的本地订单可导出" : "本机暂无本地订单记录可导出", "info");
+      return false;
+    }
+    const sorted = [...list].sort((a, b) => {
+      const ta = new Date(a.created_at || 0).getTime();
+      const tb = new Date(b.created_at || 0).getTime();
+      if (ta !== tb) return ta - tb;
+      return compareOrderIds(a.order_no, b.order_no);
+    });
+    const devCode = getOrCreatePosDeviceCode();
+    const payload = {
+      exported_at: new Date().toISOString(),
+      device_code: devCode,
+      scope,
+      operator_email: (authSession && authSession.email) || "",
+      total_orders: sorted.length,
+      pending_orders: sorted.filter(o => !o.synced).length,
+      orders: sorted
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const stamp = formatLocalDateTime(new Date()).replace(/[: ]/g, "-");
+    a.href = url;
+    a.download = `cod8-pos-backup-${devCode}-${scope}-${stamp}.json`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      a.remove();
+      URL.revokeObjectURL(url);
+    }, 300);
+    showPosToast(`已导出 ${sorted.length} 笔本地订单备份文件 (JSON)`, "success", 3200);
+    return true;
+  } catch (e) {
+    console.error("导出本地备份失败:", e);
+    alert("导出本地账单备份失败，请重试");
+    return false;
+  }
+}
+
 async function handleShiftClosing() {
   const pending = await idbGetPendingOrders();
   const bodyEl = document.getElementById("shiftCloseBody");
@@ -4637,16 +5096,16 @@ async function handleShiftClosing() {
   if (!isPosStaffLoggedIn()) {
     bodyEl.innerHTML = `
       <div style="background:#FFFBEB;border:1.5px solid #F59E0B;border-radius:10px;padding:14px;margin-bottom:14px;">
-        <h4 style="color:#B45309;font-size:15.5px;margin-bottom:8px;">当前处于未登录「仅离线收银」受限模式</h4>
+        <h4 style="color:#B45309;font-size:15.5px;margin-bottom:8px;">当前尚未登录 POS 员工账号</h4>
         <p style="font-size:13px;color:#78350F;line-height:1.6;">
           ${pending.length > 0
-            ? `本机当前有 <b>${pending.length}</b> 笔临时收银订单尚未上传。请由店主或运营账号登录后统一核对流水并上传备份，受限模式下不可查看明细或直接交班。`
-            : `受限模式下无法核对营业对账流水。如需交班对账，请先使用店主或运营账号登录。`}
+            ? `本机当前有 <b>${pending.length}</b> 笔本地收银订单尚未上传。请由店主或运营账号登录后核对流水并上传备份。`
+            : `请先使用店主或运营账号登录（断网时支持本机离线校验登录）。`}
         </p>
       </div>
       <div class="modal-foot-actions">
-        <button type="button" class="pos-btn-action pos-btn-blue" onclick="closeShiftCloseModal();openPosLoginModal(false);">立即登录账号</button>
-        <button type="button" class="pos-btn-gray" onclick="closeShiftCloseModal()">继续离线收银</button>
+        <button type="button" class="pos-btn-action pos-btn-blue" onclick="closeShiftCloseModal();openPosLoginModal(true);">立即登录账号</button>
+        <button type="button" class="pos-btn-gray" onclick="closeShiftCloseModal()">关闭</button>
       </div>
     `;
     document.getElementById("shiftCloseModal").classList.add("open");
@@ -4654,15 +5113,19 @@ async function handleShiftClosing() {
   }
 
   if (pending.length > 0) {
+    const offlineTip = (isPosEffectivelyOffline() || isPosOfflineAuthSession())
+      ? `<br/>当前处于离线/未云端验证状态，可先点击「导出本地备份 (JSON)」留存文件，待联网后再一键上传至云端。`
+      : "";
     bodyEl.innerHTML = `
       <div style="background:#FEF2F2;border:2px solid #F59E0B;border-radius:10px;padding:14px;margin-bottom:14px;">
         <h4 style="color:#B91C1C;font-size:16px;margin-bottom:8px;">⚠️ 警告：检测到今日还有 [ ${pending.length} ] 笔订单尚未上传至云端服务器！</h4>
         <p style="font-size:13px;color:#7F1D1D;line-height:1.6;">
-          未上传前直接关闭页面或关机，将导致云端后台统计漏单。请先一键上传备份后再退出！
+          未上传前直接清理浏览器缓存将导致云端后台统计漏单。建议先一键上传备份或导出本地文件后再交班！${offlineTip}
         </p>
       </div>
       <div class="modal-foot-actions" style="flex-wrap:wrap;justify-content:flex-end;">
         <button type="button" class="pos-btn-action pos-btn-green" style="padding:10px 16px;font-size:13.5px;" onclick="uploadAndCloseShift()">立即一键上传并退出</button>
+        <button type="button" class="pos-btn-action pos-btn-blue" style="padding:10px 14px;font-size:13.5px;" onclick="exportLocalOrdersBackup('pending')">导出未传订单备份 (JSON)</button>
         <button type="button" class="pos-btn-action" style="padding:10px 14px;font-size:13.5px;background:#D97706;" onclick="viewPendingOrdersFromShiftClose()">查看未上传订单明细</button>
         <button type="button" class="pos-btn-gray" style="padding:10px 14px;font-size:13.5px;" onclick="closeShiftCloseModal()">暂不退出继续收银</button>
       </div>
@@ -4670,12 +5133,13 @@ async function handleShiftClosing() {
   } else {
     bodyEl.innerHTML = `
       <div style="background:#F0FDF4;border:1.5px solid #86EFAC;border-radius:10px;padding:14px;margin-bottom:14px;">
-        <h4 style="color:#15803D;font-size:16px;margin-bottom:6px;">✅ 今日订单已全量备份成功，可以安心关闭电脑！</h4>
+        <h4 style="color:#15803D;font-size:16px;margin-bottom:6px;">✅ 今日订单已全量备份成功，可以安心交班或关闭电脑！</h4>
         <p style="font-size:13px;color:#166534;line-height:1.6;">
           所有本地账单均已与云端对齐${posSyncState.last_uploaded_at ? `（最近同步：${escHtml(posSyncState.last_uploaded_at)}）` : ""}。
         </p>
       </div>
       <div class="modal-foot-actions">
+        <button type="button" class="pos-btn-gray" onclick="exportLocalOrdersBackup('all')">导出本地备份 (JSON)</button>
         <button type="button" class="pos-btn-action pos-btn-blue" onclick="finishShiftAndLogout()">退出当前账号</button>
         <button type="button" class="pos-btn-gray" onclick="closeShiftCloseModal()">留在本页</button>
       </div>
@@ -5619,22 +6083,26 @@ window.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("online", () => {
+  posCloudReachable = true;
   updateNetworkStatusUI();
   updateMemberUI();
   showPosToast("网络已恢复连接", "success", 2200);
   runLightweightHeartbeat(true);
   if (posSyncState.pending_count > 0 && !isSyncingOrders) {
-    if (hasPosCapability("sync_upload")) {
+    if (hasCloudAuthSession()) {
       syncPendingOrders({ isManual: false, triggerSource: "reconnect" });
+    } else if (isPosOfflineAuthSession()) {
+      showPosToast(`网络已恢复！本地有 ${posSyncState.pending_count} 笔待传订单，请点击右上角收银员输入密码联网验证后自动上云`, "warn", 4600);
     } else {
       showPosToast(`检测到本地有 ${posSyncState.pending_count} 笔待传订单，请登录后点击「备份上云」`, "warn", 3800);
     }
   }
 });
 window.addEventListener("offline", () => {
+  posCloudReachable = false;
   updateNetworkStatusUI();
   updateMemberUI();
-  showPosToast("网络已断开，已自动切换本地离线收银模式（现付/刷卡/СБП正常出单）", "warn", 3600);
+  showPosToast("网络已断开，已自动切换本地离线收银模式（现付/刷卡/转账与会员折扣正常可用）", "warn", 3800);
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
@@ -5790,10 +6258,306 @@ function bindPosDebugSecretTap() {
   });
 }
 
+// ================= 离线收银能力显性自检模块 =================
+const POS_OFFLINE_CORE_ASSETS = [
+  "./pos.html",
+  "./assets/pos.css",
+  "./assets/config.js",
+  "./assets/pos-app.js",
+  "./mascot.png",
+  "./pos-manifest.json"
+];
+let lastOfflineReadinessReport = null;
+
+async function runOfflineReadinessCheck() {
+  const checks = [];
+  const now = Date.now();
+
+  // 1. 安全环境与本地加密 (HTTPS / localhost + WebCrypto)
+  const isLocalHost = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+  const isSecure = Boolean(window.isSecureContext || window.location.protocol === "https:" || isLocalHost);
+  const hasCrypto = Boolean(window.crypto && window.crypto.subtle);
+  checks.push({
+    key: "secure_crypto",
+    title: "安全环境与本地加密 (WebCrypto)",
+    status: (isSecure && hasCrypto) ? "ok" : "fail",
+    critical: true,
+    detail: (isSecure && hasCrypto)
+      ? `当前为安全上下文（${window.location.protocol}//${window.location.host}），PBKDF2 离线密码校验可用`
+      : "当前非 HTTPS 安全地址或浏览器禁用了 WebCrypto，无法启用离线登录与离线壳，请改用 HTTPS 打开"
+  });
+
+  // 2. 离线应用壳 (Service Worker + Cache Storage)
+  let swStatus = "fail";
+  let swDetail = "";
+  let cachedAssetCount = 0;
+  let cacheNameFound = "";
+  const swState = window.__POS_SW_STATE__ || {};
+  if (!("serviceWorker" in navigator) || !("caches" in window)) {
+    swStatus = "fail";
+    swDetail = "当前浏览器不支持 Service Worker 或 Cache Storage，断网刷新后无法打开页面";
+  } else if (!isSecure) {
+    swStatus = "fail";
+    swDetail = "非 HTTPS 环境无法注册离线 Service Worker";
+  } else {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const cacheKeys = await caches.keys();
+      const posCacheKeys = cacheKeys.filter(k => k.startsWith("cod8-pos-shell-")).sort().reverse();
+      if (posCacheKeys.length > 0) {
+        cacheNameFound = posCacheKeys[0];
+        const cache = await caches.open(cacheNameFound);
+        for (const asset of POS_OFFLINE_CORE_ASSETS) {
+          const hit = await cache.match(asset, { ignoreSearch: true });
+          if (hit) cachedAssetCount += 1;
+        }
+      }
+      const hasActiveSw = Boolean(reg && reg.active);
+      const isControlling = Boolean(navigator.serviceWorker.controller);
+      if (isControlling && cachedAssetCount === POS_OFFLINE_CORE_ASSETS.length) {
+        swStatus = "ok";
+        swDetail = `离线壳已接管，核心文件缓存完整（${cachedAssetCount}/${POS_OFFLINE_CORE_ASSETS.length}），断网刷新仍可打开`;
+      } else if (hasActiveSw && cachedAssetCount === POS_OFFLINE_CORE_ASSETS.length) {
+        swStatus = "warn";
+        swDetail = `离线壳已安装（${cachedAssetCount}/${POS_OFFLINE_CORE_ASSETS.length}），建议刷新一次页面完成接管`;
+      } else if (swState.error) {
+        swStatus = "fail";
+        swDetail = `离线壳注册失败：${swState.error}，请联网点击下方「一键同步并重新自检」`;
+      } else {
+        swStatus = "fail";
+        swDetail = `离线核心缓存未完成（${cachedAssetCount}/${POS_OFFLINE_CORE_ASSETS.length}），请联网刷新页面或点击「一键同步」`;
+      }
+    } catch (e) {
+      swStatus = "fail";
+      swDetail = `读取离线缓存状态失败：${(e && e.message) || "未知错误"}`;
+    }
+  }
+  checks.push({
+    key: "sw_shell",
+    title: "离线应用壳与静态缓存 (Service Worker)",
+    status: swStatus,
+    critical: true,
+    detail: swDetail
+  });
+
+  // 3. 本机离线登录凭证库 (PBKDF2)
+  const vault = loadOfflineVault();
+  const validEntries = Object.values(vault).filter(
+    entry => entry && entry.salt && entry.hash && (!entry.expires_at || entry.expires_at > now)
+  );
+  const currentEmail = normalizeVaultEmail(authSession && authSession.email);
+  const currentEntry = currentEmail ? vault[currentEmail] : null;
+  const currentValid = Boolean(
+    currentEntry && currentEntry.salt && currentEntry.hash && (!currentEntry.expires_at || currentEntry.expires_at > now)
+  );
+  let vaultStatus = "fail";
+  let vaultDetail = "";
+  if (currentEmail && currentValid) {
+    const daysLeft = currentEntry.expires_at
+      ? Math.max(1, Math.ceil((currentEntry.expires_at - now) / (24 * 60 * 60 * 1000)))
+      : 30;
+    vaultStatus = "ok";
+    vaultDetail = `当前账号（${currentEmail}）已同步离线凭证（剩余 ${daysLeft} 天）；本机共缓存 ${validEntries.length} 个可离线换班账号`;
+  } else if (currentEmail && !currentValid) {
+    vaultStatus = "fail";
+    vaultDetail = `当前账号（${currentEmail}）尚未写入本机离线凭证或已过期，请联网重新输入密码登录一次`;
+  } else if (validEntries.length > 0) {
+    vaultStatus = "warn";
+    vaultDetail = `当前未登录；本机已缓存 ${validEntries.length} 个可离线登录/换班账号`;
+  } else {
+    vaultStatus = "fail";
+    vaultDetail = "本机尚未缓存任何收银员离线凭证，请先联网登录一次以写入本地凭证";
+  }
+  checks.push({
+    key: "offline_vault",
+    title: "本机离线登录与换班凭证",
+    status: vaultStatus,
+    critical: true,
+    detail: vaultDetail
+  });
+
+  // 4. 本地菜单与会员只读缓存
+  let menuCount = Array.isArray(posMenuItems) ? posMenuItems.length : 0;
+  if (!menuCount) {
+    try {
+      const rawMenu = JSON.parse(localStorage.getItem(POS_STORAGE_KEY_MENU) || "[]");
+      if (Array.isArray(rawMenu)) menuCount = rawMenu.length;
+    } catch (e) {}
+  }
+  let memberCount = Array.isArray(cachedMembersList) ? cachedMembersList.length : 0;
+  if (!memberCount) {
+    try {
+      const rawMem = JSON.parse(localStorage.getItem(POS_STORAGE_KEY_MEMBERS) || "[]");
+      if (Array.isArray(rawMem)) memberCount = rawMem.length;
+    } catch (e) {}
+  }
+  let cacheDataStatus = "ok";
+  let cacheDataDetail = "";
+  if (menuCount <= 0) {
+    cacheDataStatus = "fail";
+    cacheDataDetail = "本地菜单缓存为空（0 道菜），断网无法点单，请联网点击「一键同步」拉取菜单";
+  } else if (memberCount <= 0) {
+    cacheDataStatus = "warn";
+    cacheDataDetail = `已缓存 ${menuCount} 道菜品；本地会员缓存为 0 位（若门店有会员，建议联网同步以便离线查折扣）`;
+  } else {
+    cacheDataStatus = "ok";
+    cacheDataDetail = `已缓存 ${menuCount} 道菜品、${memberCount} 位会员（断网可正常点单并查询会员折扣）`;
+  }
+  checks.push({
+    key: "menu_member_cache",
+    title: "本地菜单与会员只读缓存",
+    status: cacheDataStatus,
+    critical: menuCount <= 0,
+    detail: cacheDataDetail
+  });
+
+  // 5. 本地账单数据库 (IndexedDB)
+  const idbOk = Boolean(idb);
+  const devCode = getOrCreatePosDeviceCode();
+  checks.push({
+    key: "indexeddb",
+    title: "本地账单数据库 (IndexedDB)",
+    status: idbOk ? "ok" : "fail",
+    critical: true,
+    detail: idbOk
+      ? `本地账单库正常（本机设备码：${devCode}，当前待上传 ${posSyncState.pending_count || 0} 单）`
+      : "IndexedDB 本地数据库未打开，断网账单无法安全保存，请退出隐私模式并刷新页面"
+  });
+
+  const blockingItems = checks.filter(c => c.critical && c.status !== "ok");
+  const warnItems = checks.filter(c => c.status !== "ok");
+  const ready = blockingItems.length === 0;
+  const primaryHint = blockingItems.length
+    ? blockingItems[0].detail
+    : (warnItems.length ? warnItems[0].detail : "所有关键离线能力已就绪，断网可正常收银与换班");
+
+  const report = {
+    ready,
+    checks,
+    primaryHint,
+    checkedAt: formatLocalDateTime(),
+    deviceCode: devCode,
+    cacheName: cacheNameFound,
+    vaultCount: validEntries.length
+  };
+  lastOfflineReadinessReport = report;
+  return report;
+}
+
+function renderOfflineReadinessUI(report) {
+  if (!report) return;
+  const badge = document.getElementById("posOfflineReadyBadge");
+  if (badge) {
+    if (report.ready) {
+      badge.className = "pos-tag pos-tag-btn pos-offline-ready-badge is-ready";
+      badge.textContent = "✓ 离线就绪";
+      badge.title = `本机已完成离线收银自检（${report.checkedAt}），点击查看详情`;
+    } else {
+      badge.className = "pos-tag pos-tag-btn pos-offline-ready-badge is-warn";
+      badge.textContent = "⚠ 离线未就绪";
+      badge.title = `离线自检未完全通过：${report.primaryHint}（点击查看详情）`;
+    }
+  }
+
+  const modal = document.getElementById("offlineReadinessModal");
+  if (!modal || !modal.classList.contains("open")) return;
+
+  const summaryEl = document.getElementById("offlineCheckSummaryBanner");
+  const listEl = document.getElementById("offlineCheckList");
+  const metaEl = document.getElementById("offlineCheckMeta");
+
+  if (summaryEl) {
+    if (report.ready) {
+      summaryEl.className = "offline-check-summary is-ready";
+      summaryEl.textContent = "✓ 本机离线能力已就绪：即使完全断网或重启页面，仍可离线登录/换班、点单收款（现付/刷卡/转账/微信/支付宝）及查询会员折扣；联网后自动或手动同步上云。";
+    } else {
+      summaryEl.className = "offline-check-summary is-warn";
+      summaryEl.textContent = `⚠ 本机离线能力尚未完全就绪：${report.primaryHint}`;
+    }
+  }
+
+  if (listEl) {
+    const statusLabel = { ok: "✓ 正常", warn: "⚠ 提醒", fail: "✕ 未就绪" };
+    listEl.innerHTML = report.checks.map(item => `
+      <div class="offline-check-row st-${item.status}">
+        <div class="offline-check-main">
+          <div class="offline-check-title">${escHtml(item.title)}</div>
+          <div class="offline-check-detail">${escHtml(item.detail)}</div>
+        </div>
+        <span class="offline-check-pill st-${item.status}">${statusLabel[item.status] || item.status}</span>
+      </div>
+    `).join("");
+  }
+
+  if (metaEl) {
+    const netText = navigator.onLine === false ? "当前浏览器离线" : (posCloudReachable ? "当前在线" : "云端暂不可达");
+    metaEl.textContent = `自检时间：${report.checkedAt} ｜ 本机设备码：${report.deviceCode} ｜ 离线壳版本：${report.cacheName || "未缓存"} ｜ 网络状态：${netText}`;
+  }
+}
+
+async function refreshOfflineReadiness() {
+  const report = await runOfflineReadinessCheck();
+  renderOfflineReadinessUI(report);
+  return report;
+}
+
+window.refreshOfflineReadiness = refreshOfflineReadiness;
+
+async function openOfflineReadinessModal() {
+  const modal = document.getElementById("offlineReadinessModal");
+  if (!modal) return;
+  modal.classList.add("open");
+  const report = await runOfflineReadinessCheck();
+  renderOfflineReadinessUI(report);
+}
+
+function closeOfflineReadinessModal() {
+  document.getElementById("offlineReadinessModal")?.classList.remove("open");
+}
+
+async function syncAndRecheckOfflineReadiness() {
+  const btn = document.getElementById("btnOfflineRecheck");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "同步与自检中...";
+  }
+  try {
+    if (navigator.onLine !== false) {
+      if ("serviceWorker" in navigator && (window.isSecureContext || window.location.protocol === "https:" || window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {
+        try {
+          let reg = await navigator.serviceWorker.getRegistration();
+          if (!reg) {
+            reg = await navigator.serviceWorker.register("./sw.js");
+          } else {
+            await reg.update().catch(() => {});
+          }
+        } catch (e) {}
+      }
+      await checkMenuVersionUpdate(false).catch(() => {});
+      if (hasCloudAuthSession()) {
+        await refreshMembersCache(false).catch(() => {});
+      }
+      await new Promise(r => setTimeout(r, 350));
+    }
+    const report = await refreshOfflineReadiness();
+    if (report && report.ready) {
+      showPosToast("离线能力自检全部通过，本机现在可完全断网收银与换班！", "success", 3600);
+    } else if (report) {
+      showPosToast(`自检完成：${report.primaryHint}`, "warn", 4200);
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "一键同步并重新自检";
+    }
+  }
+}
+
 // ================= 系统启动入场 =================
 async function initPOS() {
-  updateNetworkStatusUI();
   authSession = loadStoredSession();
+  currentPosProfile = authSession ? loadStoredProfile() : null;
+  updateNetworkStatusUI();
   loadPersistedStates();
   updatePosOrderListenUI();
   updateOnlineOrderBadgeUI();
@@ -5826,22 +6590,32 @@ async function initPOS() {
   posSyncState.has_pending_orders = pending.length > 0;
   saveSyncState();
 
-  // 先渲染本地缓存菜单（0 毫秒开屏），再后台异步拉取最新版本与会员缓存
-  await loadLocalMenuAndRender();
+  // 先渲染本地缓存菜单（0 毫秒开屏，绝不阻塞离线收银）
+  loadLocalMenuAndRender();
   startClockAndAutoSyncTimer();
+  refreshOfflineReadiness();
 
   const dbgParam = new URLSearchParams(window.location.search).get("debug");
   if ((dbgParam === "1" || dbgParam === "true") && !isPosDebugMode) {
     openPosDebugAuthModal();
   }
 
-  await checkMenuVersionUpdate(false);
-  if (authSession) {
-    await loadPosAdminProfile();
-    await refreshMembersCache(false);
-    await fetchOnlineIncomingOrders(false);
-  } else {
+  if (!authSession) {
     openPosLoginModal(true);
+    return;
+  }
+
+  // 已登录态：后台非阻塞同步菜单、账号资料、会员缓存与线上来单（断网或云端不可达不卡屏）
+  if (navigator.onLine !== false) {
+    (async () => {
+      await checkMenuVersionUpdate(false);
+      if (hasCloudAuthSession()) {
+        await loadPosAdminProfile();
+        await refreshMembersCache(false);
+        await fetchOnlineIncomingOrders(false);
+      }
+      await refreshOfflineReadiness();
+    })();
   }
 }
 
