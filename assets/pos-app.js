@@ -6259,15 +6259,65 @@ function bindPosDebugSecretTap() {
 }
 
 // ================= 离线收银能力显性自检模块 =================
+const POS_OFFLINE_CACHE_VERSION = "cod8-pos-shell-v20261211_06";
 const POS_OFFLINE_CORE_ASSETS = [
   "./pos.html",
   "./assets/pos.css",
   "./assets/config.js",
-  "./assets/pos-app.js",
+  "./assets/pos-app.js"
+];
+const POS_OFFLINE_OPTIONAL_ASSETS = [
   "./mascot.png",
   "./pos-manifest.json"
 ];
 let lastOfflineReadinessReport = null;
+let lastOfflinePrecacheErrors = {};
+let posOfflineAutoWarmAttempted = false;
+
+function resolvePosAssetUrl(relPath) {
+  const u = new URL(relPath, window.location.href);
+  u.search = "";
+  u.hash = "";
+  return u.href;
+}
+
+async function warmPosOfflineShellCache() {
+  if (!("caches" in window) || navigator.onLine === false) return { ok: false, cached: 0 };
+  const allAssets = [...POS_OFFLINE_CORE_ASSETS, ...POS_OFFLINE_OPTIONAL_ASSETS];
+  const errors = {};
+  let cachedCount = 0;
+  try {
+    const cache = await window.caches.open(POS_OFFLINE_CACHE_VERSION);
+    await Promise.all(allAssets.map(async (asset) => {
+      const cleanHref = resolvePosAssetUrl(asset);
+      try {
+        const res = await fetch(cleanHref, { cache: "reload" });
+        if (!res || !res.ok) {
+          errors[asset] = `HTTP ${res ? res.status : 0}`;
+          return;
+        }
+        let storeRes = res;
+        if (res.redirected) {
+          const buf = await res.arrayBuffer();
+          storeRes = new Response(buf, {
+            status: res.status,
+            statusText: res.statusText,
+            headers: new Headers(res.headers)
+          });
+        }
+        await cache.put(cleanHref, storeRes);
+        cachedCount += 1;
+      } catch (e) {
+        errors[asset] = (e && e.message) ? e.message : "网络请求失败";
+      }
+    }));
+    lastOfflinePrecacheErrors = errors;
+    return { ok: true, cached: cachedCount, errors };
+  } catch (e) {
+    lastOfflinePrecacheErrors = { _cache: (e && e.message) ? e.message : "Cache Storage 写入失败" };
+    return { ok: false, cached: cachedCount, errors: lastOfflinePrecacheErrors };
+  }
+}
 
 async function runOfflineReadinessCheck() {
   const checks = [];
@@ -6291,6 +6341,8 @@ async function runOfflineReadinessCheck() {
   let swStatus = "fail";
   let swDetail = "";
   let cachedAssetCount = 0;
+  let cachedOptionalCount = 0;
+  let missingCoreAssets = [];
   let cacheNameFound = "";
   const swState = window.__POS_SW_STATE__ || {};
   if (!("serviceWorker" in navigator) || !("caches" in window)) {
@@ -6303,29 +6355,62 @@ async function runOfflineReadinessCheck() {
     try {
       const reg = await navigator.serviceWorker.getRegistration();
       const cacheKeys = await caches.keys();
-      const posCacheKeys = cacheKeys.filter(k => k.startsWith("cod8-pos-shell-")).sort().reverse();
+      const posCacheKeys = cacheKeys
+        .filter(k => k.startsWith("cod8-pos-shell-"))
+        .sort((a, b) => (a === POS_OFFLINE_CACHE_VERSION ? -1 : b === POS_OFFLINE_CACHE_VERSION ? 1 : b.localeCompare(a)));
+      const openedCaches = [];
+      for (const key of posCacheKeys) {
+        openedCaches.push(await caches.open(key));
+      }
       if (posCacheKeys.length > 0) {
         cacheNameFound = posCacheKeys[0];
-        const cache = await caches.open(cacheNameFound);
-        for (const asset of POS_OFFLINE_CORE_ASSETS) {
-          const hit = await cache.match(asset, { ignoreSearch: true });
-          if (hit) cachedAssetCount += 1;
+      }
+      const matchInPosCaches = async (asset) => {
+        const cleanHref = resolvePosAssetUrl(asset);
+        for (const c of openedCaches) {
+          const hit = (await c.match(cleanHref, { ignoreSearch: true })) || (await c.match(asset, { ignoreSearch: true }));
+          if (hit) return true;
+        }
+        return false;
+      };
+      for (const asset of POS_OFFLINE_CORE_ASSETS) {
+        if (await matchInPosCaches(asset)) {
+          cachedAssetCount += 1;
+        } else {
+          missingCoreAssets.push(asset);
+        }
+      }
+      for (const optAsset of POS_OFFLINE_OPTIONAL_ASSETS) {
+        if (await matchInPosCaches(optAsset)) {
+          cachedOptionalCount += 1;
         }
       }
       const hasActiveSw = Boolean(reg && reg.active);
+      const isInstallingSw = Boolean(reg && reg.installing && !reg.active);
       const isControlling = Boolean(navigator.serviceWorker.controller);
       if (isControlling && cachedAssetCount === POS_OFFLINE_CORE_ASSETS.length) {
         swStatus = "ok";
-        swDetail = `离线壳已接管，核心文件缓存完整（${cachedAssetCount}/${POS_OFFLINE_CORE_ASSETS.length}），断网刷新仍可打开`;
+        swDetail = `离线壳已接管，核心文件缓存完整（${cachedAssetCount}/${POS_OFFLINE_CORE_ASSETS.length}，图标清单 ${cachedOptionalCount}/${POS_OFFLINE_OPTIONAL_ASSETS.length}），断网刷新仍可打开`;
       } else if (hasActiveSw && cachedAssetCount === POS_OFFLINE_CORE_ASSETS.length) {
         swStatus = "warn";
-        swDetail = `离线壳已安装（${cachedAssetCount}/${POS_OFFLINE_CORE_ASSETS.length}），建议刷新一次页面完成接管`;
+        swDetail = `离线壳已安装（${cachedAssetCount}/${POS_OFFLINE_CORE_ASSETS.length}），请刷新一次页面完成接管`;
       } else if (swState.error) {
         swStatus = "fail";
-        swDetail = `离线壳注册失败：${swState.error}，请联网点击下方「一键同步并重新自检」`;
+        swDetail = `离线壳注册失败：${swState.error}（请确认 sw.js 已上传至网站根目录，然后点击「一键同步并重新自检」）`;
+      } else if (isInstallingSw) {
+        swStatus = "warn";
+        swDetail = `离线壳正在后台安装缓存（${cachedAssetCount}/${POS_OFFLINE_CORE_ASSETS.length}），请稍候 2 秒或点击「一键同步并重新自检」`;
       } else {
         swStatus = "fail";
-        swDetail = `离线核心缓存未完成（${cachedAssetCount}/${POS_OFFLINE_CORE_ASSETS.length}），请联网刷新页面或点击「一键同步」`;
+        const missingDesc = missingCoreAssets
+          .map(a => {
+            const shortName = a.replace(/^\.\//, "");
+            const reason = lastOfflinePrecacheErrors[a];
+            return reason ? `${shortName}(${reason})` : shortName;
+          })
+          .join("、");
+        const swStateLabel = reg ? (reg.active ? "已激活" : reg.waiting ? "待激活" : "安装异常") : "未注册";
+        swDetail = `离线核心缓存未完成（${cachedAssetCount}/${POS_OFFLINE_CORE_ASSETS.length}，SW状态：${swStateLabel}）${missingDesc ? `，缺失：${missingDesc}` : ""}；请联网点击「一键同步并重新自检」`;
       }
     } catch (e) {
       swStatus = "fail";
@@ -6523,7 +6608,14 @@ async function syncAndRecheckOfflineReadiness() {
   }
   try {
     if (navigator.onLine !== false) {
-      if ("serviceWorker" in navigator && (window.isSecureContext || window.location.protocol === "https:" || window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1")) {
+      const isSecureCtx = Boolean(
+        window.isSecureContext ||
+        window.location.protocol === "https:" ||
+        window.location.hostname === "localhost" ||
+        window.location.hostname === "127.0.0.1"
+      );
+      if ("serviceWorker" in navigator && isSecureCtx) {
+        const swState = window.__POS_SW_STATE__ || (window.__POS_SW_STATE__ = {});
         try {
           let reg = await navigator.serviceWorker.getRegistration();
           if (!reg) {
@@ -6531,8 +6623,22 @@ async function syncAndRecheckOfflineReadiness() {
           } else {
             await reg.update().catch(() => {});
           }
-        } catch (e) {}
+          swState.registered = true;
+          swState.error = "";
+          if (reg && reg.waiting) {
+            try { reg.waiting.postMessage({ type: "SKIP_WAITING" }); } catch (e) {}
+          }
+          const targetWorker = (reg && (reg.active || reg.waiting || reg.installing)) || navigator.serviceWorker.controller;
+          if (targetWorker) {
+            try { targetWorker.postMessage({ type: "PRECACHE_POS_SHELL" }); } catch (e) {}
+          }
+        } catch (e) {
+          swState.registered = false;
+          swState.error = (e && e.message) ? e.message : String(e || "注册失败");
+        }
       }
+      // 页面侧主动补全同源离线壳缓存，并记录每个核心文件的真实 HTTP 状态
+      await warmPosOfflineShellCache().catch(() => {});
       await checkMenuVersionUpdate(false).catch(() => {});
       if (hasCloudAuthSession()) {
         await refreshMembersCache(false).catch(() => {});
@@ -6593,7 +6699,13 @@ async function initPOS() {
   // 先渲染本地缓存菜单（0 毫秒开屏，绝不阻塞离线收银）
   loadLocalMenuAndRender();
   startClockAndAutoSyncTimer();
-  refreshOfflineReadiness();
+  const initReport = await refreshOfflineReadiness();
+  if (navigator.onLine !== false && !posOfflineAutoWarmAttempted && initReport && initReport.checks.some(c => c.key === "sw_shell" && c.status !== "ok")) {
+    posOfflineAutoWarmAttempted = true;
+    warmPosOfflineShellCache()
+      .then(() => refreshOfflineReadiness())
+      .catch(() => {});
+  }
 
   const dbgParam = new URLSearchParams(window.location.search).get("debug");
   if ((dbgParam === "1" || dbgParam === "true") && !isPosDebugMode) {
