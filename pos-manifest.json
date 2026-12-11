@@ -1,0 +1,19 @@
+{
+  "name": "杨铭宇 POS 收银点单系统",
+  "short_name": "杨铭宇 POS",
+  "description": "杨铭宇黄焖鸡米饭离线可用 POS 前台收银点单系统",
+  "start_url": "./pos.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#0F172A",
+  "theme_color": "#0F172A",
+  "icons": [
+    {
+      "src": "./mascot.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

@@ -4,8 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>杨铭宇黄焖鸡米饭 - POS 前台收银点单系统</title>
+  <meta name="theme-color" content="#0F172A" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="杨铭宇 POS" />
+  <link rel="manifest" href="pos-manifest.json" />
   <link rel="icon" type="image/png" href="mascot.png" />
-  <link rel="stylesheet" href="assets/pos.css?v=20261210_08" />
+  <link rel="apple-touch-icon" href="mascot.png" />
+  <link rel="stylesheet" href="assets/pos.css?v=20261211_05" />
 </head>
 <body class="pos-body">
   <div class="pos-screen" id="posApp">
@@ -14,6 +19,7 @@
       <div class="pos-top-left">
         <span class="pos-brand" id="posBrandTitle" title="连续点击5次可进入/退出调试模式">杨铭宇 POS 收银点单</span>
         <span class="pos-tag online" id="posNetworkStatus" title="实时监测收银设备是否联网：在线可同步菜单、读写会员、备份上云；离线仍可本地点单收现金">● 在线模式</span>
+        <button type="button" class="pos-tag pos-tag-btn pos-offline-ready-badge is-checking" id="posOfflineReadyBadge" onclick="openOfflineReadinessModal()" title="点击查看本机离线收银与换班就绪自检详情">○ 离线自检中</button>
         <button type="button" class="pos-tag pos-tag-btn" id="posSyncStatus" data-auth-required="1" onclick="openTodayOrdersModal('pending')" title="点击查看、取消或管理未上传订单">● 本地记账 (0 未上传)</button>
       </div>
       <div class="pos-top-center">
@@ -677,7 +683,10 @@
               <div class="orders-subbar-main" id="todayOrdersBannerSummary">今日本地：<b id="todayLocalCount">0</b> 单 ｜ 未上传：<b id="todayPendingCount">0</b> 单</div>
               <div class="orders-subbar-desc" id="todayLastSyncText">每日定时自动同步，支持随时手动备份</div>
             </div>
-            <button type="button" class="orders-action-btn" id="btnTodayOrdersAction" onclick="handleTodayOrdersHeaderAction()">立即备份未传订单</button>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <button type="button" class="orders-action-btn" id="btnTodayOrdersExport" onclick="exportLocalOrdersBackup('all')" title="将本地账单导出为 JSON 文件备份到本地设备">导出本地备份</button>
+              <button type="button" class="orders-action-btn" id="btnTodayOrdersAction" onclick="handleTodayOrdersHeaderAction()">立即备份未传订单</button>
+            </div>
           </div>
         </div>
         <div class="pos-table-scroll">
@@ -781,8 +790,8 @@
       </div>
       <div class="pos-modal-body">
         <p style="font-size:12.5px;color:#475569;margin-bottom:10px;line-height:1.5;">
-          POS 已启用强制登录保护（店主及运营账号均可登录）。<br/>
-          <span style="color:#B45309;font-size:11.5px;">安全策略：已撤销免登录/离线匿名操作，必须登录有效员工账号后方可点单、收银、管理会员及同步云端。</span>
+          支持<b>联网登录</b>与<b>离线本地校验</b>（店主及运营账号均可登录）。<br/>
+          <span style="color:#0369A1;font-size:11.5px;">首次登录需联网校验并在本机安全缓存凭证；断网或换班时可直接离线登录收银（支持现金/刷卡/转账/微信/支付宝及会员折扣，会员扣余额与云端同步将在联网后恢复）。</span>
         </p>
         <div id="posLoginCurrentInfo" style="display:none;margin-bottom:10px;padding:7px 10px;background:#F0FDF4;border:1px solid #86EFAC;border-radius:6px;font-size:12px;font-weight:700;color:#15803D;"></div>
         <div class="form-group" style="margin-bottom:10px;">
@@ -1010,8 +1019,76 @@
     </div>
   </div>
 
+  <!-- 15. POS 离线能力自检弹窗 -->
+  <div class="pos-modal-mask" id="offlineReadinessModal">
+    <div class="pos-modal-box modal-md">
+      <div class="pos-modal-head">
+        <h3>本机离线收银能力自检</h3>
+        <button type="button" class="pos-modal-close" onclick="closeOfflineReadinessModal()">✕</button>
+      </div>
+      <div class="pos-modal-body">
+        <div class="offline-check-summary is-checking" id="offlineCheckSummaryBanner">
+          正在检测本机离线壳缓存、离线登录凭证与本地数据库...
+        </div>
+        <div class="offline-check-list" id="offlineCheckList">
+          <!-- 动态渲染 5 项离线自检结果 -->
+        </div>
+        <div class="offline-check-meta" id="offlineCheckMeta"></div>
+        <div class="modal-foot-actions" style="justify-content:space-between;margin-top:14px;">
+          <button type="button" class="pos-btn-gray" onclick="closeOfflineReadinessModal()">关闭</button>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="pos-btn-action pos-btn-green" id="btnOfflineRecheck" onclick="syncAndRecheckOfflineReadiness()">一键同步并重新自检</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 核心脚本依赖 -->
-  <script src="assets/config.js?v=20261211_03"></script>
-  <script src="assets/pos-app.js?v=20261211_03"></script>
+  <script src="assets/config.js?v=20261211_05"></script>
+  <script src="assets/pos-app.js?v=20261211_05"></script>
+  <script>
+    (function () {
+      var swState = window.__POS_SW_STATE__ = {
+        supported: "serviceWorker" in navigator,
+        secure: Boolean(window.isSecureContext || window.location.protocol === "https:" || window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"),
+        registered: false,
+        controlling: Boolean("serviceWorker" in navigator && navigator.serviceWorker.controller),
+        error: ""
+      };
+      function notifyReadiness() {
+        swState.controlling = Boolean("serviceWorker" in navigator && navigator.serviceWorker.controller);
+        if (typeof window.refreshOfflineReadiness === "function") {
+          window.refreshOfflineReadiness();
+        }
+      }
+      if (swState.supported && swState.secure) {
+        navigator.serviceWorker.addEventListener("controllerchange", notifyReadiness);
+        window.addEventListener("load", function () {
+          navigator.serviceWorker.register("./sw.js").then(function (reg) {
+            swState.registered = true;
+            swState.error = "";
+            if (reg.installing) {
+              reg.installing.addEventListener("statechange", notifyReadiness);
+            }
+            if (reg.waiting) {
+              reg.waiting.addEventListener("statechange", notifyReadiness);
+            }
+            reg.addEventListener("updatefound", function () {
+              if (reg.installing) {
+                reg.installing.addEventListener("statechange", notifyReadiness);
+              }
+            });
+            notifyReadiness();
+          }).catch(function (err) {
+            swState.registered = false;
+            swState.error = (err && err.message) ? err.message : String(err || "注册失败");
+            console.warn("POS ServiceWorker 注册失败:", err);
+            notifyReadiness();
+          });
+        });
+      }
+    })();
+  </script>
 </body>
 </html>
