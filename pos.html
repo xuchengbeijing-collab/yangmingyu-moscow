@@ -10,7 +10,7 @@
   <link rel="manifest" href="pos-manifest.json" />
   <link rel="icon" type="image/png" href="mascot.png" />
   <link rel="apple-touch-icon" href="mascot.png" />
-  <link rel="stylesheet" href="assets/pos.css?v=20261211_05" />
+  <link rel="stylesheet" href="assets/pos.css?v=20261211_06" />
 </head>
 <body class="pos-body">
   <div class="pos-screen" id="posApp">
@@ -1045,8 +1045,8 @@
   </div>
 
   <!-- 核心脚本依赖 -->
-  <script src="assets/config.js?v=20261211_05"></script>
-  <script src="assets/pos-app.js?v=20261211_05"></script>
+  <script src="assets/config.js?v=20261211_06"></script>
+  <script src="assets/pos-app.js?v=20261211_06"></script>
   <script>
     (function () {
       var swState = window.__POS_SW_STATE__ = {
@@ -1062,31 +1062,32 @@
           window.refreshOfflineReadiness();
         }
       }
-      if (swState.supported && swState.secure) {
-        navigator.serviceWorker.addEventListener("controllerchange", notifyReadiness);
-        window.addEventListener("load", function () {
-          navigator.serviceWorker.register("./sw.js").then(function (reg) {
-            swState.registered = true;
-            swState.error = "";
+      function registerPosSw() {
+        navigator.serviceWorker.register("./sw.js").then(function (reg) {
+          swState.registered = true;
+          swState.error = "";
+          if (reg.installing) {
+            reg.installing.addEventListener("statechange", notifyReadiness);
+          }
+          if (reg.waiting) {
+            reg.waiting.addEventListener("statechange", notifyReadiness);
+          }
+          reg.addEventListener("updatefound", function () {
             if (reg.installing) {
               reg.installing.addEventListener("statechange", notifyReadiness);
             }
-            if (reg.waiting) {
-              reg.waiting.addEventListener("statechange", notifyReadiness);
-            }
-            reg.addEventListener("updatefound", function () {
-              if (reg.installing) {
-                reg.installing.addEventListener("statechange", notifyReadiness);
-              }
-            });
-            notifyReadiness();
-          }).catch(function (err) {
-            swState.registered = false;
-            swState.error = (err && err.message) ? err.message : String(err || "注册失败");
-            console.warn("POS ServiceWorker 注册失败:", err);
-            notifyReadiness();
           });
+          notifyReadiness();
+        }).catch(function (err) {
+          swState.registered = false;
+          swState.error = (err && err.message) ? err.message : String(err || "注册失败");
+          console.warn("POS ServiceWorker 注册失败:", err);
+          notifyReadiness();
         });
+      }
+      if (swState.supported && swState.secure) {
+        navigator.serviceWorker.addEventListener("controllerchange", notifyReadiness);
+        registerPosSw();
       }
     })();
   </script>
