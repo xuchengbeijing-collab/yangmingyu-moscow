@@ -26,9 +26,9 @@ const POS_STORAGE_KEY_AUTO_SYNC_TIME = "ymg_pos_auto_sync_time";
 const DEBUG_SESSION_KEY = "ymg_debug_authed";
 
 const DEFAULT_POS_OFFLINE_PERMS = {
-  online_orders_listen: true,
+  online_orders_listen: false,
   online_orders_operate: false,
-  members_lookup_consume: true,
+  members_lookup_consume: false,
   members_recharge: false,
   local_orders_view: false,
   cart_price_edit: false,
@@ -121,7 +121,7 @@ let lastPosVoiceAt = 0;
 // 结账状态
 let checkoutPayMethod = "member"; // member | cash | card | sbp | split
 let splitSubMethod = "cash"; // cash | card | sbp
-let quickRecPayMethod = "现金"; // 现金 | 刷卡 | СБП
+let quickRecPayMethod = "卢布现金"; // 卢布现金 | 卢布刷卡 | 卢布转账 | 微信 | 支付宝
 let activeCheckoutKeypadTarget = "cashPaidInput";
 let activeSplitKeypadTarget = "splitCashPaidInput";
 let activeRechargeKeypadTarget = "quickRecActual";
@@ -262,22 +262,20 @@ function isPosStaffLoggedIn() {
 }
 
 function hasPosCapability(capKey) {
-  if (isPosStaffLoggedIn()) return true;
-  if (!capKey) return false;
-  return posOfflinePerms[capKey] === true;
+  return isPosStaffLoggedIn();
 }
 
 function requirePosCapability(capKey, actionDesc = "使用该功能") {
-  if (hasPosCapability(capKey)) return true;
-  showPosToast(`当前未登录模式未开通「${actionDesc}」，请登录店主或运营账号（或由店主在后台授权）`, "warn", 3400);
-  openPosLoginModal(false);
+  if (isPosStaffLoggedIn()) return true;
+  showPosToast(`请先登录店主或运营账号后再${actionDesc}`, "warn", 3200);
+  openPosLoginModal(true);
   return false;
 }
 
 function requirePosStaffAuth(actionDesc = "使用该功能") {
   if (isPosStaffLoggedIn()) return true;
-  showPosToast(`当前未登录模式不支持${actionDesc}，请先登录店主或运营账号`, "warn", 3200);
-  openPosLoginModal(false);
+  showPosToast(`请先登录店主或运营账号后再${actionDesc}`, "warn", 3200);
+  openPosLoginModal(true);
   return false;
 }
 
@@ -522,12 +520,17 @@ function openPosLoginModal(isRequired = false) {
   if (pwdEl) pwdEl.value = "";
   if (errEl) errEl.textContent = "";
   const closeBtn = document.getElementById("btnClosePosLogin");
-  if (closeBtn) closeBtn.style.display = isRequired ? "none" : "inline-block";
+  const mustLock = Boolean(isRequired || !isPosStaffLoggedIn());
+  if (closeBtn) closeBtn.style.display = mustLock ? "none" : "inline-block";
   updateOperatorBadgeUI();
   document.getElementById("posLoginModal").classList.add("open");
 }
 
 function closePosLoginModal() {
+  if (!isPosStaffLoggedIn()) {
+    showPosToast("POS 必须登录员工账号后才可操作", "warn", 2600);
+    return;
+  }
   document.getElementById("posLoginModal").classList.remove("open");
 }
 
@@ -571,7 +574,7 @@ async function submitPosLogin() {
     await refreshMembersCache(false);
     await fetchOnlineIncomingOrders(false);
   } catch (e) {
-    if (errEl) errEl.textContent = "网络异常，无法连接登录服务（可点“仅离线收银”先点单）";
+    if (errEl) errEl.textContent = "网络异常，无法连接登录服务，请检查网络后重试";
   } finally {
     if (btn) {
       btn.disabled = false;
@@ -592,13 +595,15 @@ function clearPosOnlineRuntimeOnLogout() {
 }
 
 function posLogout() {
-  if (!confirm("确定退出当前 POS 账号登录吗？（本地未上传订单保留，不影响使用）")) return;
+  if (!confirm("确定退出当前 POS 账号登录吗？（本地未上传订单保留，重新登录后可继续上传）")) return;
   clearAuthSession();
   clearPosOnlineRuntimeOnLogout();
+  cachedMembersList = [];
   const pwdEl = document.getElementById("posLoginPwd");
   if (pwdEl) pwdEl.value = "";
   updateOperatorBadgeUI();
-  showPosToast("已退出 POS 账号，可切换其他店主或运营账号登录", "warn");
+  showPosToast("已退出 POS 账号，请登录员工账号继续操作", "warn");
+  openPosLoginModal(true);
 }
 
 // ================= 2. IndexedDB 本地数据库初始化与读写 =================
@@ -1108,9 +1113,9 @@ async function checkMenuVersionUpdate(isManual = false, forceFetch = false) {
 
     const cachedVer = localStorage.getItem(POS_STORAGE_KEY_MENU_VER) || "0";
 
-    // 超轻量级联合心跳：一次只查 public.settings 中的几个标量键（约百字节），兼顾菜单热更新、线上来单监听与离线端权限下发
+    // 超轻量级联合心跳：一次只查 public.settings 中的几个标量键（约百字节），兼顾菜单热更新与线上来单监听
     const res = await posFetchWithTimeout(
-      `${SUPABASE_URL}/settings?select=key,value&key=in.(menu_version,latest_online_order_id,packaging_fee,category_order,pos_offline_perms)`,
+      `${SUPABASE_URL}/settings?select=key,value&key=in.(menu_version,latest_online_order_id,packaging_fee,category_order)`,
       { headers: HEADERS },
       7000
     );
@@ -1119,7 +1124,6 @@ async function checkMenuVersionUpdate(isManual = false, forceFetch = false) {
     let remoteOnlineSignal = "";
     let hasOnlineSignalKey = false;
     let catOrderChanged = false;
-    let offlinePermsChanged = false;
     if (res.ok) {
       const rows = await res.json().catch(() => []);
       if (Array.isArray(rows)) {
@@ -1129,18 +1133,6 @@ async function checkMenuVersionUpdate(isManual = false, forceFetch = false) {
           } else if (r.key === "latest_online_order_id") {
             hasOnlineSignalKey = true;
             remoteOnlineSignal = String(r.value || "0");
-          } else if (r.key === "pos_offline_perms" && r.value) {
-            try {
-              const parsed = JSON.parse(r.value);
-              if (parsed && typeof parsed === "object") {
-                const nextPerms = { ...DEFAULT_POS_OFFLINE_PERMS, ...parsed };
-                if (JSON.stringify(nextPerms) !== JSON.stringify(posOfflinePerms)) {
-                  posOfflinePerms = nextPerms;
-                  localStorage.setItem(POS_STORAGE_KEY_OFFLINE_PERMS, JSON.stringify(nextPerms));
-                  offlinePermsChanged = true;
-                }
-              }
-            } catch (e) {}
           } else if (r.key === "packaging_fee" && r.value !== undefined && !isNaN(Number(r.value))) {
             const nextFee = Math.max(0, Math.round(Number(r.value)));
             if (nextFee !== posPackagingFee) {
@@ -1162,19 +1154,10 @@ async function checkMenuVersionUpdate(isManual = false, forceFetch = false) {
       }
     }
 
-    if (offlinePermsChanged) {
-      applyPosAuthRestrictionsUI();
-      updateMemberUI();
-      updateTopSyncStatusUI();
-      if (!isPosStaffLoggedIn() && hasPosCapability("members_lookup_consume") && !cachedMembersList.length) {
-        refreshMembersCache(false);
-      }
-    }
-
-    // 检查是否有顾客线上下单（已登录账号或后台允许未登录端听单时均自动接收）
-    if (hasPosCapability("online_orders_listen") && typeof fetchOnlineIncomingOrders === "function") {
+    // 检查是否有顾客线上下单（仅已登录有效员工账号）
+    if (isPosStaffLoggedIn() && typeof fetchOnlineIncomingOrders === "function") {
       if (hasOnlineSignalKey) {
-        if (!hasLoadedOnlineOrders || (remoteOnlineSignal && remoteOnlineSignal !== lastRemoteOnlineSignal) || offlinePermsChanged) {
+        if (!hasLoadedOnlineOrders || (remoteOnlineSignal && remoteOnlineSignal !== lastRemoteOnlineSignal)) {
           lastRemoteOnlineSignal = remoteOnlineSignal;
           await fetchOnlineIncomingOrders(false);
         }
@@ -1819,28 +1802,19 @@ async function togglePosDishAvailability(dishId) {
     return;
   }
 
-  if (navigator.onLine !== false && (authSession || hasPosCapability("dish_manage"))) {
+  if (navigator.onLine !== false && isPosStaffLoggedIn()) {
     try {
-      const res = authSession
-        ? await authFetch(`${SUPABASE_URL}/menu?id=eq.${dishId}`, {
-            method: "PATCH",
-            headers: HEADERS,
-            body: JSON.stringify({ available: nextAvail })
-          })
-        : await fetch(`${SUPABASE_URL}/rpc/pos_guest_toggle_dish_avail`, {
-            method: "POST",
-            headers: HEADERS,
-            body: JSON.stringify({ p_dish_id: dishId, p_available: nextAvail })
-          });
+      const res = await authFetch(`${SUPABASE_URL}/menu?id=eq.${dishId}`, {
+        method: "PATCH",
+        headers: HEADERS,
+        body: JSON.stringify({ available: nextAvail })
+      });
       if (res.ok) {
-        const dJson = authSession ? null : await res.json().catch(() => ({}));
-        if (!dJson || dJson.ok !== false) {
-          dish.available = nextAvail;
-          localStorage.setItem(POS_STORAGE_KEY_MENU, JSON.stringify(posMenuItems));
-          renderDishGrid();
-          showPosToast(`「${label}」已${nextAvail ? "恢复在售" : "设为沽清"}（已同步云端）`, "success", 2000);
-          return;
-        }
+        dish.available = nextAvail;
+        localStorage.setItem(POS_STORAGE_KEY_MENU, JSON.stringify(posMenuItems));
+        renderDishGrid();
+        showPosToast(`「${label}」已${nextAvail ? "恢复在售" : "设为沽清"}（已同步云端）`, "success", 2000);
+        return;
       }
       const err = await res.json().catch(() => ({}));
       if (res.status === 401 || res.status === 403 || err.code === "42501") {
@@ -2977,7 +2951,7 @@ function generateDefaultMemberNo() {
 }
 
 async function refreshMembersCache(isManual = false) {
-  if (!hasPosCapability("members_lookup_consume") && !hasPosCapability("members_recharge")) {
+  if (!isPosStaffLoggedIn()) {
     cachedMembersList = [];
     return false;
   }
@@ -2986,13 +2960,7 @@ async function refreshMembersCache(isManual = false) {
     return false;
   }
   try {
-    const res = isPosStaffLoggedIn()
-      ? await authFetch(`${SUPABASE_URL}/members?select=*&order=updated_at.desc`, { headers: HEADERS })
-      : await fetch(`${SUPABASE_URL}/rpc/pos_guest_search_members`, {
-          method: "POST",
-          headers: HEADERS,
-          body: JSON.stringify({ p_query: "" })
-        });
+    const res = await authFetch(`${SUPABASE_URL}/members?select=*&order=updated_at.desc`, { headers: HEADERS });
     if (res.ok) {
       const rows = await res.json().catch(() => []);
       cachedMembersList = Array.isArray(rows) ? rows : [];
@@ -3187,20 +3155,101 @@ function renderMgrMembersTable(list) {
   }
   tbody.innerHTML = list.map(m => {
     const disc = Number(m.discount_rate || 100);
+    const isActivated = m.must_change_password === false;
+    const onlinePayOn = m.online_pay_enabled === true;
+    const reqConfirm = m.require_frontdesk_confirm !== false;
+    const isFrozen = m.status === "frozen";
+    const winExpMs = m.first_login_expires_at ? new Date(m.first_login_expires_at).getTime() : 0;
+    const winRemainMin = winExpMs > Date.now() ? Math.max(1, Math.ceil((winExpMs - Date.now()) / 60000)) : 0;
+    const acctBadge = isActivated
+      ? `<span class="pos-tag online" style="font-size:10px;">已激活</span>`
+      : (winRemainMin > 0
+        ? `<span class="pos-tag" style="background:#FEF3C7;color:#B45309;font-size:10px;">首登余${winRemainMin}分</span>`
+        : `<span class="pos-tag" style="background:#F1F5F9;color:#64748B;font-size:10px;">未激活</span>`);
     return `
       <tr>
-        <td><b>${escHtml(m.name)}</b><div style="font-size:11px;color:#64748b;">${escHtml(m.member_no || `#${m.id}`)}</div></td>
+        <td>
+          <b>${escHtml(m.name)}</b>
+          <div style="font-size:11px;color:#64748b;">${escHtml(m.member_no || `#${m.id}`)}</div>
+        </td>
         <td>${escHtml(m.phone)}</td>
         <td><b style="color:#16A34A;">${Number(m.balance || 0)} ₽</b></td>
         <td>${Number(m.total_recharged || 0)} ₽</td>
         <td>${disc < 100 ? `${(disc / 10).toFixed(disc % 10 === 0 ? 0 : 1)}折` : "不打折"}</td>
-        <td><span class="pos-tag ${m.status === "active" ? "online" : "offline"}">${m.status === "active" ? "正常" : "冻结"}</span></td>
         <td>
-          <button type="button" class="pos-btn-action" style="padding:4px 10px;font-size:12px;" onclick="openQuickRechargeModal(${m.id})">充值</button>
+          <div style="display:flex;flex-wrap:wrap;gap:3px;">
+            <span class="pos-tag ${m.status === "active" ? "online" : "offline"}">${m.status === "active" ? "正常" : "冻结"}</span>
+            ${acctBadge}
+            <span class="pos-tag" style="font-size:10px;background:${reqConfirm ? '#FFF7ED' : '#ECFDF5'};color:${reqConfirm ? '#C2410C' : '#047857'};">${reqConfirm ? "需确认" : "免密"}</span>
+          </div>
+        </td>
+        <td>
+          <div style="display:flex;flex-wrap:wrap;gap:4px;">
+            <button type="button" class="pos-btn-action" style="padding:4px 8px;font-size:11.5px;" onclick="openQuickRechargeModal(${m.id})">充值</button>
+            <button type="button" class="pos-btn-action" style="padding:4px 8px;font-size:11.5px;background:#D97706;color:#fff;" onclick="posOpenMemberFirstLogin(${m.id})" ${isFrozen ? "disabled" : ""}>${isActivated ? "重置密码" : "开启首登"}</button>
+            <button type="button" class="pos-btn-action" style="padding:4px 8px;font-size:11.5px;background:${onlinePayOn ? '#475569' : '#2563EB'};color:#fff;" onclick="posToggleMemberOnlinePay(${m.id}, ${!onlinePayOn})" ${(!onlinePayOn && !isActivated) || isFrozen ? 'disabled title="顾客须先完成首登并修改默认密码"' : ""}>${onlinePayOn ? "关线上付" : "开线上付"}</button>
+          </div>
         </td>
       </tr>
     `;
   }).join("");
+}
+
+async function posOpenMemberFirstLogin(memberId) {
+  if (!isPosStaffLoggedIn()) {
+    return alert("开启会员首次登录窗口需要先登录 POS 员工账号。");
+  }
+  const m = cachedMembersList.find(x => x.id === memberId);
+  if (!m) return;
+  const isActivated = m.must_change_password === false;
+  const tip = isActivated
+    ? `确定为「${m.name}」重置密码并开启 10 分钟首次登录窗口？（临时密码为手机号后 6 位，线上消费将自动关闭直到改密后重开）`
+    : `确定为「${m.name}」开启 10 分钟首次登录窗口？（临时密码为手机号后 6 位，登录后强制改密）`;
+  if (!confirm(tip)) return;
+  try {
+    const res = await authFetch(`${SUPABASE_URL}/rpc/staff_open_member_first_login`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({ p_member_id: memberId })
+    });
+    if (res.status === 404) {
+      return alert("请先在 Supabase SQL Editor 执行 supabase_upgrade_v17_member_accounts.sql");
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      return alert(`开启失败：${data.error || data.message || res.status}`);
+    }
+    alert(`✅ 已为「${m.name}」开启 10 分钟首登窗口！\n账号：${data.phone || m.phone}\n临时密码：${data.default_pwd_hint || "手机号后 6 位"}`);
+    await refreshMembersCache(true);
+  } catch (e) {
+    alert("网络异常，开启失败");
+  }
+}
+
+async function posToggleMemberOnlinePay(memberId, enable) {
+  if (!isPosStaffLoggedIn()) {
+    return alert("设置线上余额消费权限需要先登录 POS 员工账号。");
+  }
+  const m = cachedMembersList.find(x => x.id === memberId);
+  if (!m) return;
+  if (!confirm(enable ? `确定为「${m.name}」开启线上余额消费？` : `确定为「${m.name}」关闭线上余额消费？`)) return;
+  try {
+    const res = await authFetch(`${SUPABASE_URL}/rpc/staff_set_member_online_pay`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({ p_member_id: memberId, p_enabled: !!enable })
+    });
+    if (res.status === 404) {
+      return alert("请先在 Supabase SQL Editor 执行 supabase_upgrade_v17_member_accounts.sql");
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      return alert(`操作失败：${data.error || data.message || res.status}`);
+    }
+    await refreshMembersCache(true);
+  } catch (e) {
+    alert("网络异常，操作失败");
+  }
 }
 
 // 快速建卡（遵循 v11 rbac_guard_members：先 0 余额建卡，再调 member_adjust_balance 充首充）
@@ -3244,54 +3293,26 @@ async function submitQuickCreateMember() {
       const createdArr = await res.json();
       createdMember = Array.isArray(createdArr) ? createdArr[0] : createdArr;
     } else {
-      if (!requirePosCapability("members_recharge", "会员开卡与充值")) return;
-      const res = await fetch(`${SUPABASE_URL}/rpc/pos_guest_create_member`, {
-        method: "POST",
-        headers: HEADERS,
-        body: JSON.stringify({
-          p_member_no: memberNo,
-          p_name: name,
-          p_phone: phone,
-          p_discount_rate: discount,
-          p_note: note
-        })
-      });
-      const gData = await res.json().catch(() => ({}));
-      if (!res.ok || !gData || gData.ok === false) {
-        return alert(`开卡失败：${(gData && gData.error) || `HTTP ${res.status}`}`);
-      }
-      createdMember = gData.member || null;
+      requirePosStaffAuth("会员开卡与充值");
+      return;
     }
 
     // 若有首充或赠送金额，走安全原子 RPC 入账
     if (createdMember && createdMember.id && (initRec > 0 || initGift > 0)) {
-      const adjRes = isPosStaffLoggedIn()
-        ? await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {
-            method: "POST",
-            headers: HEADERS,
-            body: JSON.stringify({
-              p_member_id: createdMember.id,
-              p_tx_type: "recharge",
-              p_amount: initRec,
-              p_gift_amount: initGift,
-              p_payment_method: "开卡首充",
-              p_order_no: "",
-              p_note: "POS前台3秒极速开卡首充",
-              p_operator_email: (authSession && authSession.email) || ""
-            })
-          })
-        : await fetch(`${SUPABASE_URL}/rpc/pos_guest_member_recharge`, {
-            method: "POST",
-            headers: HEADERS,
-            body: JSON.stringify({
-              p_member_id: createdMember.id,
-              p_amount: initRec,
-              p_gift_amount: initGift,
-              p_payment_method: "开卡首充",
-              p_order_no: "",
-              p_note: "POS离线端开卡首充"
-            })
-          });
+      const adjRes = await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {
+        method: "POST",
+        headers: HEADERS,
+        body: JSON.stringify({
+          p_member_id: createdMember.id,
+          p_tx_type: "recharge",
+          p_amount: initRec,
+          p_gift_amount: initGift,
+          p_payment_method: "开卡首充",
+          p_order_no: "",
+          p_note: "POS前台3秒极速开卡首充",
+          p_operator_email: (authSession && authSession.email) || ""
+        })
+      });
       const adjData = await adjRes.json().catch(() => ({}));
       if (!adjRes.ok || !adjData.ok) {
         alert(`会员卡已建好，但首充入账失败：${adjData.error || adjData.message || adjRes.status}`);
@@ -3366,34 +3387,22 @@ async function submitNormalRecharge() {
   const btn = document.getElementById("btnNormalRecharge");
   if (btn) { btn.disabled = true; btn.textContent = "入账中..."; }
 
+  if (!requirePosStaffAuth("会员充值")) return;
   try {
-    const res = isPosStaffLoggedIn()
-      ? await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {
-          method: "POST",
-          headers: HEADERS,
-          body: JSON.stringify({
-            p_member_id: rechargeTargetMemberId,
-            p_tx_type: "recharge",
-            p_amount: amt,
-            p_gift_amount: gift,
-            p_payment_method: method,
-            p_order_no: "",
-            p_note: "前台POS日常充值",
-            p_operator_email: (authSession && authSession.email) || ""
-          })
-        })
-      : await fetch(`${SUPABASE_URL}/rpc/pos_guest_member_recharge`, {
-          method: "POST",
-          headers: HEADERS,
-          body: JSON.stringify({
-            p_member_id: rechargeTargetMemberId,
-            p_amount: amt,
-            p_gift_amount: gift,
-            p_payment_method: method,
-            p_order_no: "",
-            p_note: "前台POS离线端充值"
-          })
-        });
+    const res = await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({
+        p_member_id: rechargeTargetMemberId,
+        p_tx_type: "recharge",
+        p_amount: amt,
+        p_gift_amount: gift,
+        p_payment_method: method,
+        p_order_no: "",
+        p_note: "前台POS日常充值",
+        p_operator_email: (authSession && authSession.email) || ""
+      })
+    });
     const result = await res.json().catch(() => ({}));
     if (!res.ok || (result && result.ok === false)) {
       return alert(`充值失败：${(result && (result.error || result.message)) || res.status}`);
@@ -3454,20 +3463,24 @@ function getSplitRemainAmount() {
   return Math.max(0, Number((payable - bal).toFixed(1)));
 }
 
+const POS_PAY_METHOD_META = {
+  card: { label: "卢布刷卡", btnText: "确认卢布刷卡收款" },
+  cash: { label: "卢布现金", btnText: "确认卢布现金收款" },
+  transfer: { label: "卢布转账", btnText: "确认卢布转账收款" },
+  wechat: { label: "微信", btnText: "确认微信收款" },
+  alipay: { label: "支付宝", btnText: "确认支付宝收款" },
+  member: { label: "会员卡余额", btnText: "确认会员扣款" }
+};
+
 function updateConfirmPayButtonUI() {
   const payable = Number(document.getElementById("posSumPayable").textContent) || 0;
   const btn = document.getElementById("btnExecuteCheckout");
   if (!btn) return;
   if (checkoutPayMethod === "member" && activeMember && Number(activeMember.balance || 0) < payable) {
     btn.innerHTML = `进入方案 A 组合结账 →`;
-  } else if (checkoutPayMethod === "cash") {
-    btn.innerHTML = `确认现金收款 (₽ <span id="btnPaySum">${payable.toFixed(1)}</span>)`;
-  } else if (checkoutPayMethod === "card") {
-    btn.innerHTML = `确认刷卡收款 (₽ <span id="btnPaySum">${payable.toFixed(1)}</span>)`;
-  } else if (checkoutPayMethod === "sbp") {
-    btn.innerHTML = `确认扫码收款 (₽ <span id="btnPaySum">${payable.toFixed(1)}</span>)`;
   } else {
-    btn.innerHTML = `确认会员扣款 (₽ <span id="btnPaySum">${payable.toFixed(1)}</span>)`;
+    const meta = POS_PAY_METHOD_META[checkoutPayMethod] || POS_PAY_METHOD_META.member;
+    btn.innerHTML = `${meta.btnText} (₽ <span id="btnPaySum">${payable.toFixed(1)}</span>)`;
   }
 }
 
@@ -3641,23 +3654,22 @@ function selectSplitSubMethod(sub) {
   if (splitSubMethod === "cash") {
     if (cashBox) cashBox.style.display = "block";
     if (nonCashBox) nonCashBox.style.display = "none";
-    if (titleEl) titleEl.textContent = `现金补差找零计算（需补现金 ${remain.toFixed(1)} ₽）`;
+    if (titleEl) titleEl.textContent = `卢布现金补差找零计算（需补 ${remain.toFixed(1)} ₽）`;
     if (exactBtn) exactBtn.textContent = `正好 (${Math.ceil(remain)})`;
     calculateSplitCashChange();
   } else {
     if (cashBox) cashBox.style.display = "none";
     if (nonCashBox) nonCashBox.style.display = "flex";
+    const subMeta = POS_PAY_METHOD_META[splitSubMethod] || { label: "卢布转账" };
     if (nonCashTitle) {
-      nonCashTitle.textContent = splitSubMethod === "card"
-        ? `请在银行卡 POS 终端收取余款 ${remain.toFixed(1)} ₽`
-        : `📱 请让顾客扫码/СБП 转账余款 ${remain.toFixed(1)} ₽`;
+      nonCashTitle.textContent = `请通过「${subMeta.label}」收取余款 ${remain.toFixed(1)} ₽`;
     }
   }
 
   const confirmBtn = document.getElementById("btnConfirmSplitCheckout");
   if (confirmBtn) {
-    const subLabel = splitSubMethod === "cash" ? "补现金" : (splitSubMethod === "card" ? "补刷卡" : "补СБП");
-    confirmBtn.textContent = `确认组合结账 (扣卡 ${bal.toFixed(0)} + ${subLabel} ${remain.toFixed(1)} ₽)`;
+    const subMeta = POS_PAY_METHOD_META[splitSubMethod] || { label: "卢布转账" };
+    confirmBtn.textContent = `确认组合结账 (扣卡 ${bal.toFixed(0)} + ${subMeta.label} ${remain.toFixed(1)} ₽)`;
   }
 }
 
@@ -3778,12 +3790,13 @@ function applyQuickRechargePreset(act, gift = 0) {
 }
 
 function selectQuickRecPayMethod(method) {
-  quickRecPayMethod = method || "现金";
+  quickRecPayMethod = method || "卢布现金";
   document.querySelectorAll(".split-sub-btn[data-rec-pay]").forEach(btn => {
     btn.classList.toggle("active", btn.dataset.recPay === quickRecPayMethod);
   });
   const cashBox = document.getElementById("quickRecCashBox");
-  if (cashBox) cashBox.style.display = quickRecPayMethod === "现金" ? "block" : "none";
+  const isCash = quickRecPayMethod === "卢布现金" || quickRecPayMethod === "现金";
+  if (cashBox) cashBox.style.display = isCash ? "block" : "none";
   updateQuickRechargePreview();
 }
 
@@ -3836,7 +3849,7 @@ function updateQuickRechargePreview() {
   }
 
   // 现金充值找零计算
-  if (quickRecPayMethod === "现金") {
+  if (quickRecPayMethod === "卢布现金" || quickRecPayMethod === "现金") {
     const paidRaw = document.getElementById("quickRecCashPaid").value;
     const chgEl = document.getElementById("quickRecCashChangeText");
     if (chgEl) {
@@ -3868,7 +3881,7 @@ async function submitQuickRecharge() {
   if (origBal + act + gift < payable) {
     return alert("充值后总余额仍不足以支付本单，请调高充值金额！");
   }
-  if (quickRecPayMethod === "现金") {
+  if (quickRecPayMethod === "卢布现金" || quickRecPayMethod === "现金") {
     const cashPaidRaw = document.getElementById("quickRecCashPaid").value;
     if (cashPaidRaw !== "" && Number(cashPaidRaw) < act) {
       return alert(`实付充值现金 (${cashPaidRaw} ₽) 少于本次实收充值金额 (${act} ₽)！`);
@@ -3889,34 +3902,21 @@ async function submitQuickRecharge() {
       // 调试模式下仅模拟充值，不改动线上会员真实余额
       showPosToast(`🛠️ [调试模拟] 模拟充值 +${act + gift} ₽（未写入真实会员账本）`, "info");
     } else {
-      if (!requirePosCapability("members_recharge", "会员现场充值")) return;
-      const res = isPosStaffLoggedIn()
-        ? await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {
-            method: "POST",
-            headers: HEADERS,
-            body: JSON.stringify({
-              p_member_id: activeMember.id,
-              p_tx_type: "recharge",
-              p_amount: act,
-              p_gift_amount: gift,
-              p_payment_method: quickRecPayMethod,
-              p_order_no: "",
-              p_note: `前台结账现场秒充 (${quickRecPayMethod})`,
-              p_operator_email: (authSession && authSession.email) || ""
-            })
-          })
-        : await fetch(`${SUPABASE_URL}/rpc/pos_guest_member_recharge`, {
-            method: "POST",
-            headers: HEADERS,
-            body: JSON.stringify({
-              p_member_id: activeMember.id,
-              p_amount: act,
-              p_gift_amount: gift,
-              p_payment_method: quickRecPayMethod,
-              p_order_no: "",
-              p_note: `前台离线端现场秒充 (${quickRecPayMethod})`
-            })
-          });
+      if (!requirePosStaffAuth("会员现场充值")) return;
+      const res = await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {
+        method: "POST",
+        headers: HEADERS,
+        body: JSON.stringify({
+          p_member_id: activeMember.id,
+          p_tx_type: "recharge",
+          p_amount: act,
+          p_gift_amount: gift,
+          p_payment_method: quickRecPayMethod,
+          p_order_no: "",
+          p_note: `前台结账现场秒充 (${quickRecPayMethod})`,
+          p_operator_email: (authSession && authSession.email) || ""
+        })
+      });
       const result = await res.json().catch(() => ({}));
       if (!res.ok || (result && result.ok === false)) {
         return alert(`秒充失败：${(result && (result.error || result.message)) || res.status}`);
@@ -3949,6 +3949,136 @@ async function submitQuickRecharge() {
   }
 }
 
+let posConfirmWaitCtx = null; // { requestId, memberId, memberName, amount, orderNo, expiresAt, pollTimer, tickTimer, resolve }
+
+function cleanupPosMemberConfirmWait() {
+  if (posConfirmWaitCtx) {
+    if (posConfirmWaitCtx.pollTimer) clearInterval(posConfirmWaitCtx.pollTimer);
+    if (posConfirmWaitCtx.tickTimer) clearInterval(posConfirmWaitCtx.tickTimer);
+  }
+  const modal = document.getElementById("posMemberConfirmModal");
+  if (modal) modal.classList.remove("open");
+}
+
+function finishPosMemberConfirmWait(result) {
+  const ctx = posConfirmWaitCtx;
+  cleanupPosMemberConfirmWait();
+  posConfirmWaitCtx = null;
+  if (ctx && typeof ctx.resolve === "function") {
+    ctx.resolve(result);
+  }
+}
+
+function updatePosMcwCountdown() {
+  const el = document.getElementById("posMcwCountdown");
+  if (!el || !posConfirmWaitCtx) return;
+  const remainSec = Math.max(0, Math.ceil((new Date(posConfirmWaitCtx.expiresAt).getTime() - Date.now()) / 1000));
+  const mm = String(Math.floor(remainSec / 60)).padStart(2, "0");
+  const ss = String(remainSec % 60).padStart(2, "0");
+  el.textContent = `剩余有效期：${mm}:${ss}`;
+}
+
+async function pollPosMemberConfirmStatus() {
+  if (!posConfirmWaitCtx) return;
+  const reqId = posConfirmWaitCtx.requestId;
+  try {
+    const res = await authFetch(`${SUPABASE_URL}/rpc/staff_get_deduct_request_status`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({ p_request_id: reqId })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data || !data.ok) return;
+    if (!posConfirmWaitCtx || posConfirmWaitCtx.requestId !== reqId) return;
+
+    if (data.status === "confirmed") {
+      finishPosMemberConfirmWait({ ok: true, balance_after: data.balance_after });
+    } else if (data.status === "rejected") {
+      alert("❌ 顾客已拒绝本次扣款，余额未扣除。");
+      finishPosMemberConfirmWait({ ok: false });
+    } else if (data.status === "expired") {
+      alert("⌛ 等待顾客确认超时（3分钟），本次扣款已自动取消。");
+      finishPosMemberConfirmWait({ ok: false });
+    } else if (data.status === "cancelled") {
+      finishPosMemberConfirmWait({ ok: false });
+    }
+  } catch (e) {}
+}
+
+async function cancelPosMemberConfirmWait() {
+  if (!posConfirmWaitCtx) {
+    cleanupPosMemberConfirmWait();
+    return;
+  }
+  const reqId = posConfirmWaitCtx.requestId;
+  finishPosMemberConfirmWait({ ok: false });
+  await authFetch(`${SUPABASE_URL}/rpc/staff_cancel_deduct_request`, {
+    method: "POST",
+    headers: HEADERS,
+    body: JSON.stringify({ p_request_id: reqId })
+  }).catch(() => {});
+}
+
+async function ownerForceDeductInPos() {
+  if (!posConfirmWaitCtx) return;
+  const { memberId, memberName, amount, orderNo } = posConfirmWaitCtx;
+  const reason = prompt(`【店主紧急强制扣款】\n将为「${memberName}」强制扣除 ${amount} ₽（顾客流水将标红显示“店主强制扣款”）。\n\n请填写强制扣款原因（必填）：`);
+  if (reason === null) return;
+  const trimmed = reason.trim();
+  if (!trimmed) {
+    return alert("必须填写强制扣款原因！");
+  }
+  try {
+    const res = await authFetch(`${SUPABASE_URL}/rpc/staff_create_deduct_request`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({
+        p_member_id: memberId,
+        p_amount: amount,
+        p_order_no: orderNo || "",
+        p_note: trimmed,
+        p_payment_method: "会员余额",
+        p_owner_override: true
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      alert(`强制扣款失败：${data.error || data.message || res.status}`);
+      return;
+    }
+    finishPosMemberConfirmWait({ ok: true, balance_after: data.balance_after });
+  } catch (e) {
+    alert("网络异常，强制扣款失败");
+  }
+}
+
+function waitForPosMemberConfirm(reqData, memberId, amount, orderNo) {
+  return new Promise(resolve => {
+    cleanupPosMemberConfirmWait();
+    posConfirmWaitCtx = {
+      requestId: reqData.request_id,
+      memberId,
+      memberName: reqData.member_name || (activeMember ? activeMember.name : `#${memberId}`),
+      amount,
+      orderNo: orderNo || "",
+      expiresAt: reqData.expires_at,
+      pollTimer: setInterval(pollPosMemberConfirmStatus, 2000),
+      tickTimer: setInterval(updatePosMcwCountdown, 1000),
+      resolve
+    };
+    const sumEl = document.getElementById("posMcwSummary");
+    if (sumEl) {
+      sumEl.innerHTML = `会员：<b>${escHtml(posConfirmWaitCtx.memberName)}</b><br/>本次扣款：<b style="font-size:20px;color:#B91C1C;">${amount} ₽</b>`;
+    }
+    const forceBtn = document.getElementById("btnPosMcwOwnerForce");
+    if (forceBtn) {
+      forceBtn.style.display = reqData.is_owner ? "inline-flex" : "none";
+    }
+    updatePosMcwCountdown();
+    document.getElementById("posMemberConfirmModal")?.classList.add("open");
+  });
+}
+
 async function callMemberDeductRPC(memberId, amount, orderNo) {
   if (!requirePosCapability("members_lookup_consume", "会员消费扣款")) return false;
   if (isPosDebugMode) {
@@ -3964,36 +4094,39 @@ async function callMemberDeductRPC(memberId, amount, orderNo) {
     return false;
   }
   try {
-    const res = isPosStaffLoggedIn()
-      ? await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {
-          method: "POST",
-          headers: HEADERS,
-          body: JSON.stringify({
-            p_member_id: memberId,
-            p_tx_type: "consume",
-            p_amount: amount,
-            p_gift_amount: 0,
-            p_payment_method: "会员余额",
-            p_order_no: orderNo,
-            p_note: "POS前台点单结算扣款",
-            p_operator_email: (authSession && authSession.email) || ""
-          })
+    let data = {};
+    if (isPosStaffLoggedIn()) {
+      const res = await authFetch(`${SUPABASE_URL}/rpc/staff_create_deduct_request`, {
+        method: "POST",
+        headers: HEADERS,
+        body: JSON.stringify({
+          p_member_id: memberId,
+          p_amount: amount,
+          p_order_no: orderNo,
+          p_note: "POS前台点单结算扣款",
+          p_payment_method: "会员余额",
+          p_owner_override: false
         })
-      : await fetch(`${SUPABASE_URL}/rpc/pos_guest_member_consume`, {
-          method: "POST",
-          headers: HEADERS,
-          body: JSON.stringify({
-            p_member_id: memberId,
-            p_amount: amount,
-            p_order_no: orderNo,
-            p_note: "POS未登录离线端消费扣款"
-          })
-        });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || (data && data.ok === false)) {
-      alert(`会员扣款失败：${(data && (data.error || data.message)) || "余额不足或账号无扣款权限"}`);
+      });
+      if (res.status === 404) {
+        alert("请先在 Supabase SQL Editor 执行 supabase_upgrade_v17_member_accounts.sql");
+        return false;
+      }
+      data = await res.json().catch(() => ({}));
+      if (!res.ok || !data || data.ok === false) {
+        alert(`会员扣款失败：${(data && (data.error || data.message)) || "余额不足或账号无扣款权限"}`);
+        return false;
+      }
+      if (data.status === "pending") {
+        const waitRes = await waitForPosMemberConfirm(data, memberId, amount, orderNo);
+        if (!waitRes || !waitRes.ok) return false;
+        data.balance_after = waitRes.balance_after;
+      }
+    } else {
+      requirePosStaffAuth("会员卡消费扣款");
       return false;
     }
+
     const newBal = Number(data.balance_after ?? (Number(activeMember.balance || 0) - amount));
     activeMember.balance = newBal;
     const cached = cachedMembersList.find(x => x.id === memberId);
@@ -4055,14 +4188,14 @@ async function executeCheckoutOrder() {
       const ok = await callMemberDeductRPC(activeMember.id, finalPayable, orderNo);
       if (!ok) return;
       memberDeductedAmt = finalPayable;
-      finalPayMethodStr = "会员余额";
+      finalPayMethodStr = "会员卡余额";
     } else if (checkoutPayMethod === "split") {
       if (!activeMember) {
         alert("请先绑定会员再使用组合支付");
         return;
       }
       const memberDeductAmt = Math.min(finalPayable, Math.max(0, Number(activeMember.balance || 0)));
-      const subMethodLabel = splitSubMethod === "cash" ? "现金" : (splitSubMethod === "card" ? "刷卡" : "СБП/扫码");
+      const subMethodLabel = (POS_PAY_METHOD_META[splitSubMethod] || { label: "卢布转账" }).label;
       const diff = Math.max(0, finalPayable - memberDeductAmt);
 
       if (memberDeductAmt > 0) {
@@ -4070,13 +4203,11 @@ async function executeCheckoutOrder() {
         if (!ok) return;
         memberDeductedAmt = memberDeductAmt;
       }
-      finalPayMethodStr = `组合支付 (会员扣 ${memberDeductAmt.toFixed(1)} ₽ + ${subMethodLabel} ${diff.toFixed(1)} ₽)`;
-    } else if (checkoutPayMethod === "cash") {
-      finalPayMethodStr = "现金";
-    } else if (checkoutPayMethod === "card") {
-      finalPayMethodStr = "银行卡/刷卡";
-    } else if (checkoutPayMethod === "sbp") {
-      finalPayMethodStr = "СБП/扫码";
+      finalPayMethodStr = `组合支付 (会员卡余额 ${memberDeductAmt.toFixed(1)} ₽ + ${subMethodLabel} ${diff.toFixed(1)} ₽)`;
+    } else if (POS_PAY_METHOD_META[checkoutPayMethod]) {
+      finalPayMethodStr = POS_PAY_METHOD_META[checkoutPayMethod].label;
+    } else {
+      finalPayMethodStr = "卢布转账";
     }
 
     // 构造与后台 orders / v8 统计分析完全兼容的结构化数组
@@ -5013,12 +5144,7 @@ async function fetchOnlineIncomingOrders(isManual = false) {
         );
       }
     } else {
-      // 未登录且店主已开通线上听单权限时，走受控 SECURITY DEFINER RPC
-      res = await fetch(`${SUPABASE_URL}/rpc/pos_guest_fetch_online_orders`, {
-        method: "POST",
-        headers: HEADERS,
-        body: "{}"
-      });
+      return false;
     }
     if (!res.ok) {
       if (isManual) showPosToast("拉取线上来单失败，请检查账号或数据库升级", "error");
@@ -5105,26 +5231,19 @@ async function confirmOnlineOrderPaid(orderId) {
   try {
     let ok = false;
     let errMsg = "权限不足";
-    if (isPosStaffLoggedIn()) {
-      const res = await authFetch(`${SUPABASE_URL}/orders?id=eq.${Number(orderId)}`, {
-        method: "PATCH",
-        headers: HEADERS,
-        body: JSON.stringify({ is_paid: true, paid_at: new Date().toISOString() })
-      });
-      ok = res.ok;
-      if (!ok) {
-        const err = await res.json().catch(() => ({}));
-        errMsg = err.message || errMsg;
-      }
-    } else {
-      const res = await fetch(`${SUPABASE_URL}/rpc/pos_guest_update_online_order`, {
-        method: "POST",
-        headers: HEADERS,
-        body: JSON.stringify({ p_order_id: Number(orderId), p_action: "mark_paid" })
-      });
-      const d = await res.json().catch(() => ({}));
-      ok = res.ok && d && d.ok === true;
-      if (!ok) errMsg = (d && d.error) || errMsg;
+    if (!isPosStaffLoggedIn()) {
+      requirePosStaffAuth("确认线上订单收款");
+      return;
+    }
+    const res = await authFetch(`${SUPABASE_URL}/orders?id=eq.${Number(orderId)}`, {
+      method: "PATCH",
+      headers: HEADERS,
+      body: JSON.stringify({ is_paid: true, paid_at: new Date().toISOString() })
+    });
+    ok = res.ok;
+    if (!ok) {
+      const err = await res.json().catch(() => ({}));
+      errMsg = err.message || errMsg;
     }
     if (!ok) {
       showPosToast(`确认收款失败：${errMsg}`, "error");
@@ -5149,26 +5268,19 @@ async function markOnlineOrderDone(orderId) {
   try {
     let ok = false;
     let errMsg = "权限不足";
-    if (isPosStaffLoggedIn()) {
-      const res = await authFetch(`${SUPABASE_URL}/orders?id=eq.${Number(orderId)}`, {
-        method: "PATCH",
-        headers: HEADERS,
-        body: JSON.stringify({ status: "done" })
-      });
-      ok = res.ok;
-      if (!ok) {
-        const err = await res.json().catch(() => ({}));
-        errMsg = err.message || errMsg;
-      }
-    } else {
-      const res = await fetch(`${SUPABASE_URL}/rpc/pos_guest_update_online_order`, {
-        method: "POST",
-        headers: HEADERS,
-        body: JSON.stringify({ p_order_id: Number(orderId), p_action: "mark_done" })
-      });
-      const d = await res.json().catch(() => ({}));
-      ok = res.ok && d && d.ok === true;
-      if (!ok) errMsg = (d && d.error) || errMsg;
+    if (!isPosStaffLoggedIn()) {
+      requirePosStaffAuth("完成线上订单出餐");
+      return;
+    }
+    const res = await authFetch(`${SUPABASE_URL}/orders?id=eq.${Number(orderId)}`, {
+      method: "PATCH",
+      headers: HEADERS,
+      body: JSON.stringify({ status: "done" })
+    });
+    ok = res.ok;
+    if (!ok) {
+      const err = await res.json().catch(() => ({}));
+      errMsg = err.message || errMsg;
     }
     if (!ok) {
       showPosToast(`出餐核销失败：${errMsg}`, "error");
@@ -5729,13 +5841,7 @@ async function initPOS() {
     await refreshMembersCache(false);
     await fetchOnlineIncomingOrders(false);
   } else {
-    if (hasPosCapability("members_lookup_consume") || hasPosCapability("members_recharge")) {
-      await refreshMembersCache(false);
-    }
-    if (hasPosCapability("online_orders_listen")) {
-      await fetchOnlineIncomingOrders(false);
-    }
-    openPosLoginModal(false);
+    openPosLoginModal(true);
   }
 }
 

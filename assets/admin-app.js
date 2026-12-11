@@ -21,9 +21,8 @@ let rateTimer = null;
 let currentTab = "orders";
 let currentOrdersSubTab = "today";
 let currentMenuSubTab = "existing";
-let currentPromoSubTab = "scan";
+let currentCrmSubTab = "members";
 let currentSettingsSubTab = "storeInfo";
-let currentAccountsSubTab = "password";
 let adminMenuItems = [];
 let editingMenuId = null;
 
@@ -76,6 +75,8 @@ function toggleAdminDebugMode() {
     if (typeof currentFinanceSubTab !== "undefined") {
       if (currentFinanceSubTab === "profit" && typeof loadFinanceProfitSummary === "function") {
         loadFinanceProfitSummary();
+      } else if (currentFinanceSubTab === "income" && typeof loadFinanceDailyIncome === "function") {
+        loadFinanceDailyIncome();
       } else if (currentFinanceSubTab === "ledger" && typeof renderAccountingLedger === "function") {
         renderAccountingLedger();
       } else if (currentFinanceSubTab === "ai" && typeof renderAccountingDrafts === "function") {
@@ -175,7 +176,7 @@ function handleSessionExpired(msg = "登录状态已过期，请重新登录") {
   const hadSession = !!authSession;
   clearAuthSession();
   stopAdminTimers();
-  currentAccountsSubTab = "password";
+  if (typeof closeMyPasswordModal === "function") closeMyPasswordModal();
   if (typeof resetMyPasswordForm === "function") resetMyPasswordForm();
   document.getElementById("appView").style.display = "none";
   document.getElementById("loginView").style.display = "block";
@@ -318,7 +319,7 @@ async function logout() {
   const token = authSession && authSession.access_token;
   clearAuthSession();
   stopAdminTimers();
-  currentAccountsSubTab = "password";
+  if (typeof closeMyPasswordModal === "function") closeMyPasswordModal();
   if (typeof resetMyPasswordForm === "function") resetMyPasswordForm();
   document.getElementById("loginError").textContent = "";
   document.getElementById("appView").style.display = "none";
@@ -406,17 +407,16 @@ function capFirst(s) {
 
 function switchOrdersSubTab(sub) {
   if (typeof resolveAllowedSub === "function") {
-    sub = resolveAllowedSub(["today", "history", "daily", "analytics"], k => "subTab" + capFirst(k), sub);
+    sub = resolveAllowedSub(["today", "history", "analytics"], k => "subTab" + capFirst(k), sub);
   }
   currentOrdersSubTab = sub;
-  ["today", "history", "daily", "analytics"].forEach(k => {
+  ["today", "history", "analytics"].forEach(k => {
     const sec = document.getElementById(k + "Section");
     const btn = document.getElementById("subTab" + k.charAt(0).toUpperCase() + k.slice(1));
     if (sec) sec.style.display = k === sub ? "block" : "none";
     if (btn) btn.classList.toggle("active", k === sub);
   });
-  if (sub === "daily") fetchDailyStats();
-  else if (sub === "analytics") loadOrderAnalytics();
+  if (sub === "analytics") loadOrderAnalytics();
   else fetchOrders();
 }
 
@@ -435,95 +435,78 @@ function switchMenuSubTab(sub) {
   if (addBtn) addBtn.classList.toggle("active", currentMenuSubTab === "add");
 }
 
-function switchPromoSubTab(sub) {
+function switchCrmSubTab(sub) {
   if (typeof resolveAllowedSub === "function") {
-    sub = resolveAllowedSub(["scan", "lottery"], k => "subTab" + capFirst(k), sub);
+    sub = resolveAllowedSub(["members", "scan", "lottery"], k => "subTab" + capFirst(k), sub);
   }
-  currentPromoSubTab = sub;
+  currentCrmSubTab = sub;
   if (sub !== "scan") stopQrScanner();
-  ["scan", "lottery"].forEach(k => {
+  ["members", "scan", "lottery"].forEach(k => {
     const sec = document.getElementById(k + "Section");
-    const btn = document.getElementById("subTab" + k.charAt(0).toUpperCase() + k.slice(1));
+    const btn = document.getElementById("subTab" + capFirst(k));
     if (sec) sec.style.display = k === sub ? "block" : "none";
     if (btn) btn.classList.toggle("active", k === sub);
   });
-  if (sub === "lottery") loadLotteryAdmin();
+  if (sub === "members" && typeof loadMembersAdmin === "function") loadMembersAdmin(false);
+  if (sub === "lottery" && typeof loadLotteryAdmin === "function") loadLotteryAdmin();
+}
+
+function switchPromoSubTab(sub) {
+  switchCrmSubTab(sub);
 }
 
 function switchSettingsSubTab(sub) {
   if (typeof resolveAllowedSub === "function") {
-    sub = resolveAllowedSub(["storeInfo", "payConfig", "brandIcon", "securityDebug", "aiModels"], k => "subTab" + capFirst(k), sub);
+    sub = resolveAllowedSub(["storeInfo", "payConfig", "staffPerms", "systemAi"], k => "subTab" + capFirst(k), sub);
   }
-  if (sub === "aiModels" && typeof isOwner === "function" && !isOwner()) {
+  if (sub === "staffPerms" && typeof isOwner === "function" && !isOwner()) {
     sub = "storeInfo";
   }
   currentSettingsSubTab = sub;
-  ["storeInfo", "payConfig", "brandIcon", "securityDebug", "aiModels"].forEach(k => {
+  ["storeInfo", "payConfig", "staffPerms", "systemAi"].forEach(k => {
     const sec = document.getElementById(k + "SubSection");
-    const btn = document.getElementById("subTab" + k.charAt(0).toUpperCase() + k.slice(1));
+    const btn = document.getElementById("subTab" + capFirst(k));
     if (sec) sec.style.display = k === sub ? "block" : "none";
     if (btn) btn.classList.toggle("active", k === sub);
   });
-  if (sub === "aiModels" && typeof loadAiProvidersAdmin === "function") {
-    loadAiProvidersAdmin();
-  }
-}
-
-function switchAccountsSubTab(sub) {
-  if (typeof resolveAllowedSub === "function") {
-    sub = resolveAllowedSub(
-      ["password", "operators", "posOffline"],
-      k => (k === "password" ? "subTabAccountPassword" : (k === "posOffline" ? "subTabPosOfflinePerms" : "subTabOperators")),
-      sub
-    );
-  }
-  if ((sub === "operators" || sub === "posOffline") && typeof isOwner === "function" && !isOwner()) {
-    sub = "password";
-  }
-  currentAccountsSubTab = sub || "password";
-  const pwdBtn = document.getElementById("subTabAccountPassword");
-  const opBtn = document.getElementById("subTabOperators");
-  const posBtn = document.getElementById("subTabPosOfflinePerms");
-  const pwdSec = document.getElementById("accountPasswordSubSection");
-  const opSec = document.getElementById("operatorsSubSection");
-  const posSec = document.getElementById("posOfflinePermsSubSection");
-  if (pwdBtn) pwdBtn.classList.toggle("active", currentAccountsSubTab === "password");
-  if (opBtn) opBtn.classList.toggle("active", currentAccountsSubTab === "operators");
-  if (posBtn) posBtn.classList.toggle("active", currentAccountsSubTab === "posOffline");
-  if (pwdSec) pwdSec.style.display = currentAccountsSubTab === "password" ? "block" : "none";
-  if (opSec) opSec.style.display = currentAccountsSubTab === "operators" ? "block" : "none";
-  if (posSec) posSec.style.display = currentAccountsSubTab === "posOffline" ? "block" : "none";
-
-  if (currentAccountsSubTab === "password") {
-    if (typeof renderAccountProfileCard === "function") renderAccountProfileCard();
-    if (typeof initPasswordEyeButtons === "function") initPasswordEyeButtons();
-  } else if (currentAccountsSubTab === "operators") {
+  if (sub === "staffPerms") {
     if (typeof loadOperatorsAdmin === "function") loadOperatorsAdmin();
-  } else if (currentAccountsSubTab === "posOffline") {
     if (typeof loadPosOfflinePermsAdmin === "function") loadPosOfflinePermsAdmin();
+  } else if (sub === "systemAi") {
+    if (typeof isOwner === "function" && isOwner() && typeof loadAiProvidersAdmin === "function") {
+      loadAiProvidersAdmin();
+    }
   }
 }
 
 function switchTab(tab) {
   let mainTab = tab;
-  if (tab === "today" || tab === "history" || tab === "daily" || tab === "analytics") {
+  if (tab === "today" || tab === "history" || tab === "analytics") {
     mainTab = "orders";
     currentOrdersSubTab = tab;
-  } else if (tab === "scan" || tab === "lottery") {
-    mainTab = "promo";
-    currentPromoSubTab = tab;
+  } else if (tab === "daily") {
+    mainTab = "finance";
+    if (typeof currentFinanceSubTab !== "undefined") currentFinanceSubTab = "income";
+  } else if (tab === "members" || tab === "promo" || tab === "scan" || tab === "lottery") {
+    mainTab = "crm";
+    currentCrmSubTab = (tab === "scan" || tab === "lottery") ? tab : "members";
   } else if (tab === "assets") {
     mainTab = "settings";
-  } else if (tab === "operators") {
-    mainTab = "accounts";
-    currentAccountsSubTab = (typeof isOwner === "function" && isOwner()) ? "operators" : "password";
+  } else if (tab === "operators" || tab === "accounts") {
+    if (typeof isOwner === "function" && isOwner()) {
+      mainTab = "settings";
+      currentSettingsSubTab = "staffPerms";
+    } else {
+      if (typeof openMyPasswordModal === "function") openMyPasswordModal();
+      return;
+    }
   }
 
   if (typeof resolveAllowedMainTab === "function") {
     const allowed = resolveAllowedMainTab(mainTab);
     if (!allowed) {
       // 账号未激活或无任何可访问入口：隐藏所有区域
-      ["orders", "menu", "promo", "members", "finance", "settings", "accounts"].forEach(k => {
+      ["orders", "finance", "menu", "crm", "settings"].forEach(k => {
         const sec = document.getElementById(k + "Section");
         if (sec) sec.style.display = "none";
       });
@@ -534,26 +517,24 @@ function switchTab(tab) {
   }
 
   currentTab = mainTab;
-  if (mainTab !== "promo") stopQrScanner();
+  if (mainTab !== "crm") stopQrScanner();
 
-  ["orders", "menu", "promo", "members", "finance", "settings", "accounts"].forEach(k => {
+  ["orders", "finance", "menu", "crm", "settings"].forEach(k => {
     const sec = document.getElementById(k + "Section");
-    const btn = document.getElementById("tab" + k.charAt(0).toUpperCase() + k.slice(1));
+    const btn = document.getElementById("tab" + capFirst(k));
     if (sec) sec.style.display = k === mainTab ? "block" : "none";
     if (btn) btn.classList.toggle("active", k === mainTab);
   });
 
   if (mainTab === "orders") switchOrdersSubTab(currentOrdersSubTab);
+  if (mainTab === "finance" && typeof switchFinanceSubTab === "function") {
+    switchFinanceSubTab(typeof currentFinanceSubTab !== "undefined" ? currentFinanceSubTab : "profit");
+  }
   if (mainTab === "menu") {
     switchMenuSubTab(currentMenuSubTab);
     fetchAdminMenu(false);
   }
-  if (mainTab === "promo") switchPromoSubTab(currentPromoSubTab);
-  if (mainTab === "members") loadMembersAdmin(false);
-  if (mainTab === "finance" && typeof switchFinanceSubTab === "function") {
-    switchFinanceSubTab(typeof currentFinanceSubTab !== "undefined" ? currentFinanceSubTab : "profit");
-  }
-  if (mainTab === "accounts") switchAccountsSubTab(currentAccountsSubTab);
+  if (mainTab === "crm") switchCrmSubTab(currentCrmSubTab);
   if (mainTab === "settings") {
     switchSettingsSubTab(currentSettingsSubTab);
     loadAssetsAdmin();
@@ -582,7 +563,7 @@ function clearDishImg(urlInputId, previewId, statusId) {
   if (stEl) stEl.textContent = "已清除图片";
 }
 
-function compressImageFile(file, maxWidth = 1000, preservePng = false) {
+function compressImageFile(file, maxWidth = 640, preservePng = false) {
   return new Promise((resolve, reject) => {
     if (preservePng && file.size <= 450 * 1024 && (file.type === "image/png" || file.type === "image/jpeg" || file.type === "image/webp")) {
       resolve(file);
@@ -603,11 +584,18 @@ function compressImageFile(file, maxWidth = 1000, preservePng = false) {
       canvas.height = h;
       const ctx = canvas.getContext("2d");
       ctx.drawImage(img, 0, 0, w, h);
-      const mime = preservePng ? "image/png" : "image/jpeg";
+      const mime = preservePng ? "image/png" : "image/webp";
+      const quality = preservePng ? 0.9 : 0.78;
       canvas.toBlob(blob => {
-        if (blob) resolve(blob);
-        else reject(new Error("图片压缩失败"));
-      }, mime, 0.84);
+        if (blob && (preservePng || blob.type === "image/webp")) {
+          resolve(blob);
+          return;
+        }
+        canvas.toBlob(jpgBlob => {
+          if (jpgBlob) resolve(jpgBlob);
+          else reject(new Error("图片压缩失败"));
+        }, "image/jpeg", 0.8);
+      }, mime, quality);
     };
     img.onerror = () => {
       URL.revokeObjectURL(objUrl);
@@ -618,7 +606,7 @@ function compressImageFile(file, maxWidth = 1000, preservePng = false) {
 }
 
 async function uploadImageToSupabase(file, folder, prefix = "img", preservePng = false) {
-  const blob = await compressImageFile(file, preservePng ? 1200 : 1000, preservePng);
+  const blob = await compressImageFile(file, preservePng ? 1000 : 640, preservePng);
   const ext = blob.type === "image/png" ? "png" : (blob.type === "image/webp" ? "webp" : "jpg");
   const objectPath = `${folder}/${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
   const res = await authFetch(`${SUPABASE_ORIGIN}/storage/v1/object/${SUPABASE_STORAGE_BUCKET}/${objectPath}`, {

@@ -22,8 +22,8 @@ let poolSummary = [];
 let diningMode = "dinein";
 let preorderMode = "online";
 let selectedArrival = "";
-let mascotUrl = "mascot.png";
-let hostQrUrl = "host.png";
+let mascotUrl = "mascot.webp";
+let hostQrUrl = "host.webp";
 let wechatPayQrUrl = "pay_qr.png";
 let alipayQrUrl = "";
 let alipayJumpUrl = "";
@@ -199,6 +199,10 @@ function setLang(newLang) {
   if (document.getElementById("lotteryModal").classList.contains("open")) {
     renderMyOrdersList();
   }
+  if (typeof syncMemberNavUi === "function") syncMemberNavUi();
+  if (document.getElementById("memberPortalModal")?.classList.contains("open") && typeof renderMemberPortal === "function") {
+    renderMemberPortal();
+  }
   if (document.getElementById("cartModal").classList.contains("open") &&
       document.getElementById("checkoutFormBox").style.display !== "none") {
     renderDiningModeTabs();
@@ -238,6 +242,10 @@ function toggleCouponDrawer() {
 
 function applyStaticText() {
   const t = I18N[lang];
+  document.documentElement.lang = lang === "ru" ? "ru" : "zh-CN";
+  document.title = lang === "ru"
+    ? `${t.shopTitle} · Онлайн-заказ`
+    : `${t.shopTitle} · 在线点餐`;
   document.getElementById("btnRu").classList.toggle("active", lang === "ru");
   document.getElementById("btnZh").classList.toggle("active", lang === "zh");
   const hdrTitle = document.getElementById("headerBrandTitle");
@@ -250,6 +258,7 @@ function applyStaticText() {
   }
   const lotteryNavBtn = document.getElementById("btnLotteryNav");
   if (lotteryNavBtn) lotteryNavBtn.style.display = lotteryEnabled ? "" : "none";
+  if (typeof syncMemberNavUi === "function") syncMemberNavUi();
   const subMenuBtn = document.getElementById("subTabMenu");
   const subStoreBtn = document.getElementById("subTabStore");
   if (subMenuBtn) subMenuBtn.textContent = t.tabMenu;
@@ -536,12 +545,24 @@ function sortMenuData() {
   });
 }
 
+const CUSTOMER_MENU_CACHE_KEY = "cod8_customer_menu_cache_v1";
+const CUSTOMER_MENU_VER_KEY = "cod8_customer_menu_ver_v1";
+let remoteMenuVersion = "";
+
 async function loadRate() {
   try {
-    const res = await fetch(`${SUPABASE_URL}/settings?select=key,value`, { headers: HEADERS });
+    const keys = [
+      "menu_version", "cny_to_rub", "shop_hours", "shop_address", "shop_phone",
+      "shop_metro_zh", "shop_metro_ru", "shop_lat", "shop_lon", "telegram_url",
+      "lottery_enabled", "lottery_min_amount", "packaging_fee", "category_order",
+      "mascot_url", "host_qr_url", "wechat_pay_qr_url", "alipay_qr_url", "alipay_url",
+      "bank_phone", "bank_transfer_info", "bank_qr_url"
+    ];
+    const res = await fetch(`${SUPABASE_URL}/settings?select=key,value&key=in.(${keys.join(",")})`, { headers: HEADERS });
     if (res.ok) {
       const rows = await res.json();
       rows.forEach(r => {
+        if (r.key === "menu_version" && r.value) remoteMenuVersion = String(r.value);
         if (r.key === "cny_to_rub" && parseFloat(r.value) > 0) cnyToRubRate = parseFloat(r.value);
         if (r.key === "shop_hours" && r.value) shopHours = r.value;
         if (r.key === "shop_address" && r.value) shopAddress = r.value;
@@ -564,8 +585,8 @@ async function loadRate() {
             if (Array.isArray(parsed)) categoryOrder = parsed;
           } catch (e) {}
         }
-        if (r.key === "mascot_url") mascotUrl = r.value || "mascot.png";
-        if (r.key === "host_qr_url") hostQrUrl = r.value || "host.png";
+        if (r.key === "mascot_url") mascotUrl = r.value || "mascot.webp";
+        if (r.key === "host_qr_url") hostQrUrl = r.value || "host.webp";
         if (r.key === "wechat_pay_qr_url") wechatPayQrUrl = r.value || "pay_qr.png";
         if (r.key === "alipay_qr_url") alipayQrUrl = r.value || "";
         if (r.key === "alipay_url") alipayJumpUrl = r.value || "";
@@ -635,8 +656,8 @@ function buildStoreDetailsHtml(largeQr) {
     <div class="store-community-row" style="${largeQr ? 'flex-direction:column;text-align:center;' : ''}">
       <div style="text-align:center;">
         <div style="font-size:12px;font-weight:700;color:#B45309;margin-bottom:4px;">${t.hostQrTitle}</div>
-        <img src="${hostQrUrl || 'host.png'}" alt="店主微信二维码" class="${qrClass}" onerror="this.style.display='none';this.nextElementSibling.style.display='block';" />
-        <div style="display:none;font-size:11px;color:#94a3b8;padding:6px;">(可在后台「🖼️ 图片与收款」上传店主微信二维码)</div>
+        <img src="${hostQrUrl || 'host.webp'}" alt="店主微信二维码" class="${qrClass}" loading="lazy" decoding="async" onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='host.png';return;}this.style.display='none';this.nextElementSibling.style.display='block';" />
+        <div style="display:none;font-size:11px;color:#94a3b8;padding:6px;">(可在后台「图片与收款」上传店主微信二维码)</div>
       </div>
       <div style="flex:1;min-width:180px;">
         <div style="font-size:12px;color:#64748b;margin-bottom:6px;">${largeQr ? t.hostQrHint : t.storeCommunityTip}</div>
@@ -692,9 +713,37 @@ let successPollTimer = null;
 let syncedOrders = [];
 
 async function loadMenu() {
-  await Promise.all([loadRate(), loadPoolShowcase()]);
+  // 1) 优先从 localStorage 0ms 秒开渲染缓存菜单
+  let hasCachedMenu = false;
+  let cachedVer = "";
   try {
-    let res = await fetch(`${SUPABASE_URL}/menu?select=*&order=sort_order.asc,id.asc`, { headers: HEADERS });
+    cachedVer = localStorage.getItem(CUSTOMER_MENU_VER_KEY) || "";
+    const rawCache = localStorage.getItem(CUSTOMER_MENU_CACHE_KEY);
+    if (rawCache) {
+      const parsed = JSON.parse(rawCache);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        menuData = parsed;
+        hasCachedMenu = true;
+        sortMenuData();
+        applyStaticText();
+        renderCategories();
+        renderMenu();
+        updateCartBar();
+      }
+    }
+  } catch (e) {}
+
+  await Promise.all([loadRate(), loadPoolShowcase()]);
+
+  // 若本地已有缓存且云端 menu_version 未变，直接跳过全量菜单拉取（0 流量）
+  if (hasCachedMenu && remoteMenuVersion && cachedVer && remoteMenuVersion === cachedVer) {
+    syncMyOrders();
+    return;
+  }
+
+  try {
+    const menuFields = "id,name,name_zh,price,category,category_zh,description,description_zh,image_url,available,is_hot,has_spice,is_addon,sort_order";
+    let res = await fetch(`${SUPABASE_URL}/menu?select=${menuFields}&order=sort_order.asc,id.asc`, { headers: HEADERS });
     if (!res.ok) {
       res = await fetch(`${SUPABASE_URL}/menu?select=*&order=id.asc`, { headers: HEADERS });
     }
@@ -703,6 +752,10 @@ async function loadMenu() {
       throw new Error(`HTTP ${res.status} ${errBody}`);
     }
     menuData = await res.json();
+    try {
+      localStorage.setItem(CUSTOMER_MENU_CACHE_KEY, JSON.stringify(menuData));
+      if (remoteMenuVersion) localStorage.setItem(CUSTOMER_MENU_VER_KEY, remoteMenuVersion);
+    } catch (e) {}
     sortMenuData();
     applyStaticText();
     renderCategories();
@@ -711,8 +764,10 @@ async function loadMenu() {
     syncMyOrders();
   } catch (e) {
     console.error("loadMenu error:", e);
-    document.getElementById("menuList").textContent =
-      `Ошибка загрузки меню / 菜单加载失败（${e.message || "请检查网络或 Supabase 配置"}）`;
+    if (!hasCachedMenu) {
+      document.getElementById("menuList").textContent =
+        `Ошибка загрузки меню / 菜单加载失败（${e.message || "请检查网络或 Supabase 配置"}）`;
+    }
   }
 }
 
@@ -753,7 +808,7 @@ function renderMenu() {
           <div class="hot-strip">
             ${hotPicks.map(item => `
               <div class="hot-mini-card">
-                <img src="${item.image_url}" alt="" onerror="this.style.display='none'" />
+                <img src="${item.image_url}" alt="" loading="lazy" decoding="async" onerror="this.style.display='none'" />
                 <div class="hot-mini-body">
                   <div class="hot-mini-name">${escHtml(getField(item, "name"))}</div>
                   <div class="hot-mini-foot">
@@ -793,7 +848,7 @@ function renderMenu() {
     const name = getField(item, "name");
     const desc = getField(item, "description");
     const imgHtml = item.image_url
-      ? `<img class="dish-thumb" src="${item.image_url}" alt="" onerror="this.style.display='none'" />`
+      ? `<img class="dish-thumb" src="${item.image_url}" alt="" loading="lazy" decoding="async" onerror="this.style.display='none'" />`
       : "";
     const hotHtml = item.is_hot
       ? `<span class="hot-badge">${I18N[lang].hotBadge}</span>`
@@ -1186,7 +1241,13 @@ function renderCheckoutSummary() {
   }
 
   updateCouponPreviewMsg();
+  if (typeof renderCheckoutMemberCouponsPicker === "function") {
+    renderCheckoutMemberCouponsPicker();
+  }
   renderUpsellChips();
+  if (typeof renderCheckoutMemberBalanceBox === "function") {
+    renderCheckoutMemberBalanceBox(total);
+  }
 }
 
 function getAddonCandidates(preferUnpicked = true) {
@@ -1399,6 +1460,9 @@ function onTableSelectChange() {
 
 function openCheckoutModal() {
   renderCheckoutSummary();
+  if (typeof ensureMemberBalanceFreshForCheckout === "function") {
+    ensureMemberBalanceFreshForCheckout();
+  }
   renderDiningModeTabs();
   onTableSelectChange();
   if (!document.getElementById("nickInput").value.trim()) {
@@ -1481,31 +1545,49 @@ async function submitOrder() {
   }
   if (reqItems.length === 0) return;
 
+  const subtotalForPay = getCartItemsSubtotal();
+  const pkgFeeForPay = getPackagingFeeForMode(diningMode);
+  const discForPay = appliedCoupon ? calcCouponDiscount(appliedCoupon, subtotalForPay) : 0;
+  const estTotalForPay = Math.max(0, subtotalForPay + pkgFeeForPay - discForPay);
+  const memPay = (typeof getCheckoutMemberBalancePayState === "function")
+    ? getCheckoutMemberBalancePayState(estTotalForPay)
+    : { enabled: false };
+
   const btn = document.getElementById("submitBtn");
   btn.disabled = true;
   btn.textContent = t.sending;
 
   try {
-    const res = await fetch(`${SUPABASE_URL}/rpc/create_order`, {
+    const rpcEndpoint = memPay.enabled
+      ? `${SUPABASE_URL}/rpc/create_member_balance_order`
+      : `${SUPABASE_URL}/rpc/create_order`;
+    const rpcPayload = {
+      p_items: reqItems,
+      p_dining_mode: diningMode,
+      p_table_num: rawTable,
+      p_preorder_type: diningMode === "takeaway" ? preorderMode : (isCourier ? "online" : ""),
+      p_arrival_time: isStrictPreorder ? (selectedArrival || "") : "",
+      p_nickname: nickname,
+      p_phone: rawPhone,
+      p_note: rawNote,
+      p_coupon_code: appliedCoupon ? (appliedCoupon.code || "") : "",
+      p_is_test: !!isDebugMode,
+      p_debug_password: debugPwd,
+      p_client_token: getOrCreateClientToken()
+    };
+    if (memPay.enabled) {
+      rpcPayload.p_member_token = memPay.token;
+    } else if (typeof memberToken === "string" && memberToken) {
+      rpcPayload.p_member_token = memberToken;
+    }
+
+    const res = await fetch(rpcEndpoint, {
       method: "POST",
       headers: HEADERS,
-      body: JSON.stringify({
-        p_items: reqItems,
-        p_dining_mode: diningMode,
-        p_table_num: rawTable,
-        p_preorder_type: diningMode === "takeaway" ? preorderMode : (isCourier ? "online" : ""),
-        p_arrival_time: isStrictPreorder ? (selectedArrival || "") : "",
-        p_nickname: nickname,
-        p_phone: rawPhone,
-        p_note: rawNote,
-        p_coupon_code: appliedCoupon ? (appliedCoupon.code || "") : "",
-        p_is_test: !!isDebugMode,
-        p_debug_password: debugPwd,
-        p_client_token: getOrCreateClientToken()
-      })
+      body: JSON.stringify(rpcPayload)
     });
     if (res.status === 404) {
-      alert(t.v7SqlErr);
+      alert(memPay.enabled ? (t.memSqlNotReady || t.v7SqlErr) : t.v7SqlErr);
       btn.disabled = false;
       btn.textContent = t.submit;
       return;
@@ -1528,6 +1610,9 @@ async function submitOrder() {
       } else if (errCode && errCode.startsWith("COUPON_")) {
         alert(mapCouponError(errCode));
         clearCheckoutCoupon();
+      } else if (memPay.enabled && typeof mapMemberError === "function" && errCode) {
+        alert(mapMemberError(errCode, data));
+        if (typeof refreshMemberDashboard === "function") refreshMemberDashboard(true);
       } else {
         alert(t.netErr);
       }
@@ -1541,6 +1626,7 @@ async function submitOrder() {
     const totalPrice = Number(data.total_price || 0);
     const tableNum = data.table_num || (isCourier ? "速递" : (diningMode === "takeaway" ? "打包" : rawTable));
     const spiceSummary = data.spice || "";
+    const isPaidNow = !!data.is_paid;
 
     if (!isDebugMode) {
       localStorage.setItem("last_order_ts", String(Date.now()));
@@ -1560,11 +1646,18 @@ async function submitOrder() {
       packaging_fee: Number(data.packaging_fee ?? 0),
       discount_amount: Number(data.discount_amount ?? 0),
       coupon_code: data.coupon_code || "",
+      is_paid: isPaidNow,
       created_at: data.created_at || new Date().toISOString()
     });
 
     cart = {};
     appliedCoupon = null;
+    if (typeof resetCheckoutMemberBalanceSelection === "function") resetCheckoutMemberBalanceSelection();
+    if (data.member_balance_after !== undefined && typeof applyMemberBalanceAfterOrder === "function") {
+      applyMemberBalanceAfterOrder(data.member_balance_after);
+    }
+    if (memPay.enabled && typeof refreshMemberDashboard === "function") refreshMemberDashboard({ silent: true, includeTx: true });
+    if (data.coupon_code && typeof refreshMemberCoupons === "function") refreshMemberCoupons(true);
     const couponInputEl = document.getElementById("couponCodeInput");
     if (couponInputEl) { couponInputEl.value = ""; couponInputEl.readOnly = false; }
     updateCartBar();
@@ -1580,6 +1673,7 @@ async function submitOrder() {
       dining_mode: data.dining_mode || diningMode,
       is_courier: isCourier,
       is_strict_online_pay: isStrictOnlinePay,
+      is_paid: isPaidNow,
       spice: spiceSummary,
       is_test: !!data.is_test,
       payment_proof_url: "",
@@ -1695,7 +1789,9 @@ function openOrderDetailModal(orderView) {
   refreshSuccessLotteryBox();
   if (successPollTimer) clearInterval(successPollTimer);
   if (typeof successPollStartedAt !== "undefined") successPollStartedAt = Date.now();
-  successPollTimer = setInterval(refreshSuccessLotteryBox, 3500);
+  successPollTimer = setInterval(() => {
+    if (!document.hidden) refreshSuccessLotteryBox();
+  }, 3500);
 }
 
 function syncOrderDetailPayStepUi() {

@@ -151,7 +151,7 @@ function renderCouponCardHtml(coupon) {
 
   return `
     <div class="coupon-card ${state === 'used' || state === 'expired' ? state : ''}">
-      <div class="coupon-prize">🎫 ${prizeLabel}</div>
+      <div class="coupon-prize">${UI_ICO.ticket} ${prizeLabel}</div>
       ${qrImg ? `<div class="coupon-qr-box">${qrImg}</div>` : ""}
       <div class="coupon-code-pill">${coupon.code}</div>
       <div class="coupon-dates">
@@ -839,8 +839,8 @@ function buildLocalOrderDetailHtml(localEntry, ord) {
 
   const metaParts = [];
   if (createdIso) metaParts.push(`${t.localDetailTime}: ${escHtml(formatMoscowDateTime(createdIso))}`);
-  if (src.customer_phone) metaParts.push(`📞 ${escHtml(src.customer_phone)}`);
-  if (src.arrival_time) metaParts.push(`⏰ ${escHtml(src.arrival_time)}`);
+  if (src.customer_phone) metaParts.push(`${UI_ICO.phone} ${escHtml(src.customer_phone)}`);
+  if (src.arrival_time) metaParts.push(`${UI_ICO.clock} ${escHtml(src.arrival_time)}`);
   if (src.note) metaParts.push(`${t.localDetailNote}: ${escHtml(src.note)}`);
 
   return `
@@ -988,7 +988,7 @@ function renderMyOrdersList() {
           ` : (lotteryEnabled ? `
             <span class="status-pill ready" style="background:#f1f5f9;color:#475569;border-color:#cbd5e1;">${t.belowThresholdText(minAmt)}</span>
           ` : `
-            <span class="status-pill ready" style="background:#dcfce7;color:#15803d;border-color:#86efac;">✅ ${lang === 'zh' ? '已确认收款' : 'Оплата подтверждена'}</span>
+            <span class="status-pill ready" style="background:#dcfce7;color:#15803d;border-color:#86efac;">${UI_ICO.checkCircle} ${lang === 'zh' ? '已确认收款' : 'Оплата подтверждена'}</span>
           `)}
         </div>
       `;

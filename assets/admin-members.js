@@ -104,6 +104,23 @@ function renderMembersList() {
     const lastRechAmt = Number(m.last_recharged_amount || 0);
     const lastSpentTime = m.last_spent_at ? formatMoscowDT(m.last_spent_at) : "暂无消费";
     const discountText = disc < 100 ? `${(disc / 10).toFixed(disc % 10 === 0 ? 0 : 1)} 折` : "无折扣";
+    const isActivated = m.must_change_password === false;
+    const winExpMs = m.first_login_expires_at ? new Date(m.first_login_expires_at).getTime() : 0;
+    const winRemainMin = winExpMs > Date.now() ? Math.max(1, Math.ceil((winExpMs - Date.now()) / 60000)) : 0;
+    const reqConfirm = m.require_frontdesk_confirm !== false;
+    const onlinePayOn = m.online_pay_enabled === true;
+
+    const acctStatusTag = isActivated
+      ? `<span class="tag" style="background:#DCFCE7;color:#15803D;">已激活账户</span>`
+      : (winRemainMin > 0
+        ? `<span class="tag" style="background:#FEF3C7;color:#B45309;">首登窗口中(余${winRemainMin}分)</span>`
+        : `<span class="tag" style="background:#F1F5F9;color:#64748B;">未激活账户</span>`);
+    const onlinePayTag = onlinePayOn
+      ? `<span class="tag" style="background:#DBEAFE;color:#1D4ED8;">线上消费: 开</span>`
+      : `<span class="tag" style="background:#F3F4F6;color:#6B7280;">线上消费: 关</span>`;
+    const confirmModeTag = reqConfirm
+      ? `<span class="tag" style="background:#FFF7ED;color:#C2410C;">前台需确认</span>`
+      : `<span class="tag" style="background:#ECFDF5;color:#047857;">前台免密</span>`;
 
     return `
       <div class="order-card" style="border-left-color:${isFrozen ? '#94A3B8' : (bal > 0 ? '#16A34A' : '#C86D14')};${isFrozen ? 'opacity:0.75;' : ''}">
@@ -112,6 +129,9 @@ function renderMembersList() {
             <span>${escHtml(m.name)}</span>
             <span class="tag">${escHtml(m.member_no || `#${m.id}`)}</span>
             ${disc < 100 ? `<span class="tag" style="background:#FEF3C7;color:#92400E;">${discountText}</span>` : ""}
+            ${acctStatusTag}
+            ${onlinePayTag}
+            ${confirmModeTag}
             ${isFrozen ? `<span class="tag" style="background:#F1F5F9;color:#475569;">${pencilIcon("ban", true)} 已冻结</span>` : ""}
           </span>
           <span style="font-size:18px;font-weight:900;color:${bal > 0 ? '#15803D' : '#64748B'};">剩余 ${bal} ₽</span>
@@ -133,12 +153,14 @@ function renderMembersList() {
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:#FFFBF5;border:1px solid #DECBB4;border-radius:8px;padding:8px 10px;margin-bottom:10px;">
           <span style="font-size:12.5px;font-weight:700;color:#2C1E14;">本次消费：</span>
           <input id="quickConsumeInput_${m.id}" type="number" min="1" placeholder="输入金额 (₽)" style="width:125px;padding:6px 9px;border:1px solid #DECBB4;border-radius:6px;font-size:13px;background:#fff;" onkeydown="if(event.key==='Enter') quickMemberConsume(${m.id})" />
-          <button type="button" class="btn btn-amber" style="padding:6px 12px;font-size:12.5px;" onclick="quickMemberConsume(${m.id})">${pencilIcon("utensils", true)} 确认扣款</button>
+          <button type="button" class="btn btn-amber" style="padding:6px 12px;font-size:12.5px;" onclick="quickMemberConsume(${m.id})">${pencilIcon("utensils", true)} ${reqConfirm ? "发起扣款确认" : "直接扣款"}</button>
         </div>
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <button type="button" class="btn btn-green" style="padding:6px 12px;font-size:12.5px;" onclick="openMemberAdjustModal(${m.id}, 'recharge')">${pencilIcon("wallet", true)} 充值</button>
           <button type="button" class="btn btn-gray" style="padding:6px 12px;font-size:12.5px;" onclick="openMemberTxModal(${m.id})">${pencilIcon("calendar", true)} 消费记录</button>
+          <button type="button" class="btn btn-amber" style="padding:6px 11px;font-size:12px;" onclick="openMemberFirstLoginWindow(${m.id})" ${isFrozen ? "disabled" : ""}>${isActivated ? "重置密码(10分)" : "开启10分钟首登"}</button>
+          <button type="button" class="btn ${onlinePayOn ? 'btn-gray' : 'btn-blue'}" style="padding:6px 11px;font-size:12px;" onclick="toggleMemberOnlinePay(${m.id}, ${!onlinePayOn})" ${(!onlinePayOn && !isActivated) || isFrozen ? 'disabled title="顾客须先完成首登并修改默认密码后才可开启线上消费"' : ""}>${onlinePayOn ? "关闭线上消费" : "开启线上消费"}</button>
           <button type="button" class="btn btn-blue" style="padding:6px 12px;font-size:12.5px;" onclick="openEditMemberModal(${m.id})">${pencilIcon("edit", true)} 编辑</button>
           <button type="button" class="btn btn-red" style="padding:6px 12px;font-size:12.5px;" onclick="deleteMember(${m.id})">${pencilIcon("trash", true)} 删除</button>
         </div>
@@ -295,6 +317,212 @@ function openMemberAdjustModal(memberId, txType) {
   document.getElementById("memberAdjustModal").classList.add("open");
 }
 
+let adminConfirmWaitState = null; // { requestId, memberId, memberName, amount, orderNo, note, expiresAt, pollTimer, tickTimer }
+
+function stopAdminDeductWaitTimers() {
+  if (adminConfirmWaitState) {
+    if (adminConfirmWaitState.pollTimer) clearInterval(adminConfirmWaitState.pollTimer);
+    if (adminConfirmWaitState.tickTimer) clearInterval(adminConfirmWaitState.tickTimer);
+  }
+}
+
+function closeAdminDeductWaitModal() {
+  stopAdminDeductWaitTimers();
+  adminConfirmWaitState = null;
+  const modal = document.getElementById("memberConfirmWaitModal");
+  if (modal) modal.classList.remove("open");
+}
+
+function updateAdminWaitCountdown() {
+  const el = document.getElementById("mcwCountdown");
+  if (!el || !adminConfirmWaitState) return;
+  const remainSec = Math.max(0, Math.ceil((new Date(adminConfirmWaitState.expiresAt).getTime() - Date.now()) / 1000));
+  const mm = String(Math.floor(remainSec / 60)).padStart(2, "0");
+  const ss = String(remainSec % 60).padStart(2, "0");
+  el.textContent = `剩余有效期：${mm}:${ss}`;
+}
+
+async function pollAdminDeductWaitStatus() {
+  if (!adminConfirmWaitState) return;
+  const reqId = adminConfirmWaitState.requestId;
+  try {
+    const res = await authFetch(`${SUPABASE_URL}/rpc/staff_get_deduct_request_status`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({ p_request_id: reqId })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data || !data.ok) return;
+    if (!adminConfirmWaitState || adminConfirmWaitState.requestId !== reqId) return;
+
+    if (data.status === "confirmed") {
+      const mName = adminConfirmWaitState.memberName;
+      const amt = adminConfirmWaitState.amount;
+      closeAdminDeductWaitModal();
+      alert(`✅ 顾客「${mName}」已确认扣款 ${amt} ₽（扣后余额 ${data.balance_after ?? "-"} ₽）`);
+      await loadMembersAdmin(true);
+    } else if (data.status === "rejected") {
+      closeAdminDeductWaitModal();
+      alert("❌ 顾客已拒绝本次扣款请求，余额未扣除。");
+    } else if (data.status === "expired") {
+      closeAdminDeductWaitModal();
+      alert("⌛ 等待确认超时（3分钟），本次扣款已自动取消。");
+    } else if (data.status === "cancelled") {
+      closeAdminDeductWaitModal();
+    }
+  } catch (e) {}
+}
+
+async function cancelAdminDeductWait() {
+  if (!adminConfirmWaitState) {
+    closeAdminDeductWaitModal();
+    return;
+  }
+  const reqId = adminConfirmWaitState.requestId;
+  closeAdminDeductWaitModal();
+  await authFetch(`${SUPABASE_URL}/rpc/staff_cancel_deduct_request`, {
+    method: "POST",
+    headers: HEADERS,
+    body: JSON.stringify({ p_request_id: reqId })
+  }).catch(() => {});
+}
+
+async function ownerForceDeductFromWait() {
+  if (!adminConfirmWaitState) return;
+  const reason = prompt(`【店主紧急强制扣款】\n将为「${adminConfirmWaitState.memberName}」强制扣除 ${adminConfirmWaitState.amount} ₽（顾客流水中将标红显示“店主强制扣款”）。\n\n请填写强制扣款原因（必填）：`);
+  if (reason === null) return;
+  const trimmed = reason.trim();
+  if (!trimmed) {
+    return alert("必须填写强制扣款原因！");
+  }
+  const { memberId, amount, orderNo } = adminConfirmWaitState;
+  closeAdminDeductWaitModal();
+  const res = await authFetch(`${SUPABASE_URL}/rpc/staff_create_deduct_request`, {
+    method: "POST",
+    headers: HEADERS,
+    body: JSON.stringify({
+      p_member_id: memberId,
+      p_amount: amount,
+      p_order_no: orderNo || "",
+      p_note: trimmed,
+      p_payment_method: "会员余额",
+      p_owner_override: true
+    })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) {
+    return alert(`强制扣款失败：${data.error || data.message || res.status}`);
+  }
+  alert(`✅ 已完成店主强制扣款 ${amount} ₽（剩余余额 ${data.balance_after ?? "-"} ₽）`);
+  await loadMembersAdmin(true);
+}
+
+async function startMemberDeductFlow(memberId, amount, orderNo, note) {
+  const m = adminMembersList.find(x => x.id === memberId);
+  const res = await authFetch(`${SUPABASE_URL}/rpc/staff_create_deduct_request`, {
+    method: "POST",
+    headers: HEADERS,
+    body: JSON.stringify({
+      p_member_id: memberId,
+      p_amount: amount,
+      p_order_no: orderNo || "",
+      p_note: note || "门店快捷消费扣款",
+      p_payment_method: "会员余额",
+      p_owner_override: false
+    })
+  });
+  if (res.status === 404) {
+    alert("请先在 Supabase SQL Editor 执行 supabase_upgrade_v17_member_accounts.sql");
+    return false;
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) {
+    alert(`扣款失败：${data.error || data.message || res.status}`);
+    return false;
+  }
+
+  if (data.status === "completed") {
+    alert(`✅ 免密扣款成功：已扣除 ${amount} ₽（剩余 ${data.balance_after ?? "-"} ₽）`);
+    await loadMembersAdmin(true);
+    return true;
+  }
+
+  if (data.status === "pending") {
+    stopAdminDeductWaitTimers();
+    adminConfirmWaitState = {
+      requestId: data.request_id,
+      memberId,
+      memberName: data.member_name || (m ? m.name : `#${memberId}`),
+      amount,
+      orderNo: orderNo || "",
+      note: note || "",
+      expiresAt: data.expires_at,
+      pollTimer: setInterval(pollAdminDeductWaitStatus, 2000),
+      tickTimer: setInterval(updateAdminWaitCountdown, 1000)
+    };
+    const sumEl = document.getElementById("mcwSummary");
+    if (sumEl) {
+      sumEl.innerHTML = `会员：<b>${escHtml(adminConfirmWaitState.memberName)}</b><br/>本次扣款：<b style="font-size:20px;color:#B91C1C;">${amount} ₽</b>`;
+    }
+    const forceBtn = document.getElementById("btnMcwOwnerForce");
+    if (forceBtn) {
+      forceBtn.style.display = data.is_owner ? "inline-flex" : "none";
+    }
+    updateAdminWaitCountdown();
+    document.getElementById("memberConfirmWaitModal")?.classList.add("open");
+    return true;
+  }
+  return false;
+}
+
+async function openMemberFirstLoginWindow(memberId) {
+  const m = adminMembersList.find(x => x.id === memberId);
+  if (!m) return;
+  const isActivated = m.must_change_password === false;
+  const msg = isActivated
+    ? `确定为会员「${m.name}」重置密码并开启 10 分钟首次登录窗口？\n（原密码与旧登录状态将失效，顾客需用手机号后 6 位登录并重新设置个人密码，同时线上消费将自动关闭直到改密后重开）`
+    : `确定为会员「${m.name}」开启 10 分钟首次登录窗口？\n（顾客将在 10 分钟内使用手机号 + 手机号后 6 位登录并修改个人密码）`;
+  if (!confirm(msg)) return;
+
+  const res = await authFetch(`${SUPABASE_URL}/rpc/staff_open_member_first_login`, {
+    method: "POST",
+    headers: HEADERS,
+    body: JSON.stringify({ p_member_id: memberId })
+  });
+  if (res.status === 404) {
+    return alert("请先在 Supabase SQL Editor 执行 supabase_upgrade_v17_member_accounts.sql");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) {
+    return alert(`开启失败：${data.error || data.message || res.status}`);
+  }
+  alert(`✅ 已为「${m.name}」开启 10 分钟首次登录窗口！\n\n请提示顾客打开点餐页顶部【会员】登录：\n账号：${data.phone || m.phone}\n临时密码：${data.default_pwd_hint || "手机号后 6 位"}\n登录后系统会强制要求修改个人密码。`);
+  await loadMembersAdmin(true);
+}
+
+async function toggleMemberOnlinePay(memberId, enable) {
+  const m = adminMembersList.find(x => x.id === memberId);
+  if (!m) return;
+  const msg = enable
+    ? `确定为会员「${m.name}」开启【线上余额消费】？\n开启后，该会员在线上点餐时可直接用卡内余额付款（免扫码）。`
+    : `确定为会员「${m.name}」关闭【线上余额消费】？`;
+  if (!confirm(msg)) return;
+
+  const res = await authFetch(`${SUPABASE_URL}/rpc/staff_set_member_online_pay`, {
+    method: "POST",
+    headers: HEADERS,
+    body: JSON.stringify({ p_member_id: memberId, p_enabled: !!enable })
+  });
+  if (res.status === 404) {
+    return alert("请先在 Supabase SQL Editor 执行 supabase_upgrade_v17_member_accounts.sql");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.ok) {
+    return alert(`操作失败：${data.error || data.message || res.status}`);
+  }
+  await loadMembersAdmin(true);
+}
+
 async function quickMemberConsume(memberId) {
   const m = adminMembersList.find(x => x.id === memberId);
   const input = document.getElementById(`quickConsumeInput_${memberId}`);
@@ -306,26 +534,12 @@ async function quickMemberConsume(memberId) {
   if (amount > bal) {
     return alert(`余额不足：当前剩余 ${bal} ₽，无法扣除 ${amount} ₽`);
   }
-  if (!confirm(`确定为「${m ? m.name : memberId}」扣款 ${amount} ₽？（扣款后剩余 ${bal - amount} ₽）`)) return;
-  const res = await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {
-    method: "POST",
-    headers: HEADERS,
-    body: JSON.stringify({
-      p_member_id: memberId,
-      p_tx_type: "consume",
-      p_amount: amount,
-      p_gift_amount: 0,
-      p_payment_method: "",
-      p_order_no: "",
-      p_note: "门店快捷消费扣款",
-      p_operator_email: (authSession && authSession.email) || ""
-    })
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.ok) {
-    return alert(`扣款失败：${data.error || data.message || res.status}`);
-  }
-  await loadMembersAdmin();
+  const reqConfirm = !m || m.require_frontdesk_confirm !== false;
+  const tip = reqConfirm
+    ? `确定向「${m ? m.name : memberId}」发起 ${amount} ₽ 扣款确认请求？（顾客在手机点击确认后才扣款）`
+    : `确定为「${m ? m.name : memberId}」免密直接扣款 ${amount} ₽？（扣款后剩余 ${bal - amount} ₽）`;
+  if (!confirm(tip)) return;
+  await startMemberDeductFlow(memberId, amount, "", "门店快捷消费扣款");
 }
 
 function calcDiscountedConsume() {
@@ -356,6 +570,13 @@ async function submitMemberAdjust() {
   }
   if (activeAdjustTxType === "consume" && amount <= 0) {
     return alert("请输入消费扣款金额");
+  }
+
+  if (activeAdjustTxType === "consume") {
+    const mid = activeAdjustMemberId;
+    closeMemberAdjustModal();
+    await startMemberDeductFlow(mid, amount, orderNo, note || "门店消费扣款");
+    return;
   }
 
   const res = await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {

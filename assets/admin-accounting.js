@@ -1,4 +1,29 @@
 // ================= AI 双币种收支记账、月度汇率、企微拉取与经营利润总表 =================
+const ACC_SVG_PATHS = {
+  chartBar: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+  sparkles: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 3v4"/><path d="M21 5h-4"/>',
+  mic: '<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
+  check: '<polyline points="20 6 9 17 4 12"/>',
+  flask: '<path d="M9 3h6"/><path d="M10 3v6.5L4.5 19a2 2 0 0 0 1.7 3h11.6a2 2 0 0 0 1.7-3L14 9.5V3"/>',
+  box: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
+  alert: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+  exchange: '<path d="M7 16V4m0 0L3 8m4-4l4 4"/><path d="M17 8v12m0 0l4-4m-4 4l-4-4"/>',
+  trendDown: '<polyline points="23 18 13.5 8.5 8.5 13.5 1 6"/><polyline points="17 18 23 18 23 12"/>',
+  trendUp: '<polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/>',
+  receipt: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+  card: '<rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+  archive: '<polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/>'
+};
+
+function accIco(name, cls = "ui-ico") {
+  const inner = ACC_SVG_PATHS[name] || "";
+  if (!inner) return "";
+  return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+}
+
 const EXPENSE_CATEGORIES = [
   "食材采购",
   "酒水饮料",
@@ -37,6 +62,199 @@ let latestFinanceSummary = null;
 let financeWeekdayRange = "month";
 let financeCrossMonthWeekdayCache = new Map();
 let editingAccountingId = null;
+let accCollapsedDraftBatches = new Set();
+let accExpandedLedgerBatches = new Set();
+let accRenderedLedgerGroupMap = new Map();
+let accRetentionStatus = null;
+let accRetentionCheckedAt = 0;
+let accExpiredCsvExportedSig = "";
+let accCurrentLedgerArchive = null;
+
+function generateAccountingBatchId(prefix = "b") {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function normalizeAccHandlerKey(handler) {
+  return String(handler || "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function sanitizeAccHandler(raw) {
+  const s = String(raw || "").trim().replace(/^@+/, "").trim().slice(0, 30);
+  if (!s) return "";
+  if (/^(?:记账小珊|记账助手|记账机器人|企微成员)$/i.test(s)) return "";
+  if (/^[0-9a-f]{24,64}$/i.test(s)) return "";
+  if (/^(?:wo|wm|wb)[A-Za-z0-9_-]{16,}$/.test(s)) return "";
+  return s;
+}
+
+function makeAccountingBatchSplitKey(row) {
+  const occDate = String(row?.occurred_date || "").trim();
+  const handler = normalizeAccHandlerKey(row?.handler);
+  const entryType = row?.entry_type === "income" ? "income" : "expense";
+  return `${occDate}|${handler}|${entryType}`;
+}
+
+function makeAccountingBatchFullKey(row) {
+  return `${makeAccountingBatchSplitKey(row)}|${row?.is_test ? "1" : "0"}`;
+}
+
+function makeAccountingDraftMergeKey(row) {
+  const occDate = String(row?.occurred_date || "").trim();
+  const handler = normalizeAccHandlerKey(row?.handler);
+  if (!occDate || !handler) return "";
+  const entryType = row?.entry_type === "income" ? "income" : "expense";
+  const testFlag = row?.is_test ? "1" : "0";
+  return `${occDate}|${handler}|${entryType}|${testFlag}`;
+}
+
+// 待确认草稿区批次协调：
+// 1) 若同一 batch_id 内出现日期/经手人/收支方向/测试标记不一致的行，自动拆离；
+// 2) 若多条未入账草稿满足「同日期 + 同经手人（非空）+ 同收支方向 + 同测试标记」，在点击「确认入账」前自动合并为同一 batch_id；
+// 3) 已点击「确认入账」的流水已移出 accountingDrafts，后续新增草稿不会再与已入账流水合并。
+function reconcilePendingAccountingDraftBatches(shouldRender = false) {
+  if (!Array.isArray(accountingDrafts) || !accountingDrafts.length) {
+    if (shouldRender) renderAccountingDrafts();
+    return 0;
+  }
+
+  // Step 1: 同一 batch_id 内若有字段分叉，保留行数最多的子组沿用原 batch_id，其余子组拆离
+  const byBatch = new Map();
+  accountingDrafts.forEach(d => {
+    const bId = String(d.batch_id || "").trim();
+    if (!bId) return;
+    if (!byBatch.has(bId)) byBatch.set(bId, []);
+    byBatch.get(bId).push(d);
+  });
+  byBatch.forEach(rows => {
+    if (rows.length <= 1) return;
+    const subGroups = new Map();
+    rows.forEach(r => {
+      const fk = makeAccountingBatchFullKey(r);
+      if (!subGroups.has(fk)) subGroups.set(fk, []);
+      subGroups.get(fk).push(r);
+    });
+    if (subGroups.size <= 1) return;
+    const sorted = Array.from(subGroups.values()).sort((a, b) => b.length - a.length);
+    sorted.slice(1).forEach(subRows => {
+      const splitId = generateAccountingBatchId("sp");
+      subRows.forEach(r => { r.batch_id = splitId; });
+    });
+  });
+
+  // Step 2: 跨输入自动合并（仅限待确认草稿区）
+  const byMergeKey = new Map();
+  accountingDrafts.forEach(d => {
+    const mk = makeAccountingDraftMergeKey(d);
+    if (!mk) return;
+    if (!byMergeKey.has(mk)) byMergeKey.set(mk, []);
+    byMergeKey.get(mk).push(d);
+  });
+
+  let mergedBatchCount = 0;
+  byMergeKey.forEach(rows => {
+    if (rows.length < 2) return;
+    const distinctIds = new Set(rows.map(r => String(r.batch_id || "").trim()));
+    if (distinctIds.size === 1 && !distinctIds.has("")) return;
+
+    // 优先沿用行数最多的已有 batch_id（行数相同时优先较早存在的批次）
+    const idCounts = new Map();
+    for (let i = rows.length - 1; i >= 0; i--) {
+      const bId = String(rows[i].batch_id || "").trim();
+      if (!bId) continue;
+      idCounts.set(bId, (idCounts.get(bId) || 0) + 1);
+    }
+    let targetBatchId = "";
+    let bestCount = -1;
+    idCounts.forEach((cnt, bId) => {
+      if (cnt > bestCount) {
+        bestCount = cnt;
+        targetBatchId = bId;
+      }
+    });
+    if (!targetBatchId) targetBatchId = generateAccountingBatchId("mrg");
+
+    rows.forEach(r => {
+      if (r.batch_id !== targetBatchId) {
+        if (r.batch_id) accCollapsedDraftBatches.delete(r.batch_id);
+        r.batch_id = targetBatchId;
+      }
+    });
+    mergedBatchCount++;
+  });
+
+  if (shouldRender) renderAccountingDrafts();
+  return mergedBatchCount;
+}
+
+// 方案 A：保留每次来源/每条企微消息独立批次（baseBatchId），
+// 同时按「日期 + 经手人 + 收支方向」自动拆分，防止不同日期/经手人/收支混在同一批次里
+function assignSplitBatchIds(rows, baseBatchId) {
+  const list = Array.isArray(rows) ? rows : [];
+  const base = String(baseBatchId || "").trim();
+  if (!base || !list.length) return list;
+
+  const keyOrder = [];
+  const keySeen = new Set();
+  list.forEach(r => {
+    const k = makeAccountingBatchSplitKey(r);
+    if (!keySeen.has(k)) {
+      keySeen.add(k);
+      keyOrder.push(k);
+    }
+  });
+
+  if (keyOrder.length <= 1) {
+    list.forEach(r => { r.batch_id = base; });
+    return list;
+  }
+
+  const keyToBatchId = new Map();
+  keyOrder.forEach((k, idx) => {
+    keyToBatchId.set(k, `${base}_${idx + 1}`);
+  });
+  list.forEach(r => {
+    r.batch_id = keyToBatchId.get(makeAccountingBatchSplitKey(r)) || base;
+  });
+  return list;
+}
+
+function normalizeAccQuantity(val) {
+  if (val === null || val === undefined || val === "") return null;
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 1000) / 1000 : null;
+}
+
+function formatAccUnitPrice(amount, qty, unit, currency = "RUB") {
+  const a = Number(amount || 0);
+  const q = Number(qty || 0);
+  if (!(a > 0 && q > 0)) return "";
+  const up = a / q;
+  const sym = currency === "CNY" ? "¥" : "₽";
+  const numStr = up >= 100 ? up.toFixed(1).replace(/\.0$/, "") : up.toFixed(2).replace(/\.?0+$/, "");
+  return `${sym}${numStr}/${unit || "单位"}`;
+}
+
+function formatAccTimingBadge(res) {
+  const t = res?.timing_ms?.total;
+  if (!Number.isFinite(t) || t <= 0) return "";
+  const sec = (t / 1000).toFixed(1);
+  const chunkNote = Number(res?.chunks || 0) > 1 ? `·${res.chunks}片并行` : "";
+  return ` · 耗时 ${sec}s${chunkNote}`;
+}
+
+async function runAccPool(items, concurrency, worker) {
+  const results = new Array(items.length);
+  let nextIdx = 0;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (true) {
+      const idx = nextIdx++;
+      if (idx >= items.length) break;
+      results[idx] = await worker(items[idx], idx);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
 
 // 语音记账状态
 let accVoiceRecognition = null;
@@ -94,8 +312,9 @@ function buildChannelOptionsHtml(selectedVal) {
 // ---------------- 子页面切换与初始化 ----------------
 function switchFinanceSubTab(sub) {
   if (typeof resolveAllowedSub === "function") {
-    sub = resolveAllowedSub(["profit", "ai", "ledger"], k => ({
+    sub = resolveAllowedSub(["profit", "income", "ai", "ledger"], k => ({
       profit: "subTabFinanceProfit",
+      income: "subTabFinanceIncome",
       ai: "subTabFinanceAi",
       ledger: "subTabFinanceLedger"
     }[k]), sub);
@@ -103,6 +322,7 @@ function switchFinanceSubTab(sub) {
   currentFinanceSubTab = sub;
   const map = {
     profit: ["subTabFinanceProfit", "financeProfitSubSection"],
+    income: ["subTabFinanceIncome", "financeIncomeSubSection"],
     ai: ["subTabFinanceAi", "financeAiSubSection"],
     ledger: ["subTabFinanceLedger", "financeLedgerSubSection"]
   };
@@ -115,12 +335,15 @@ function switchFinanceSubTab(sub) {
 
   initFinanceDefaultsOnce();
   if (typeof updateAdminDebugUI === "function") updateAdminDebugUI();
+  checkAccountingRetentionStatus(false);
   loadFinanceRates().then(() => {
     if (sub === "ai") {
       renderAccountingDrafts();
       loadWecomAccountingInbox(false);
     } else if (sub === "ledger") {
       loadAccountingLedger();
+    } else if (sub === "income") {
+      loadFinanceDailyIncome();
     } else if (sub === "profit") {
       loadFinanceProfitSummary();
     }
@@ -136,6 +359,8 @@ function initFinanceDefaultsOnce() {
   if (ledgerMonthEl && !ledgerMonthEl.value) ledgerMonthEl.value = month;
   const profitMonthEl = document.getElementById("profitMonthPicker");
   if (profitMonthEl && !profitMonthEl.value) profitMonthEl.value = month;
+  const incomeMonthEl = document.getElementById("incomeMonthFilter");
+  if (incomeMonthEl && !incomeMonthEl.value) incomeMonthEl.value = month;
   const aiDateEl = document.getElementById("accDefaultDateInput");
   if (aiDateEl && !aiDateEl.value) aiDateEl.value = date;
 }
@@ -215,6 +440,7 @@ async function saveMonthlyAccountingRate(monthKey, rateVal, recalcEntries = true
     renderAccountingDrafts();
     alert(`✅ 已保存 ${monthKey} 月汇率（1 ¥ = ${data.cny_to_rub} ₽）${recalcEntries ? `\n已同步重算当月 ${data.recalculated_count || 0} 笔人民币账目` : ""}`);
     if (currentFinanceSubTab === "profit") loadFinanceProfitSummary();
+    if (currentFinanceSubTab === "income") loadFinanceDailyIncome();
     if (currentFinanceSubTab === "ledger") loadAccountingLedger();
     return true;
   } catch (e) {
@@ -319,7 +545,7 @@ async function checkDuplicateHintsForDrafts(newDrafts) {
         Math.abs(Number(x.original_amount) - amt) <= Math.max(1, amt * 0.02)
       );
       if (dbMatch) {
-        warnings.push(`⚠️ 与库中同日账目疑似重复：${dbMatch.title} (${dbMatch.original_amount} ${dbMatch.currency})`);
+        warnings.push(`与库中同日账目疑似重复：${dbMatch.title} (${dbMatch.original_amount} ${dbMatch.currency})`);
       }
       const batchMatch = [...accountingDrafts, ...newDrafts.slice(0, idx)].find(x =>
         x !== d &&
@@ -329,7 +555,7 @@ async function checkDuplicateHintsForDrafts(newDrafts) {
         Math.abs(Number(x.original_amount) - amt) <= Math.max(1, amt * 0.02)
       );
       if (batchMatch) {
-        warnings.push(`⚠️ 与待确认列表中的「${batchMatch.title}」同日同金额，请确认是否文本+截图重复`);
+        warnings.push(`与待确认列表中的「${batchMatch.title}」同日同金额，请确认是否重复`);
       }
     }
     d.dup_warning = warnings.join("；");
@@ -342,17 +568,25 @@ function isAccTestModeOn() {
 
 function appendParsedItemsToDrafts(items, source, extra = {}) {
   const defaultTest = extra.is_test !== undefined ? Boolean(extra.is_test) : isAccTestModeOn();
+  const baseBatchId = extra.batch_id !== undefined
+    ? String(extra.batch_id || "")
+    : generateAccountingBatchId(source === "wecom_pull" ? "wc" : (source === "ai_image" ? "img" : "b"));
   const prepared = (items || []).map(it => {
     const occDate = /^\d{4}-\d{2}-\d{2}$/.test(String(it.occurred_date || "")) ? it.occurred_date : getMoscowNowParts().date;
     const currency = it.currency === "CNY" ? "CNY" : "RUB";
     const rate = currency === "CNY" ? getRateForDate(occDate) : 1;
+    const qty = normalizeAccQuantity(it.quantity);
+    const unit = String(it.unit || "").trim().slice(0, 16);
     return {
       _uid: "d_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7),
+      batch_id: baseBatchId,
       selected: true,
       is_test: defaultTest,
       entry_type: it.entry_type === "income" ? "income" : "expense",
       category: it.category || (it.entry_type === "income" ? "其他收入" : "杂项支出"),
       title: it.title || "",
+      quantity: qty,
+      unit,
       note: it.note || "",
       currency,
       original_amount: Number(it.original_amount || 0),
@@ -360,7 +594,7 @@ function appendParsedItemsToDrafts(items, source, extra = {}) {
       rate_locked: false,
       occurred_date: occDate,
       payment_channel: it.payment_channel || "",
-      handler: it.handler || extra.handler || "",
+      handler: sanitizeAccHandler(it.handler) || sanitizeAccHandler(extra.handler) || "",
       source,
       raw_text: it.raw_snippet || extra.raw_text || "",
       proof_url: extra.proof_url || "",
@@ -372,10 +606,17 @@ function appendParsedItemsToDrafts(items, source, extra = {}) {
       dup_warning: ""
     };
   });
-  return prepared;
+  // 若同批中仅识别出一个有效经手人，回填到同批空经手人行，避免被拆分成多批
+  const uniqueHandlers = Array.from(new Set(prepared.map(r => r.handler).filter(Boolean)));
+  if (uniqueHandlers.length === 1) {
+    prepared.forEach(r => {
+      if (!r.handler) r.handler = uniqueHandlers[0];
+    });
+  }
+  return assignSplitBatchIds(prepared, baseBatchId);
 }
 
-// 1) 智能合并按钮：输入框为空（或为上次语音自动回填原文）时启动/停止说话并自动拆账；输入框有手填/粘贴文字时直接 AI 批量拆账
+// 1) 智能合并按钮：输入框为空（或为上次自动回填原文）时启动/停止语音；输入框有手填/粘贴文字时直接 AI 拆账
 function syncAccSmartButtonLabel() {
   const btn = document.getElementById("btnAccSmartAction") || document.getElementById("btnAccVoiceMic");
   if (!btn) return;
@@ -383,7 +624,7 @@ function syncAccSmartButtonLabel() {
     btn.classList.add("recording");
     btn.classList.remove("btn-amber");
     btn.classList.add("btn-blue");
-    btn.textContent = "⏹️ 停止说话并自动 AI 拆账";
+    btn.innerHTML = `${accIco("stop")} 停止录音`;
     return;
   }
   btn.classList.remove("recording");
@@ -391,11 +632,11 @@ function syncAccSmartButtonLabel() {
   if (txt && txt !== accLastAutoTranscript) {
     btn.classList.remove("btn-blue");
     btn.classList.add("btn-amber");
-    btn.textContent = "✨ AI 批量拆分文字";
+    btn.innerHTML = `${accIco("sparkles")} AI 拆账`;
   } else {
     btn.classList.remove("btn-amber");
     btn.classList.add("btn-blue");
-    btn.textContent = "🎙️ 说话记账 / 粘贴文字拆账";
+    btn.innerHTML = `${accIco("mic")} 语音输入`;
   }
 }
 
@@ -431,21 +672,23 @@ async function parseAccountingTextBatch() {
     return;
   }
   if (btn) btn.disabled = true;
-  if (stEl) { stEl.style.color = "#2563eb"; stEl.textContent = "⏳ AI 正在批量拆解群聊内容并过滤闲聊..."; }
+  if (stEl) { stEl.style.color = "#2563eb"; stEl.textContent = "正在解析文字..."; }
   try {
     const res = await callParseAccountingApi({ mode: "parse_text", text });
     const drafts = appendParsedItemsToDrafts(res.items || [], "ai_text");
     await checkDuplicateHintsForDrafts(drafts);
     accountingDrafts.unshift(...drafts);
+    const mergedCount = reconcilePendingAccountingDraftBatches();
     renderAccountingDrafts();
     const ignoredCount = Array.isArray(res.ignored_lines) ? res.ignored_lines.length : 0;
     if (stEl) {
       stEl.style.color = "#15803D";
-      stEl.textContent = `✅ 解析完成（${res.provider || "AI"}）：提取 ${drafts.length} 笔账目` +
-        (ignoredCount ? `，已自动过滤 ${ignoredCount} 条闲聊` : "") + "，请在下方核对后入账。";
+      stEl.textContent = `已解析 ${drafts.length} 笔（${res.provider || "AI"}${formatAccTimingBadge(res)}）` +
+        (ignoredCount ? `，过滤 ${ignoredCount} 条闲聊` : "") +
+        (mergedCount ? "，已合并到同日同经手人批次" : "");
     }
   } catch (e) {
-    if (stEl) { stEl.style.color = "#dc2626"; stEl.textContent = "❌ " + (e.message || "解析失败"); }
+    if (stEl) { stEl.style.color = "#dc2626"; stEl.textContent = "解析失败：" + (e.message || ""); }
   } finally {
     if (btn) btn.disabled = false;
     syncAccSmartButtonLabel();
@@ -486,7 +729,7 @@ async function startAccVoiceMediaCapture() {
   if (accVoiceRecognizing) return;
   accVoiceUsingMedia = true;
   accVoiceChunks = [];
-  setAccVoiceUiState(true, "🎙️ 正在启动麦克风...", "#2563eb");
+  setAccVoiceUiState(true, "正在启动麦克风...", "#2563eb");
   try {
     accVoiceMediaStream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true }
@@ -516,7 +759,7 @@ async function startAccVoiceMediaCapture() {
         setAccVoiceUiState(false, "录音太短，请靠近麦克风重试", "#d97706");
         return;
       }
-      setAccVoiceUiState(false, "⏳ AI 正在识别语音并自动拆分账目...", "#2563eb");
+      setAccVoiceUiState(false, "正在识别语音并拆账...", "#2563eb");
       const smartBtn = document.getElementById("btnAccSmartAction");
       if (smartBtn) smartBtn.disabled = true;
       try {
@@ -530,10 +773,16 @@ async function startAccVoiceMediaCapture() {
         const drafts = appendParsedItemsToDrafts(res.items || [], "ai_voice", { raw_text: res.transcript || "" });
         await checkDuplicateHintsForDrafts(drafts);
         accountingDrafts.unshift(...drafts);
+        const mergedCount = reconcilePendingAccountingDraftBatches();
         renderAccountingDrafts();
-        setAccVoiceUiState(false, `✅ 语音已识别并自动拆账 ${drafts.length} 笔（${res.provider || "AI"}），请核对下方草稿（如需重拆可修改文本框文字后再点按钮）`, "#15803D");
+        setAccVoiceUiState(
+          false,
+          `语音已识别并拆账 ${drafts.length} 笔（${res.provider || "AI"}${formatAccTimingBadge(res)}）` +
+            (mergedCount ? "，已合并到同日同经手人批次" : ""),
+          "#15803D"
+        );
       } catch (e) {
-        setAccVoiceUiState(false, "⚠️ " + (e.message || "语音直传解析失败，可改用键盘语音输入到文本框后再点拆账"), "#dc2626");
+        setAccVoiceUiState(false, "语音解析失败：" + (e.message || ""), "#dc2626");
       } finally {
         if (smartBtn) smartBtn.disabled = false;
         syncAccSmartButtonLabel();
@@ -541,11 +790,11 @@ async function startAccVoiceMediaCapture() {
     };
     accVoiceMediaRecorder.start(250);
     accVoiceRecognizing = true;
-    setAccVoiceUiState(true, "🎙️ 请开始说话（例：老张买牛肉 4200 卢布，微信买八角 160 元），说完点结束将自动拆账", "#dc2626");
+    setAccVoiceUiState(true, "正在录音，说完点击「停止录音」...", "#dc2626");
   } catch (e) {
     accVoiceUsingMedia = false;
     accVoiceRecognizing = false;
-    setAccVoiceUiState(false, "无法开启麦克风权限，请用手机键盘语音输入到文本框后再点「✨ AI 批量拆分文字」", "#dc2626");
+    setAccVoiceUiState(false, "无法开启麦克风权限，请检查浏览器权限或直接输入文字", "#dc2626");
   }
 }
 
@@ -565,7 +814,7 @@ function toggleAccountingVoiceCapture() {
   }
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) {
-    setAccVoiceUiState(false, "当前浏览器不支持麦克风，请用手机键盘语音听写到文本框后点「✨ AI 批量拆分」", "#d97706");
+    setAccVoiceUiState(false, "当前浏览器不支持麦克风，请直接输入文字后点「AI 拆账」", "#d97706");
     return;
   }
   accVoiceRecognition = new SR();
@@ -573,7 +822,7 @@ function toggleAccountingVoiceCapture() {
   accVoiceRecognition.interimResults = true;
   accVoiceRecognition.onstart = () => {
     accVoiceRecognizing = true;
-    setAccVoiceUiState(true, "🎙️ 正在聆听（说完自动识别）...", "#dc2626");
+    setAccVoiceUiState(true, "正在录音...", "#dc2626");
   };
   accVoiceRecognition.onresult = ev => {
     let txt = "";
@@ -616,18 +865,24 @@ async function handleAccountingImageFiles(inputEl) {
   const stEl = document.getElementById("accAiStatus");
   let successDrafts = 0;
   let dupBlocked = 0;
+  let completed = 0;
+  let failedCount = 0;
+  const tStart = Date.now();
 
-  for (let i = 0; i < files.length; i++) {
-    const file = files[i];
-    if (stEl) {
-      stEl.style.color = "#2563eb";
-      stEl.textContent = `⏳ 正在处理第 ${i + 1}/${files.length} 张凭证（压缩 + 哈希校验 + AI 识图）...`;
-    }
+  if (stEl) {
+    stEl.style.color = "#2563eb";
+    stEl.textContent = `正在处理 ${files.length} 张图片凭证...`;
+  }
+
+  await runAccPool(files, 3, async (file, i) => {
     try {
       const compressed = await compressImageFile(file, 1100, false);
-      const sha256 = await computeBlobSha256(compressed);
+      const [sha256, imgB64] = await Promise.all([
+        computeBlobSha256(compressed),
+        blobToBase64Pure(compressed)
+      ]);
 
-      // 查重：若账本已有同哈希图片，提醒并跳过或标记
+      // 查重：若账本已有同哈希图片，提醒并跳过
       let alreadyExists = false;
       try {
         const chk = await authFetch(`${SUPABASE_URL}/accounting_entries?proof_sha256=eq.${sha256}&select=id,occurred_date,title,original_amount,currency&limit=1`, { headers: HEADERS });
@@ -641,22 +896,26 @@ async function handleAccountingImageFiles(inputEl) {
           }
         }
       } catch (e) {}
-      if (alreadyExists) continue;
+      if (alreadyExists) return;
 
-      const proofUrl = await uploadImageToSupabase(compressed, "accounting", "receipt", false);
-      const imgB64 = await blobToBase64Pure(compressed);
-      const res = await callParseAccountingApi({
-        mode: "parse_image",
-        image_base64: imgB64,
-        mime_type: compressed.type || "image/jpeg"
-      });
+      // 上传小票与 AI 识图并行执行，省去一半等待时间
+      const [proofUrl, res] = await Promise.all([
+        uploadImageToSupabase(compressed, "accounting", "receipt", false),
+        callParseAccountingApi({
+          mode: "parse_image",
+          image_base64: imgB64,
+          mime_type: compressed.type || "image/jpeg"
+        })
+      ]);
+
+      const imgBatchId = generateAccountingBatchId("img");
       const drafts = appendParsedItemsToDrafts(res.items || [], "ai_image", {
+        batch_id: imgBatchId,
         proof_url: proofUrl,
         proof_sha256: sha256,
         raw_text: `图片凭证: ${file.name}`
       });
       if (!drafts.length) {
-        // 即便没识出，也建一条待完善草稿保留原图
         drafts.push(...appendParsedItemsToDrafts([{
           entry_type: "expense",
           category: "杂项支出",
@@ -665,68 +924,98 @@ async function handleAccountingImageFiles(inputEl) {
           original_amount: 0,
           needs_review: true,
           review_reason: "AI 未看清图片金额，请人工补全"
-        }], "ai_image", { proof_url: proofUrl, proof_sha256: sha256 }));
+        }], "ai_image", { batch_id: imgBatchId, proof_url: proofUrl, proof_sha256: sha256 }));
       }
       await checkDuplicateHintsForDrafts(drafts);
       accountingDrafts.unshift(...drafts);
+      reconcilePendingAccountingDraftBatches();
       successDrafts += drafts.length;
       renderAccountingDrafts();
     } catch (e) {
+      failedCount++;
       if (stEl) {
         stEl.style.color = "#dc2626";
-        stEl.textContent = `⚠️ 第 ${i + 1} 张处理失败：${e.message || ""}`;
+        stEl.textContent = `第 ${i + 1} 张（${file.name}）处理失败：${e.message || ""}`;
+      }
+    } finally {
+      completed++;
+      if (stEl && completed < files.length) {
+        stEl.style.color = "#2563eb";
+        stEl.textContent = `图片处理中（${completed}/${files.length}，已提取 ${successDrafts} 笔）...`;
       }
     }
-  }
+  });
 
   if (stEl) {
+    const sec = ((Date.now() - tStart) / 1000).toFixed(1);
     stEl.style.color = successDrafts > 0 ? "#15803D" : "#d97706";
-    stEl.textContent = `✅ 图片识图结束：共提取 ${successDrafts} 笔草稿` + (dupBlocked ? `，拦截 ${dupBlocked} 张重复凭证` : "") + "。";
+    stEl.textContent = `识图完成（${sec}s）：提取 ${successDrafts} 笔草稿` +
+      (dupBlocked ? `，跳过 ${dupBlocked} 张重复凭证` : "") +
+      (failedCount ? `，${failedCount} 张失败` : "");
   }
 }
 
 // 4) 从企业微信群拉取待记账消息
+function syncWecomPendingBadge(count, customText = "") {
+  const badge = document.getElementById("wecomPendingCountBadge");
+  if (!badge) return;
+  if (customText) {
+    badge.textContent = customText;
+    badge.classList.remove("has-items");
+    return;
+  }
+  const n = Number(count || 0);
+  badge.textContent = String(n);
+  badge.classList.toggle("has-items", n > 0);
+}
+
 async function loadWecomAccountingInbox(showToast = true) {
   const box = document.getElementById("wecomInboxList");
-  const badge = document.getElementById("wecomPendingCountBadge");
+  const wrap = document.getElementById("wecomInboxWrap");
   if (!box) return false;
   try {
     const res = await authFetch(`${SUPABASE_URL}/wecom_accounting_inbox?status=eq.pending&order=msg_time.desc&limit=50`, {
       headers: HEADERS
     });
     if (res.status === 404) {
-      if (badge) badge.textContent = "未建表";
-      box.innerHTML = `<div style="font-size:12.5px;color:#92400E;padding:8px;">请先在 Supabase SQL Editor 执行 <code>supabase_upgrade_v14_accounting.sql</code> 以启用企业微信群拉取池。</div>`;
+      syncWecomPendingBadge(0, "未建表");
+      if (wrap) wrap.style.display = "block";
+      box.innerHTML = `<div style="font-size:12.5px;color:#92400E;padding:6px 0;">请先执行 <code>supabase_upgrade_v14_accounting.sql</code></div>`;
       return false;
     }
     if (!res.ok) {
-      box.innerHTML = `<div style="font-size:12.5px;color:#b91c1c;padding:8px;">拉取失败 HTTP ${res.status}</div>`;
+      if (wrap) wrap.style.display = "block";
+      box.innerHTML = `<div style="font-size:12.5px;color:#b91c1c;padding:6px 0;">拉取失败 HTTP ${res.status}</div>`;
       return false;
     }
     wecomInboxItems = await res.json();
-    if (badge) badge.textContent = `${wecomInboxItems.length} 条待拉取`;
+    syncWecomPendingBadge(wecomInboxItems.length);
     renderWecomInboxList();
     if (showToast) {
       const stEl = document.getElementById("accAiStatus");
       if (stEl) {
         stEl.style.color = "#2563eb";
-        stEl.textContent = `🔄 已从企业微信待记账池拉取最新消息：当前共 ${wecomInboxItems.length} 条待处理。`;
+        stEl.textContent = `企微待处理消息：${wecomInboxItems.length} 条`;
       }
     }
     return true;
   } catch (e) {
-    box.innerHTML = `<div style="font-size:12.5px;color:#b91c1c;padding:8px;">网络异常：${escHtml(e.message || "")}</div>`;
+    if (wrap) wrap.style.display = "block";
+    box.innerHTML = `<div style="font-size:12.5px;color:#b91c1c;padding:6px 0;">网络异常：${escHtml(e.message || "")}</div>`;
     return false;
   }
 }
 
 function renderWecomInboxList() {
   const box = document.getElementById("wecomInboxList");
+  const wrap = document.getElementById("wecomInboxWrap");
   if (!box) return;
   if (!wecomInboxItems.length) {
-    box.innerHTML = `<div style="font-size:12.5px;color:#786452;padding:8px 0;">暂无待处理的企业微信群消息。在企微内部群 <b>@记账机器人</b> 发送文字或小票图后，点右上角「🔄 拉取并 AI 解析企微消息」即可一步拉取并拆账。</div>`;
+    box.innerHTML = "";
+    if (wrap) wrap.style.display = "none";
     return;
   }
+  if (wrap) wrap.style.display = "block";
   box.innerHTML = wecomInboxItems.map(it => {
     const timeStr = new Date(it.msg_time).toLocaleString("zh-CN", { timeZone: "Europe/Moscow", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
     return `
@@ -737,7 +1026,7 @@ function renderWecomInboxList() {
             <div style="font-size:12px;color:#786452;margin-bottom:2px;">
               <b>${escHtml(it.sender_name || "企微成员")}</b> · ${escHtml(timeStr)} MSK ·
               <span class="ai-sketch-chip" style="padding:1px 6px;font-size:11px;">${it.msg_type === "image" ? "图片" : (it.msg_type === "mixed" ? "图文" : "文字")}</span>
-              ${it.is_test ? `<span class="ai-sketch-chip" style="background:#FEF3C7;color:#92400E;border-color:#F59E0B;padding:1px 6px;font-size:11px;">🧪 测试</span>` : ""}
+              ${it.is_test ? `<span class="ai-sketch-chip" style="background:#FEF3C7;color:#92400E;border-color:#F59E0B;padding:1px 6px;font-size:11px;">${accIco("flask", "ui-ico sm")} 测试</span>` : ""}
               ${it.chat_id ? `<span style="font-size:11px;color:#94a3b8;">群ID: ${escHtml(it.chat_id)}</span>` : ""}
             </div>
             ${it.content ? `<div style="font-size:13px;color:#2C1E14;word-break:break-word;">${escHtml(it.content)}</div>` : ""}
@@ -759,8 +1048,7 @@ async function ignoreWecomInboxItem(id) {
   });
   if (res.ok) {
     wecomInboxItems = wecomInboxItems.filter(x => x.id !== id);
-    const badge = document.getElementById("wecomPendingCountBadge");
-    if (badge) badge.textContent = `${wecomInboxItems.length} 条待拉取`;
+    syncWecomPendingBadge(wecomInboxItems.length);
     renderWecomInboxList();
   }
 }
@@ -772,7 +1060,7 @@ async function pullAndParseWecomInbox() {
   if (btn) btn.disabled = true;
   if (stEl) {
     stEl.style.color = "#2563eb";
-    stEl.textContent = "🔄 正在拉取企业微信待记账消息...";
+    stEl.textContent = "正在拉取企微消息...";
   }
   try {
     const ok = await loadWecomAccountingInbox(false);
@@ -780,7 +1068,7 @@ async function pullAndParseWecomInbox() {
     if (!wecomInboxItems.length) {
       if (stEl) {
         stEl.style.color = "#64748b";
-        stEl.textContent = "🔄 已检查企业微信待记账池：当前暂无新的待处理消息。";
+        stEl.textContent = "暂无新的企微待处理消息";
       }
       return;
     }
@@ -795,25 +1083,47 @@ async function parseSelectedWecomInbox(opts = {}) {
   const checkedIds = Array.from(document.querySelectorAll(".wecom-inbox-chk:checked")).map(el => Number(el.value));
   if (!checkedIds.length) { alert("请先勾选至少一条企微消息"); return; }
   const selected = wecomInboxItems.filter(x => checkedIds.includes(x.id));
+  // 统一在上方文本框呈现拉取到的企微消息内容
+  const previewText = selected
+    .map(m => {
+      const sender = sanitizeAccHandler(m.sender_name);
+      const body = String(m.content || "").trim() || (m.media_url ? "[图片凭证]" : "");
+      return body ? `${sender ? sender + "：" : ""}${body}` : "";
+    })
+    .filter(Boolean)
+    .join("\n");
+  const boxEl = document.getElementById("accBatchTextInput");
+  if (boxEl && previewText) {
+    boxEl.value = previewText;
+    accLastAutoTranscript = previewText.trim();
+    syncAccSmartButtonLabel();
+  }
   const stEl = document.getElementById("accAiStatus");
   const btn = opts.skipButtonToggle ? null : (document.getElementById("btnPullAndParseWecom") || document.getElementById("btnParseWecomSelected"));
   if (btn) btn.disabled = true;
 
   let added = 0;
   let skippedInDraft = 0;
+  let doneCount = 0;
+  const tStart = Date.now();
   try {
-    for (let i = 0; i < selected.length; i++) {
-      const msg = selected[i];
-      // 若已存在同 inbox_id 的草稿则跳过
+    const toParse = [];
+    for (const msg of selected) {
       if (accountingDrafts.some(d => d.wecom_inbox_id === msg.id)) {
         skippedInDraft++;
-        continue;
+      } else {
+        toParse.push(msg);
       }
-      if (stEl) {
-        stEl.style.color = "#2563eb";
-        stEl.textContent = `⏳ 正在 AI 解析企微消息 (${i + 1}/${selected.length})...`;
-      }
+    }
+
+    if (toParse.length && stEl) {
+      stEl.style.color = "#2563eb";
+      stEl.textContent = `正在解析 ${toParse.length} 条企微消息...`;
+    }
+
+    const batchDraftGroups = await runAccPool(toParse, 3, async (msg) => {
       const msgDate = new Date(new Date(msg.msg_time).getTime() + 3 * 3600 * 1000).toISOString().slice(0, 10);
+      const safeSenderName = sanitizeAccHandler(msg.sender_name);
       let res;
       if (msg.media_url) {
         res = await callParseAccountingApi({
@@ -825,12 +1135,14 @@ async function parseSelectedWecomInbox(opts = {}) {
       } else {
         res = await callParseAccountingApi({
           mode: "parse_text",
-          text: `${msg.sender_name ? msg.sender_name + "：" : ""}${msg.content || ""}`,
+          text: `${safeSenderName ? safeSenderName + "：" : ""}${msg.content || ""}`,
           default_date: msgDate
         });
       }
+      const msgBatchId = generateAccountingBatchId("wc");
       const drafts = appendParsedItemsToDrafts(res.items || [], "wecom_pull", {
-        handler: msg.sender_name || "",
+        batch_id: msgBatchId,
+        handler: safeSenderName,
         raw_text: msg.content || "",
         proof_url: msg.media_url || "",
         proof_sha256: msg.media_sha256 || "",
@@ -849,7 +1161,8 @@ async function parseSelectedWecomInbox(opts = {}) {
           needs_review: true,
           review_reason: "未能从该企微消息识别金额，请核对或点忽略"
         }], "wecom_pull", {
-          handler: msg.sender_name || "",
+          batch_id: msgBatchId,
+          handler: safeSenderName,
           raw_text: msg.content || "",
           proof_url: msg.media_url || "",
           proof_sha256: msg.media_sha256 || "",
@@ -858,23 +1171,37 @@ async function parseSelectedWecomInbox(opts = {}) {
           is_test: Boolean(msg.is_test) || isAccTestModeOn()
         }));
       }
-      await checkDuplicateHintsForDrafts(drafts);
-      accountingDrafts.unshift(...drafts);
-      added += drafts.length;
+      doneCount++;
+      if (stEl && doneCount < toParse.length) {
+        stEl.style.color = "#2563eb";
+        stEl.textContent = `企微消息解析中 (${doneCount}/${toParse.length})...`;
+      }
+      return drafts;
+    });
+
+    const allNewDrafts = batchDraftGroups.flat();
+    let mergedCount = 0;
+    if (allNewDrafts.length) {
+      await checkDuplicateHintsForDrafts(allNewDrafts);
+      accountingDrafts.unshift(...allNewDrafts);
+      mergedCount = reconcilePendingAccountingDraftBatches();
+      added = allNewDrafts.length;
     }
     renderAccountingDrafts();
     if (stEl) {
+      const sec = ((Date.now() - tStart) / 1000).toFixed(1);
       if (added === 0 && skippedInDraft > 0) {
         stEl.style.color = "#2563eb";
-        stEl.textContent = `ℹ️ 已检查 ${selected.length} 条企微消息，均已在下方草稿区中，未重复解析。`;
+        stEl.textContent = `已检查 ${selected.length} 条企微消息，均已在草稿区`;
       } else {
         stEl.style.color = "#15803D";
-        stEl.textContent = `✅ 已拉取并解析 ${added} 笔企微账目到下方待确认区` +
-          (skippedInDraft ? `（跳过 ${skippedInDraft} 条已在草稿中的消息）` : "") + "！";
+        stEl.textContent = `已拉取并解析 ${added} 笔企微账目（${sec}s）` +
+          (mergedCount ? "，已合并到同日同经手人批次" : "") +
+          (skippedInDraft ? `，跳过 ${skippedInDraft} 条重复` : "");
       }
     }
   } catch (e) {
-    if (stEl) { stEl.style.color = "#dc2626"; stEl.textContent = "❌ 解析企微消息出错：" + (e.message || ""); }
+    if (stEl) { stEl.style.color = "#dc2626"; stEl.textContent = "解析企微消息出错：" + (e.message || ""); }
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -905,9 +1232,28 @@ async function insertSampleWecomMessage() {
 }
 
 // 5) 手工加一笔草稿 & 渲染/提交待确认区
+function parseChineseSmallQty(token) {
+  const s = String(token || "").trim();
+  if (!s) return null;
+  if (/^\d+(?:\.\d+)?$/.test(s)) {
+    const n = parseFloat(s);
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 1000) / 1000 : null;
+  }
+  const map = { "半": 0.5, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10 };
+  if (Object.prototype.hasOwnProperty.call(map, s)) return map[s];
+  if (/^十[一二三四五六七八九]$/.test(s)) return 10 + (map[s[1]] || 0);
+  if (/^[二三四五六七八九]十[一二三四五六七八九]?$/.test(s)) {
+    return (map[s[0]] || 0) * 10 + (s[2] ? (map[s[2]] || 0) : 0);
+  }
+  return null;
+}
+
 function parseLocalQuickAccountingLine(rawLine, defaultDate) {
-  let work = String(rawLine || "").trim();
-  const rawText = work;
+  let work = String(rawLine || "").trim()
+    .replace(/@记账小珊[ \t\u2005]*/g, "")
+    .replace(/^\s*(?:@[^\s\u2005]+[ \t\u2005]*)+/, "")
+    .trim();
+  const rawText = String(rawLine || "").trim();
   let occDate = defaultDate;
 
   // 提取可选 YYYY-MM-DD 日期，避免把年份当金额
@@ -961,26 +1307,8 @@ function parseLocalQuickAccountingLine(rawLine, defaultDate) {
   const isIncome = /(?:收入|收款|转入|进账|结款|结算|团餐|包桌|退款|废油|返现)/.test(rawText) && !/(?:买|采购|付|支付|交|报销|运费)/.test(rawText);
   const entryType = isIncome ? "income" : "expense";
 
-  let category = entryType === "income" ? "其他收入" : "食材采购";
-  if (entryType === "income") {
-    if (/(?:团餐|对公)/.test(rawText)) category = "团餐/对公转账";
-    else if (/(?:外卖|平台|yandex|яндекс)/i.test(rawText)) category = "外卖平台结算";
-    else if (/(?:包桌|堂食)/.test(rawText)) category = "堂食补充/包桌";
-    else if (/(?:废油|杂项)/.test(rawText)) category = "废油/杂项收入";
-  } else {
-    if (/(?:可乐|饮料|酒|啤酒|白酒|矿泉水|茶|饮品|果汁)/.test(rawText)) category = "酒水饮料";
-    else if (/(?:水电|电费|水费|燃气|煤气|暖气|网费|话费)/.test(rawText)) category = "水电燃气";
-    else if (/(?:房租|物业|押金|租金)/.test(rawText)) category = "房租物业";
-    else if (/(?:工资|薪水|发薪|奖金|提成|社保)/.test(rawText)) category = "员工工资";
-    else if (/(?:打包盒|餐盒|筷子|勺子|纸巾|袋子|耗材|包装|手套|保鲜膜|垃圾袋)/.test(rawText)) category = "耗材包装";
-    else if (/(?:国内|运费|物流|快递|空运|海运|花椒|八角|底料|调料|清关)/.test(rawText)) category = "国内采购与物流";
-    else if (/(?:维修|修理|换件|配件|设备|冰箱|灶|油烟机)/.test(rawText)) category = "设备维修";
-    else if (/(?:广告|推广|传单|营销|活动)/.test(rawText)) category = "营销推广";
-    else if (/(?:牛肉|猪肉|羊肉|鸡|鸭|鱼|虾|肉|菜|青菜|土豆|洋葱|米|面|油|葱|姜|蒜|蛋|豆腐|菌|菇|食材|买菜|水果)/.test(rawText)) category = "食材采购";
-    else category = "杂项支出";
-  }
-
-  let paymentChannel = currency === "CNY" ? "微信" : "Сбер";
+  // 支付渠道：仅在原文明确提及时识别，未提及留空（不默认填 Сбер 或 微信）
+  let paymentChannel = "";
   if (/(?:сбер|sber|绿卡)/i.test(rawText)) paymentChannel = "Сбер";
   else if (/(?:т-банк|t-bank|tbank|тинькофф|tinkoff|黄卡)/i.test(rawText)) paymentChannel = "Т-Банк";
   else if (/(?:微信|wechat)/i.test(rawText)) paymentChannel = "微信";
@@ -988,21 +1316,121 @@ function parseLocalQuickAccountingLine(rawLine, defaultDate) {
   else if (/(?:现金|cash|нал)/i.test(rawText)) paymentChannel = "现金";
   else if (/(?:对公|公户|公司账)/.test(rawText)) paymentChannel = "对公";
 
+  // 提取经手人（显式标注优先，其次「人名 + 采购/购买动词」主语）
+  let handler = "";
+  const explicitHandlerRe = /(?:^|[\s，,。；;、])(?:经手人|经办人|采购人|报销人|付款人)\s*[:：]?\s*([^\s，,。；;、\d]{1,12})/;
+  const explicitHandlerMatch = work.match(explicitHandlerRe);
+  if (explicitHandlerMatch) {
+    handler = sanitizeAccHandler(explicitHandlerMatch[1]);
+    work = work.replace(explicitHandlerMatch[0], " ");
+  }
+
+  let hadPurchaseVerb = false;
+  const nonHandlerSubjectRe = /^(?:今天|今日|昨天|昨日|前天|刚才|刚|又|也|另|另外|顺便|一共|总共|合计|门店|店里|厨房|后厨|前台|公司|我们|大家|微信|支付宝|现金|对公|公户|绿卡|黄卡|刷卡|转账|扫码|线上|线下|本地|国内|淘宝|拼多多|1688|sber|сбер|tbank|tinkoff)$/i;
+  const subjectVerbRe = /^\s*([\u4e00-\u9fa5A-Za-z]{1,8}?)(?:[\s]*(?:今天|今日|昨天|昨日|刚才|刚|又|也|帮|去|在[\u4e00-\u9fa5A-Za-z0-9]{1,8}))*[\s]*(?:采购了|购买了|订购了|支付了|报销了|垫付了|买了|购入了|订了|付了|交了|花了|采购|购买|购入|买)\s*/;
+  const leadVerbRe = /^\s*(?:今天|今日|昨天|昨日|刚才|刚|又|也|另外|顺便|微信|支付宝|现金|对公|绿卡|黄卡)?[\s]*(?:采购了|购买了|订购了|支付了|报销了|垫付了|买了|购入了|订了|付了|交了|花了|采购|购买|购入|买)\s*/;
+
+  const lvMatch = work.match(leadVerbRe);
+  if (lvMatch && lvMatch[0].trim()) {
+    const restAfterLead = work.slice(lvMatch[0].length).trim();
+    if (restAfterLead) {
+      hadPurchaseVerb = true;
+      work = restAfterLead;
+    }
+  } else {
+    const svMatch = work.match(subjectVerbRe);
+    if (svMatch) {
+      const candidate = String(svMatch[1] || "").trim();
+      const restAfterVerb = work.slice(svMatch[0].length).trim();
+      if (candidate && restAfterVerb) {
+        hadPurchaseVerb = true;
+        if (!handler && !nonHandlerSubjectRe.test(candidate)) {
+          handler = sanitizeAccHandler(candidate);
+        }
+        work = restAfterVerb;
+      }
+    }
+  }
+
+  // 提取数量与单位
+  let quantity = null;
+  let unit = "";
+  const unitGroup = "公斤|千克|毫升|厘米|kg|ml|cm|斤|两|克|吨|升|箱|盒|包|袋|瓶|桶|罐|件|条|只|根|颗|粒|把|捆|打|套|台|辆|张|块|片|支|双|副|对|组|批|份|碗|盘|个|架|艘|座|棵|朵|串|排|提|板|卷|米|g|l|m";
+  const qtyNumGroup = "(?:\\d+(?:\\.\\d+)?|[二三四五六七八九]?十[一二三四五六七八九]?|[半一二两三四五六七八九十])";
+
+  // A) 前置「数量 + 单位 + 品名」（如 3箱鸡蛋 / 一条大恐龙 / 2.5公斤牛肉）
+  const leadingQtyRe = new RegExp(`^\\s*(${qtyNumGroup})\\s*(${unitGroup})\\s*(.+)$`, "i");
+  // B) 后置「品名 + 数量 + 单位」（如 鸡肉123公斤 / 玉米 1箱）
+  const trailingQtyRe = new RegExp(`^(.+?)\\s*(${qtyNumGroup})\\s*(${unitGroup})\\s*$`, "i");
+  // C) 口语省略“1”的「动词 + 量词 + 品名」（如 买了个大飞机 -> 个大飞机）
+  const impliedOneRe = /^(个|条|只|箱|盒|包|袋|瓶|桶|罐|件|根|把|捆|套|台|辆|张|支|双|副|份|架|提|板|卷)\s*(.+)$/;
+
+  work = work.replace(/\s+/g, " ").trim();
+  const lqm = work.match(leadingQtyRe);
+  if (lqm && lqm[3] && lqm[3].trim()) {
+    const parsedQ = parseChineseSmallQty(lqm[1]);
+    if (parsedQ) {
+      quantity = parsedQ;
+      unit = lqm[2];
+      work = lqm[3].trim();
+    }
+  } else {
+    const tqm = work.match(trailingQtyRe);
+    if (tqm && tqm[1] && tqm[1].trim()) {
+      const parsedQ = parseChineseSmallQty(tqm[2]);
+      if (parsedQ) {
+        quantity = parsedQ;
+        unit = tqm[3];
+        work = tqm[1].trim();
+      }
+    } else if (hadPurchaseVerb) {
+      const iom = work.match(impliedOneRe);
+      if (iom && iom[2] && iom[2].trim()) {
+        quantity = 1;
+        unit = iom[1];
+        work = iom[2].trim();
+      }
+    }
+  }
+
   const cleanTitle = work
     .replace(/\s+/g, " ")
     .replace(/^[\s:：\-—，,。；;、]+|[\s:：\-—，,。；;、]+$/g, "")
     .trim() || rawText;
+
+  const catBasis = `${cleanTitle} ${rawText}`;
+  let category = entryType === "income" ? "其他收入" : "食材采购";
+  if (entryType === "income") {
+    if (/(?:团餐|对公)/.test(catBasis)) category = "团餐/对公转账";
+    else if (/(?:外卖|平台|yandex|яндекс)/i.test(catBasis)) category = "外卖平台结算";
+    else if (/(?:包桌|堂食)/.test(catBasis)) category = "堂食补充/包桌";
+    else if (/(?:废油|杂项)/.test(catBasis)) category = "废油/杂项收入";
+  } else {
+    if (/(?:可乐|饮料|酒|啤酒|白酒|矿泉水|茶|饮品|果汁)/.test(catBasis)) category = "酒水饮料";
+    else if (/(?:水电|电费|水费|燃气|煤气|暖气|网费|话费)/.test(catBasis)) category = "水电燃气";
+    else if (/(?:房租|物业|押金|租金)/.test(catBasis)) category = "房租物业";
+    else if (/(?:工资|薪水|发薪|奖金|提成|社保)/.test(catBasis)) category = "员工工资";
+    else if (/(?:打包盒|餐盒|筷子|勺子|纸巾|袋子|耗材|包装|手套|保鲜膜|垃圾袋)/.test(catBasis)) category = "耗材包装";
+    else if (/(?:国内|运费|物流|快递|空运|海运|花椒|八角|底料|调料|清关)/.test(catBasis)) category = "国内采购与物流";
+    else if (/(?:维修|修理|换件|配件|设备|冰箱|灶|油烟机)/.test(catBasis)) category = "设备维修";
+    else if (/(?:广告|推广|传单|营销|活动)/.test(catBasis)) category = "营销推广";
+    else if (/(?:牛肉|猪肉|羊肉|鸡|鸭|鱼|虾|肉|菜|青菜|土豆|洋葱|米|面|油|葱|姜|蒜|蛋|豆腐|菌|菇|食材|买菜|水果)/.test(catBasis)) category = "食材采购";
+    else category = "杂项支出";
+  }
 
   const rate = currency === "CNY" ? getRateForDate(occDate) : 1;
   const roundedAmt = Number.isFinite(amount) && amount > 0 ? Math.round(amount * 100) / 100 : 0;
 
   return {
     _uid: "d_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7),
+    batch_id: "",
     selected: true,
     is_test: isAccTestModeOn(),
     entry_type: entryType,
     category,
     title: cleanTitle,
+    quantity,
+    unit,
     note: "",
     currency,
     original_amount: roundedAmt,
@@ -1010,7 +1438,7 @@ function parseLocalQuickAccountingLine(rawLine, defaultDate) {
     rate_locked: false,
     occurred_date: occDate,
     payment_channel: paymentChannel,
-    handler: "",
+    handler,
     source: "manual",
     raw_text: rawText,
     proof_url: "",
@@ -1032,32 +1460,40 @@ async function addBlankAccountingDraft() {
 
   if (rawInput) {
     const lines = rawInput.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-    const drafts = lines.map(line => parseLocalQuickAccountingLine(line, d));
+    const manualBatchId = lines.length > 1 ? generateAccountingBatchId("man") : "";
+    const drafts = assignSplitBatchIds(
+      lines.map(line => ({ ...parseLocalQuickAccountingLine(line, d), batch_id: manualBatchId })),
+      manualBatchId
+    );
     await checkDuplicateHintsForDrafts(drafts);
     accountingDrafts.unshift(...drafts);
+    reconcilePendingAccountingDraftBatches();
     if (inputEl) inputEl.value = "";
     renderAccountingDrafts();
     if (stEl) {
       stEl.style.color = "#15803D";
-      stEl.textContent = `✅ 已按输入内容快速填入 ${drafts.length} 笔手工草稿（本地解析，未调用 AI）。复杂多人群聊请点「✨ AI 批量拆分文字」。`;
+      stEl.textContent = `已填入 ${drafts.length} 笔手工草稿`;
     }
     return;
   }
 
   accountingDrafts.unshift({
     _uid: "d_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7),
+    batch_id: "",
     selected: true,
     is_test: isAccTestModeOn(),
     entry_type: "expense",
     category: "食材采购",
     title: "",
+    quantity: null,
+    unit: "",
     note: "",
     currency: "RUB",
     original_amount: 0,
     fx_rate: 1,
     rate_locked: false,
     occurred_date: d,
-    payment_channel: "Сбер",
+    payment_channel: "",
     handler: "",
     source: "manual",
     raw_text: "",
@@ -1072,16 +1508,27 @@ async function addBlankAccountingDraft() {
   renderAccountingDrafts();
 }
 
+function detachDraftIfBatchSplitDiverged(d) {
+  if (!d) return;
+  reconcilePendingAccountingDraftBatches(false);
+}
+
 function updateAccountingDraft(uid, field, val) {
   const d = accountingDrafts.find(x => x._uid === uid);
   if (!d) return;
   if (field === "selected") {
     d.selected = Boolean(val);
+    updateDraftSummaryBar();
+    updateDraftBatchTotalBadge(d.batch_id);
+  } else if (field === "is_test") {
+    d.is_test = Boolean(val);
+    reconcilePendingAccountingDraftBatches(true);
+    return;
   } else if (field === "entry_type") {
     d.entry_type = val === "income" ? "income" : "expense";
     const validCats = d.entry_type === "income" ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
     if (!validCats.includes(d.category)) d.category = validCats[0];
-    renderAccountingDrafts();
+    reconcilePendingAccountingDraftBatches(true);
     return;
   } else if (field === "currency") {
     d.currency = val === "CNY" ? "CNY" : "RUB";
@@ -1094,12 +1541,25 @@ function updateAccountingDraft(uid, field, val) {
     if (d.currency === "CNY" && !d.rate_locked) {
       d.fx_rate = getRateForDate(val);
     }
-    renderAccountingDrafts();
+    reconcilePendingAccountingDraftBatches(true);
+    return;
+  } else if (field === "quantity") {
+    d.quantity = normalizeAccQuantity(val);
+    const upEl = document.getElementById(`draftUp_${uid}`);
+    if (upEl) upEl.textContent = formatAccUnitPrice(d.original_amount, d.quantity, d.unit, d.currency) || "—";
+    return;
+  } else if (field === "unit") {
+    d.unit = String(val || "").trim().slice(0, 16);
+    const upEl = document.getElementById(`draftUp_${uid}`);
+    if (upEl) upEl.textContent = formatAccUnitPrice(d.original_amount, d.quantity, d.unit, d.currency) || "—";
     return;
   } else if (field === "original_amount") {
     d.original_amount = Math.max(0, Number(val || 0));
     const rubEl = document.getElementById(`draftRub_${uid}`);
     if (rubEl) rubEl.textContent = fmtRub(d.currency === "CNY" ? d.original_amount * d.fx_rate : d.original_amount);
+    const upEl = document.getElementById(`draftUp_${uid}`);
+    if (upEl) upEl.textContent = formatAccUnitPrice(d.original_amount, d.quantity, d.unit, d.currency) || "—";
+    updateDraftBatchTotalBadge(d.batch_id);
     updateDraftSummaryBar();
     return;
   } else if (field === "fx_rate") {
@@ -1107,11 +1567,105 @@ function updateAccountingDraft(uid, field, val) {
     d.rate_locked = true;
     const rubEl = document.getElementById(`draftRub_${uid}`);
     if (rubEl) rubEl.textContent = fmtRub(d.currency === "CNY" ? d.original_amount * d.fx_rate : d.original_amount);
+    updateDraftBatchTotalBadge(d.batch_id);
     updateDraftSummaryBar();
     return;
   } else {
     d[field] = val;
   }
+}
+
+function updateDraftBatchTotalBadge(batchId) {
+  if (!batchId) return;
+  const el = document.getElementById(`draftBatchTotal_${batchId}`);
+  if (!el) return;
+  const rows = accountingDrafts.filter(x => x.batch_id === batchId && x.selected);
+  let expRub = 0, incRub = 0;
+  rows.forEach(d => {
+    const rub = d.currency === "CNY" ? Number(d.original_amount || 0) * Number(d.fx_rate || 1) : Number(d.original_amount || 0);
+    if (d.entry_type === "income") incRub += rub;
+    else expRub += rub;
+  });
+  const parts = [];
+  if (expRub > 0 || incRub === 0) parts.push(`<span style="color:#B91C1C;">总支出 ${fmtRub(expRub)}</span>`);
+  if (incRub > 0) parts.push(`<span style="color:#15803D;">总收入 ${fmtRub(incRub)}</span>`);
+  el.innerHTML = parts.join(" · ");
+}
+
+function toggleDraftBatchSelected(batchId, checked) {
+  accountingDrafts.forEach(d => {
+    if (d.batch_id === batchId) d.selected = Boolean(checked);
+  });
+  renderAccountingDrafts();
+}
+
+function updateDraftBatchField(batchId, field, val) {
+  accountingDrafts.forEach(d => {
+    if (d.batch_id !== batchId) return;
+    if (field === "occurred_date") {
+      d.occurred_date = val;
+      if (d.currency === "CNY" && !d.rate_locked) d.fx_rate = getRateForDate(val);
+    } else if (field === "is_test") {
+      d.is_test = Boolean(val);
+    } else {
+      d[field] = val;
+    }
+  });
+  if (field === "is_test" || field === "occurred_date") {
+    reconcilePendingAccountingDraftBatches(true);
+  }
+}
+
+function toggleDraftBatchExpand(batchId) {
+  if (accCollapsedDraftBatches.has(batchId)) accCollapsedDraftBatches.delete(batchId);
+  else accCollapsedDraftBatches.add(batchId);
+  renderAccountingDrafts();
+}
+
+function removeDraftBatch(batchId) {
+  accountingDrafts = accountingDrafts.filter(x => x.batch_id !== batchId);
+  accCollapsedDraftBatches.delete(batchId);
+  renderAccountingDrafts();
+}
+
+function addDraftRowToBatch(batchId) {
+  const sample = accountingDrafts.find(x => x.batch_id === batchId);
+  const sampleType = sample && sample.entry_type === "income" ? "income" : "expense";
+  const newRow = {
+    _uid: "d_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7),
+    batch_id: batchId,
+    selected: true,
+    is_test: sample ? Boolean(sample.is_test) : isAccTestModeOn(),
+    entry_type: sampleType,
+    category: sampleType === "income" ? INCOME_CATEGORIES[0] : "食材采购",
+    title: "",
+    quantity: null,
+    unit: "",
+    note: "",
+    currency: "RUB",
+    original_amount: 0,
+    fx_rate: 1,
+    rate_locked: false,
+    occurred_date: sample ? sample.occurred_date : getMoscowNowParts().date,
+    payment_channel: sample ? sample.payment_channel : "",
+    handler: sample ? sample.handler : "",
+    source: sample ? sample.source : "manual",
+    raw_text: "",
+    proof_url: "",
+    proof_sha256: "",
+    needs_review: false,
+    review_reason: "",
+    wecom_inbox_id: sample ? sample.wecom_inbox_id : null,
+    wecom_msg_id: sample ? sample.wecom_msg_id : "",
+    dup_warning: ""
+  };
+  // Insert right after the last item of this batch
+  let lastIdx = -1;
+  accountingDrafts.forEach((x, idx) => { if (x.batch_id === batchId) lastIdx = idx; });
+  if (lastIdx >= 0) accountingDrafts.splice(lastIdx + 1, 0, newRow);
+  else accountingDrafts.unshift(newRow);
+  accCollapsedDraftBatches.delete(batchId);
+  renderAccountingDrafts();
 }
 
 function removeAccountingDraft(uid) {
@@ -1123,6 +1677,7 @@ function clearAllAccountingDrafts() {
   if (!accountingDrafts.length) return;
   if (!confirm("确定清空当前所有待确认草稿吗？（不会删除已入账流水）")) return;
   accountingDrafts = [];
+  accCollapsedDraftBatches.clear();
   renderAccountingDrafts();
 }
 
@@ -1139,99 +1694,258 @@ function updateDraftSummaryBar() {
   sumEl.innerHTML = `已勾选 <b>${active.length}</b> / ${accountingDrafts.length} 笔 · 预计支出 <b style="color:#B91C1C;">${fmtRub(expRub)}</b> · 预计收入 <b style="color:#15803D;">${fmtRub(incRub)}</b>`;
 }
 
+function renderSingleDraftCardHtml(d, srcMap) {
+  const rubVal = d.currency === "CNY" ? Number(d.original_amount || 0) * Number(d.fx_rate || 1) : Number(d.original_amount || 0);
+  const isWarn = d.needs_review || Boolean(d.dup_warning);
+  const upStr = formatAccUnitPrice(d.original_amount, d.quantity, d.unit, d.currency);
+  return `
+    <div class="acc-draft-card ${isWarn ? "warn" : ""}">
+      <div class="acc-draft-top">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <label style="display:inline-flex;align-items:center;gap:6px;font-weight:800;font-size:13px;cursor:pointer;">
+            <input type="checkbox" ${d.selected ? "checked" : ""} onchange="updateAccountingDraft('${d._uid}', 'selected', this.checked)" />
+            <span>${srcMap[d.source] || "AI"}</span>
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;color:${d.is_test ? "#5B21B6" : "#64748b"};background:${d.is_test ? "#EDE9FE" : "#F3F4F6"};padding:2px 7px;border-radius:6px;cursor:pointer;">
+            <input type="checkbox" ${d.is_test ? "checked" : ""} onchange="updateAccountingDraft('${d._uid}', 'is_test', this.checked)" />
+            ${accIco("flask", "ui-ico sm")} 调试
+          </label>
+          <span id="draftUp_${d._uid}" class="acc-unit-price">${upStr ? `单价：${escHtml(upStr)}` : ""}</span>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <span id="draftRub_${d._uid}" style="font-size:13.5px;font-weight:800;color:${d.entry_type === "income" ? "#15803D" : "#B91C1C"};">折合：${fmtRub(rubVal)}</span>
+          <button type="button" class="btn btn-gray" style="padding:3px 8px;font-size:11.5px;" onclick="removeAccountingDraft('${d._uid}')">移除</button>
+        </div>
+      </div>
+      ${(d.needs_review || d.dup_warning) ? `
+        <div style="margin:6px 0;padding:6px 9px;border-radius:7px;background:#FEF3C7;color:#92400E;font-size:12px;font-weight:700;">
+          ${d.review_reason ? `${accIco("alert", "ui-ico sm")} ${escHtml(d.review_reason)}` : ""} ${d.dup_warning ? escHtml(d.dup_warning) : ""}
+        </div>
+      ` : ""}
+      <div class="acc-draft-grid">
+        <div>
+          <label>收 / 支</label>
+          <select onchange="updateAccountingDraft('${d._uid}', 'entry_type', this.value)">
+            <option value="expense" ${d.entry_type === "expense" ? "selected" : ""}>支出</option>
+            <option value="income" ${d.entry_type === "income" ? "selected" : ""}>收入</option>
+          </select>
+        </div>
+        <div>
+          <label>日期 (MSK)</label>
+          <input type="date" value="${escHtml(d.occurred_date)}" onchange="updateAccountingDraft('${d._uid}', 'occurred_date', this.value)" />
+        </div>
+        <div>
+          <label>科目分类</label>
+          <select onchange="updateAccountingDraft('${d._uid}', 'category', this.value)">${buildCategoryOptionsHtml(d.entry_type, d.category)}</select>
+        </div>
+        <div>
+          <label>事由 / 品名 *</label>
+          <input value="${escHtml(d.title)}" placeholder="如：鸡肉、电费" oninput="updateAccountingDraft('${d._uid}', 'title', this.value)" />
+        </div>
+        <div>
+          <label>数量</label>
+          <input type="number" step="0.001" min="0" value="${d.quantity ?? ""}" placeholder="如：123" oninput="updateAccountingDraft('${d._uid}', 'quantity', this.value)" />
+        </div>
+        <div>
+          <label>单位</label>
+          <input list="accUnitDatalist" value="${escHtml(d.unit || "")}" placeholder="公斤/斤/箱" oninput="updateAccountingDraft('${d._uid}', 'unit', this.value)" />
+        </div>
+        <div>
+          <label>币种</label>
+          <select onchange="updateAccountingDraft('${d._uid}', 'currency', this.value)">
+            <option value="RUB" ${d.currency === "RUB" ? "selected" : ""}>卢布 (₽)</option>
+            <option value="CNY" ${d.currency === "CNY" ? "selected" : ""}>人民币 (¥)</option>
+          </select>
+        </div>
+        <div>
+          <label>原币金额 *</label>
+          <input type="number" step="0.01" min="0" value="${Number(d.original_amount || 0)}" oninput="updateAccountingDraft('${d._uid}', 'original_amount', this.value)" />
+        </div>
+        ${d.currency === "CNY" ? `
+          <div>
+            <label>折算汇率 (¥→₽)</label>
+            <input type="number" step="0.01" min="0.01" value="${Number(d.fx_rate || 12)}" oninput="updateAccountingDraft('${d._uid}', 'fx_rate', this.value)" />
+          </div>
+        ` : ""}
+        <div>
+          <label>支付渠道</label>
+          <select onchange="updateAccountingDraft('${d._uid}', 'payment_channel', this.value)">${buildChannelOptionsHtml(d.payment_channel)}</select>
+        </div>
+        <div>
+          <label>经手人</label>
+          <input value="${escHtml(d.handler)}" placeholder="如：老张" oninput="updateAccountingDraft('${d._uid}', 'handler', this.value)" onchange="reconcilePendingAccountingDraftBatches(true)" />
+        </div>
+        <div>
+          <label>备注</label>
+          <input value="${escHtml(d.note)}" placeholder="选填" oninput="updateAccountingDraft('${d._uid}', 'note', this.value)" />
+        </div>
+      </div>
+      ${(d.proof_url || d.raw_text) ? `
+        <div style="display:flex;gap:10px;align-items:center;margin-top:8px;font-size:12px;color:#786452;flex-wrap:wrap;">
+          ${d.proof_url ? `<img src="${escHtml(safeHttpUrl(d.proof_url))}" onclick="openAccImagePreview('${escHtml(safeHttpUrl(d.proof_url))}')" style="height:42px;border-radius:6px;border:1px solid #DECBB4;cursor:zoom-in;" title="点击放大查看小票" />` : ""}
+          ${d.raw_text ? `<span>原文：${escHtml(d.raw_text)}</span>` : ""}
+        </div>
+      ` : ""}
+    </div>
+  `;
+}
+
+function renderBatchDraftCardHtml(batchId, rows, srcMap) {
+  const first = rows[0];
+  const allSelected = rows.every(r => r.selected);
+  const selectedRows = rows.filter(r => r.selected);
+  const anyWarn = rows.some(r => r.needs_review || Boolean(r.dup_warning));
+  const isCollapsed = accCollapsedDraftBatches.has(batchId);
+  let expRub = 0, incRub = 0;
+  selectedRows.forEach(d => {
+    const rub = d.currency === "CNY" ? Number(d.original_amount || 0) * Number(d.fx_rate || 1) : Number(d.original_amount || 0);
+    if (d.entry_type === "income") incRub += rub;
+    else expRub += rub;
+  });
+  const totalParts = [];
+  if (expRub > 0 || incRub === 0) totalParts.push(`<span style="color:#B91C1C;">总支出 ${fmtRub(expRub)}</span>`);
+  if (incRub > 0) totalParts.push(`<span style="color:#15803D;">总收入 ${fmtRub(incRub)}</span>`);
+  const previewTitles = rows.slice(0, 4).map(r => r.title || r.category).filter(Boolean).join("、") + (rows.length > 4 ? ` 等 ${rows.length} 项` : "");
+  const proofUrl = rows.find(r => r.proof_url)?.proof_url || "";
+  const isIncBatch = first.entry_type === "income" && rows.every(r => r.entry_type === "income");
+  const sourceLabels = Array.from(new Set(rows.map(r => srcMap[r.source] || "AI")));
+  const sourceText = sourceLabels.join(" + ");
+  const batchChannel = rows.find(r => r.payment_channel)?.payment_channel || "";
+
+  return `
+    <div class="acc-batch-card ${anyWarn ? "warn" : ""}">
+      <div class="acc-batch-head">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <label style="display:inline-flex;align-items:center;gap:6px;font-weight:800;font-size:13.5px;cursor:pointer;">
+            <input type="checkbox" ${allSelected ? "checked" : ""} onchange="toggleDraftBatchSelected('${escHtml(batchId)}', this.checked)" />
+            <span class="acc-type-pill ${isIncBatch ? "inc" : "exp"}">${isIncBatch ? "收入批次" : "支出批次"}</span>
+            <span>${accIco("box", "ui-ico sm")} ${escHtml(sourceText)} · 共 ${rows.length} 项</span>
+          </label>
+          <span style="font-size:12px;color:#786452;">${escHtml(previewTitles)}</span>
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;color:${first.is_test ? "#5B21B6" : "#64748b"};background:${first.is_test ? "#EDE9FE" : "#F3F4F6"};padding:2px 7px;border-radius:6px;cursor:pointer;">
+            <input type="checkbox" ${first.is_test ? "checked" : ""} onchange="updateDraftBatchField('${escHtml(batchId)}', 'is_test', this.checked)" />
+            ${accIco("flask", "ui-ico sm")} 整批调试
+          </label>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span id="draftBatchTotal_${escHtml(batchId)}" style="font-size:14px;font-weight:800;">${totalParts.join(" · ")}</span>
+          <button type="button" class="btn btn-gray" style="padding:3px 9px;font-size:12px;" onclick="toggleDraftBatchExpand('${escHtml(batchId)}')">${isCollapsed ? `展开明细 (${rows.length})` : "收起明细"}</button>
+          <button type="button" class="btn btn-gray" style="padding:3px 8px;font-size:12px;" onclick="addDraftRowToBatch('${escHtml(batchId)}')">+ 加一行</button>
+          <button type="button" class="btn btn-red" style="padding:3px 8px;font-size:12px;" onclick="removeDraftBatch('${escHtml(batchId)}')">移除整批</button>
+        </div>
+      </div>
+
+      <div class="acc-batch-meta">
+        <div>
+          <label>整批日期 (MSK)</label>
+          <input type="date" value="${escHtml(first.occurred_date)}" onchange="updateDraftBatchField('${escHtml(batchId)}', 'occurred_date', this.value)" />
+        </div>
+        <div>
+          <label>整批经手人</label>
+          <input value="${escHtml(first.handler || "")}" placeholder="统一填经手人（如：老张）" oninput="updateDraftBatchField('${escHtml(batchId)}', 'handler', this.value)" onchange="reconcilePendingAccountingDraftBatches(true)" />
+        </div>
+        <div>
+          <label>整批支付渠道</label>
+          <select onchange="updateDraftBatchField('${escHtml(batchId)}', 'payment_channel', this.value)">${buildChannelOptionsHtml(batchChannel)}</select>
+        </div>
+        ${proofUrl ? `
+          <div style="display:flex;align-items:flex-end;gap:6px;">
+            <img src="${escHtml(safeHttpUrl(proofUrl))}" onclick="openAccImagePreview('${escHtml(safeHttpUrl(proofUrl))}')" style="height:34px;border-radius:6px;border:1px solid #DECBB4;cursor:zoom-in;" title="点击看凭证原图" />
+            <span style="font-size:11.5px;color:#786452;">点击看小票</span>
+          </div>
+        ` : ""}
+      </div>
+
+      ${isCollapsed ? "" : `
+        <div class="acc-batch-table-wrap">
+          <table class="acc-batch-table">
+            <thead>
+              <tr>
+                <th style="width:28px;">选</th>
+                <th style="width:66px;">收/支</th>
+                <th style="width:118px;">科目</th>
+                <th style="min-width:110px;">品名 / 事由 *</th>
+                <th style="width:74px;">数量</th>
+                <th style="width:68px;">单位</th>
+                <th style="width:88px;">单价</th>
+                <th style="width:64px;">币种</th>
+                <th style="width:94px;">金额 *</th>
+                <th style="min-width:95px;">备注</th>
+                <th style="width:42px;">删</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map(d => {
+                const isRowWarn = d.needs_review || Boolean(d.dup_warning);
+                const upStr = formatAccUnitPrice(d.original_amount, d.quantity, d.unit, d.currency) || "—";
+                return `
+                  <tr class="${isRowWarn ? "warn-row" : ""}">
+                    <td><input type="checkbox" ${d.selected ? "checked" : ""} onchange="updateAccountingDraft('${d._uid}', 'selected', this.checked)" /></td>
+                    <td>
+                      <select onchange="updateAccountingDraft('${d._uid}', 'entry_type', this.value)">
+                        <option value="expense" ${d.entry_type === "expense" ? "selected" : ""}>支出</option>
+                        <option value="income" ${d.entry_type === "income" ? "selected" : ""}>收入</option>
+                      </select>
+                    </td>
+                    <td><select onchange="updateAccountingDraft('${d._uid}', 'category', this.value)">${buildCategoryOptionsHtml(d.entry_type, d.category)}</select></td>
+                    <td>
+                      <input value="${escHtml(d.title)}" placeholder="品名" oninput="updateAccountingDraft('${d._uid}', 'title', this.value)" />
+                      ${isRowWarn ? `<div style="font-size:11px;color:#92400E;margin-top:2px;">${accIco("alert", "ui-ico sm")} ${escHtml([d.review_reason, d.dup_warning].filter(Boolean).join(" "))}</div>` : ""}
+                    </td>
+                    <td><input type="number" step="0.001" min="0" value="${d.quantity ?? ""}" placeholder="-" oninput="updateAccountingDraft('${d._uid}', 'quantity', this.value)" /></td>
+                    <td><input list="accUnitDatalist" value="${escHtml(d.unit || "")}" placeholder="公斤" oninput="updateAccountingDraft('${d._uid}', 'unit', this.value)" /></td>
+                    <td><span id="draftUp_${d._uid}" class="acc-unit-price">${escHtml(upStr)}</span></td>
+                    <td>
+                      <select onchange="updateAccountingDraft('${d._uid}', 'currency', this.value)">
+                        <option value="RUB" ${d.currency === "RUB" ? "selected" : ""}>₽</option>
+                        <option value="CNY" ${d.currency === "CNY" ? "selected" : ""}>¥</option>
+                      </select>
+                    </td>
+                    <td>
+                      <input type="number" step="0.01" min="0" value="${Number(d.original_amount || 0)}" oninput="updateAccountingDraft('${d._uid}', 'original_amount', this.value)" />
+                      ${d.currency === "CNY" ? `<div style="font-size:10.5px;color:#786452;">×${d.fx_rate}=<span id="draftRub_${d._uid}">${fmtRub(Number(d.original_amount || 0) * Number(d.fx_rate || 1))}</span></div>` : ""}
+                    </td>
+                    <td><input value="${escHtml(d.note)}" placeholder="选填" oninput="updateAccountingDraft('${d._uid}', 'note', this.value)" /></td>
+                    <td><button type="button" class="btn btn-gray" style="padding:2px 6px;font-size:11px;" onclick="removeAccountingDraft('${d._uid}')">✕</button></td>
+                  </tr>
+                `;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+      `}
+    </div>
+  `;
+}
+
 function renderAccountingDrafts() {
   const wrap = document.getElementById("accDraftsContainer");
   if (!wrap) return;
   if (!accountingDrafts.length) {
-    wrap.innerHTML = `<div style="text-align:center;color:#9A8470;font-size:13px;padding:22px 10px;border:1.5px dashed #DECBB4;border-radius:10px;background:#FFFDF9;">暂无待确认草稿。请在上方使用「群聊文本 / 语音 / 小票图片 / 企业微信拉取」或点「+ 手工记一笔」。</div>`;
+    wrap.innerHTML = `<div style="text-align:center;color:#9A8470;font-size:13px;padding:22px 10px;border:1.5px dashed #DECBB4;border-radius:10px;background:#FFFDF9;">暂无待确认草稿</div>`;
     updateDraftSummaryBar();
     return;
   }
-  wrap.innerHTML = accountingDrafts.map(d => {
-    const rubVal = d.currency === "CNY" ? Number(d.original_amount || 0) * Number(d.fx_rate || 1) : Number(d.original_amount || 0);
-    const isWarn = d.needs_review || Boolean(d.dup_warning);
-    const srcMap = { ai_text: "文本拆分", ai_image: "识图", ai_voice: "语音", wecom_pull: "企微拉取", manual: "手工" };
-    return `
-      <div class="acc-draft-card ${isWarn ? "warn" : ""}">
-        <div class="acc-draft-top">
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <label style="display:inline-flex;align-items:center;gap:6px;font-weight:800;font-size:13px;cursor:pointer;">
-              <input type="checkbox" ${d.selected ? "checked" : ""} onchange="updateAccountingDraft('${d._uid}', 'selected', this.checked)" />
-              <span>${srcMap[d.source] || "AI"}</span>
-            </label>
-            <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:700;color:${d.is_test ? "#5B21B6" : "#64748b"};background:${d.is_test ? "#EDE9FE" : "#F3F4F6"};padding:2px 7px;border-radius:6px;cursor:pointer;">
-              <input type="checkbox" ${d.is_test ? "checked" : ""} onchange="updateAccountingDraft('${d._uid}', 'is_test', this.checked);renderAccountingDrafts()" />
-              🧪 调试
-            </label>
-          </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <span id="draftRub_${d._uid}" style="font-size:13.5px;font-weight:800;color:${d.entry_type === "income" ? "#15803D" : "#B91C1C"};">折合：${fmtRub(rubVal)}</span>
-            <button type="button" class="btn btn-gray" style="padding:3px 8px;font-size:11.5px;" onclick="removeAccountingDraft('${d._uid}')">移除</button>
-          </div>
-        </div>
-        ${(d.needs_review || d.dup_warning) ? `
-          <div style="margin:6px 0;padding:6px 9px;border-radius:7px;background:#FEF3C7;color:#92400E;font-size:12px;font-weight:700;">
-            ${d.review_reason ? `⚠️ ${escHtml(d.review_reason)}` : ""} ${d.dup_warning ? escHtml(d.dup_warning) : ""}
-          </div>
-        ` : ""}
-        <div class="acc-draft-grid">
-          <div>
-            <label>收 / 支</label>
-            <select onchange="updateAccountingDraft('${d._uid}', 'entry_type', this.value)">
-              <option value="expense" ${d.entry_type === "expense" ? "selected" : ""}>支出</option>
-              <option value="income" ${d.entry_type === "income" ? "selected" : ""}>收入</option>
-            </select>
-          </div>
-          <div>
-            <label>日期 (MSK)</label>
-            <input type="date" value="${escHtml(d.occurred_date)}" onchange="updateAccountingDraft('${d._uid}', 'occurred_date', this.value)" />
-          </div>
-          <div>
-            <label>科目分类</label>
-            <select onchange="updateAccountingDraft('${d._uid}', 'category', this.value)">${buildCategoryOptionsHtml(d.entry_type, d.category)}</select>
-          </div>
-          <div>
-            <label>事由 / 明细 *</label>
-            <input value="${escHtml(d.title)}" placeholder="如：买猪肉、电费" oninput="updateAccountingDraft('${d._uid}', 'title', this.value)" />
-          </div>
-          <div>
-            <label>币种</label>
-            <select onchange="updateAccountingDraft('${d._uid}', 'currency', this.value)">
-              <option value="RUB" ${d.currency === "RUB" ? "selected" : ""}>卢布 (₽)</option>
-              <option value="CNY" ${d.currency === "CNY" ? "selected" : ""}>人民币 (¥)</option>
-            </select>
-          </div>
-          <div>
-            <label>原币金额 *</label>
-            <input type="number" step="0.01" min="0" value="${Number(d.original_amount || 0)}" oninput="updateAccountingDraft('${d._uid}', 'original_amount', this.value)" />
-          </div>
-          ${d.currency === "CNY" ? `
-            <div>
-              <label>折算汇率 (¥→₽)</label>
-              <input type="number" step="0.01" min="0.01" value="${Number(d.fx_rate || 12)}" oninput="updateAccountingDraft('${d._uid}', 'fx_rate', this.value)" />
-            </div>
-          ` : ""}
-          <div>
-            <label>支付渠道</label>
-            <select onchange="updateAccountingDraft('${d._uid}', 'payment_channel', this.value)">${buildChannelOptionsHtml(d.payment_channel)}</select>
-          </div>
-          <div>
-            <label>经手人</label>
-            <input value="${escHtml(d.handler)}" placeholder="如：老张" oninput="updateAccountingDraft('${d._uid}', 'handler', this.value)" />
-          </div>
-          <div>
-            <label>备注</label>
-            <input value="${escHtml(d.note)}" placeholder="选填" oninput="updateAccountingDraft('${d._uid}', 'note', this.value)" />
-          </div>
-        </div>
-        ${(d.proof_url || d.raw_text) ? `
-          <div style="display:flex;gap:10px;align-items:center;margin-top:8px;font-size:12px;color:#786452;flex-wrap:wrap;">
-            ${d.proof_url ? `<img src="${escHtml(safeHttpUrl(d.proof_url))}" onclick="openAccImagePreview('${escHtml(safeHttpUrl(d.proof_url))}')" style="height:42px;border-radius:6px;border:1px solid #DECBB4;cursor:zoom-in;" title="点击放大查看小票" />` : ""}
-            ${d.raw_text ? `<span>原文：${escHtml(d.raw_text)}</span>` : ""}
-          </div>
-        ` : ""}
-      </div>
-    `;
+  const srcMap = { ai_text: "文本拆分", ai_image: "识图", ai_voice: "语音", wecom_pull: "企微拉取", manual: "手工" };
+
+  // Group drafts by batch_id while preserving order
+  const groups = [];
+  const groupMap = new Map();
+  accountingDrafts.forEach(d => {
+    const key = d.batch_id ? `batch:${d.batch_id}` : `single:${d._uid}`;
+    if (!groupMap.has(key)) {
+      const g = { key, batchId: d.batch_id || "", rows: [] };
+      groupMap.set(key, g);
+      groups.push(g);
+    }
+    groupMap.get(key).rows.push(d);
+  });
+
+  wrap.innerHTML = groups.map(g => {
+    if (g.batchId && g.rows.length >= 2) {
+      return renderBatchDraftCardHtml(g.batchId, g.rows, srcMap);
+    }
+    return g.rows.map(d => renderSingleDraftCardHtml(d, srcMap)).join("");
   }).join("");
   updateDraftSummaryBar();
 }
@@ -1260,7 +1974,7 @@ async function confirmAllAccountingDrafts() {
   }
 
   const btn = document.getElementById("btnConfirmAllDrafts");
-  if (btn) { btn.disabled = true; btn.textContent = "⏳ 正在核验并入账..."; }
+  if (btn) { btn.disabled = true; btn.textContent = "正在入账..."; }
 
   try {
     // 防重保险 1：入库前实时核查 wecom_accounting_inbox.status 与 accounting_entries.wecom_msg_id，拦截多标签页/多人重复入账
@@ -1318,32 +2032,70 @@ async function confirmAllAccountingDrafts() {
       }
     }
 
-    const payload = selected.map(d => ({
-      occurred_date: d.occurred_date,
-      entry_type: d.entry_type,
-      category: d.category,
-      title: String(d.title).trim(),
-      note: String(d.note || "").trim(),
-      currency: d.currency,
-      original_amount: Number(d.original_amount),
-      fx_rate: d.currency === "CNY" ? Number(d.fx_rate || getRateForDate(d.occurred_date)) : 1,
-      rate_locked: Boolean(d.rate_locked),
-      payment_channel: d.payment_channel || "",
-      handler: d.handler || "",
-      source: d.source || "manual",
-      raw_text: d.raw_text || "",
-      proof_url: d.proof_url || "",
-      proof_sha256: d.proof_sha256 || "",
-      needs_review: false,
-      is_test: Boolean(d.is_test) || isAccTestModeOn(),
-      wecom_msg_id: d.wecom_msg_id || null
-    }));
+    // 方案 A：仅对“无 batch_id 的手工单笔草稿”按 (日期 + 经手人 + 收支方向 + 测试标记) 分组，同组 >= 2 笔才赋予同一提交批次号，绝不混并不同日期/经手人/收支方向/测试状态
+    const unbatchedByKey = new Map();
+    selected.forEach(d => {
+      if (String(d.batch_id || "").trim()) return;
+      const k = makeAccountingBatchFullKey(d);
+      if (!unbatchedByKey.has(k)) unbatchedByKey.set(k, []);
+      unbatchedByKey.get(k).push(d);
+    });
+    const unbatchedSubmitIdMap = new Map();
+    const baseSubBatchId = unbatchedByKey.size ? generateAccountingBatchId("sub") : "";
+    let subIdx = 0;
+    unbatchedByKey.forEach((groupRows, k) => {
+      if (groupRows.length >= 2) {
+        subIdx += 1;
+        unbatchedSubmitIdMap.set(k, unbatchedByKey.size === 1 ? baseSubBatchId : `${baseSubBatchId}_${subIdx}`);
+      }
+    });
+    const buildInsertRow = (d, includeV16) => {
+      const base = {
+        occurred_date: d.occurred_date,
+        entry_type: d.entry_type,
+        category: d.category,
+        title: String(d.title).trim(),
+        note: String(d.note || "").trim(),
+        currency: d.currency,
+        original_amount: Number(d.original_amount),
+        fx_rate: d.currency === "CNY" ? Number(d.fx_rate || getRateForDate(d.occurred_date)) : 1,
+        rate_locked: Boolean(d.rate_locked),
+        payment_channel: d.payment_channel || "",
+        handler: d.handler || "",
+        source: d.source || "manual",
+        raw_text: d.raw_text || "",
+        proof_url: d.proof_url || "",
+        proof_sha256: d.proof_sha256 || "",
+        needs_review: false,
+        is_test: Boolean(d.is_test) || isAccTestModeOn(),
+        wecom_msg_id: d.wecom_msg_id || null
+      };
+      if (includeV16) {
+        const ownBatchId = String(d.batch_id || "").trim();
+        base.batch_id = ownBatchId || unbatchedSubmitIdMap.get(makeAccountingBatchFullKey(d)) || "";
+        base.quantity = normalizeAccQuantity(d.quantity);
+        base.unit = String(d.unit || "").trim().slice(0, 16);
+      }
+      return base;
+    };
 
-    const res = await authFetch(`${SUPABASE_URL}/accounting_entries`, {
+    let v16FallbackUsed = false;
+    let res = await authFetch(`${SUPABASE_URL}/accounting_entries`, {
       method: "POST",
       headers: { ...HEADERS, "Prefer": "return=representation" },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(selected.map(d => buildInsertRow(d, true)))
     });
+    if (!res.ok && res.status === 400) {
+      const errTxt = await res.clone().text().catch(() => "");
+      if (/batch_id|quantity|unit|schema cache|PGRST204/i.test(errTxt)) {
+        v16FallbackUsed = true;
+        res = await authFetch(`${SUPABASE_URL}/accounting_entries`, {
+          method: "POST",
+          headers: { ...HEADERS, "Prefer": "return=representation" },
+          body: JSON.stringify(selected.map(d => buildInsertRow(d, false)))
+        });
+      }
+    }
     if (!res.ok) {
       const errTxt = await res.text().catch(() => "");
       throw new Error(`入账失败（HTTP ${res.status}）：${errTxt.slice(0, 160)}`);
@@ -1373,7 +2125,22 @@ async function confirmAllAccountingDrafts() {
     }
 
     const insertedSet = new Set(selected.map(d => d._uid));
+    const committedBatchIds = new Set(selected.map(d => String(d.batch_id || "").trim()).filter(Boolean));
     accountingDrafts = accountingDrafts.filter(d => !insertedSet.has(d._uid));
+    // 若同一批中有未勾选留下的草稿，已入账的那部分已锁定，剩余草稿换新批次号，避免后续再并入已确认流水
+    if (committedBatchIds.size && accountingDrafts.length) {
+      const remappedBatchIds = new Map();
+      accountingDrafts.forEach(d => {
+        const bId = String(d.batch_id || "").trim();
+        if (bId && committedBatchIds.has(bId)) {
+          if (!remappedBatchIds.has(bId)) {
+            remappedBatchIds.set(bId, generateAccountingBatchId("rem"));
+          }
+          d.batch_id = remappedBatchIds.get(bId);
+        }
+      });
+      reconcilePendingAccountingDraftBatches();
+    }
     renderAccountingDrafts();
     if (inboxIds.length) loadWecomAccountingInbox(false);
 
@@ -1382,22 +2149,396 @@ async function confirmAllAccountingDrafts() {
 
     const stEl = document.getElementById("accAiStatus");
     if (stEl) {
-      stEl.style.color = failedInboxIds.length ? "#d97706" : "#15803D";
-      stEl.textContent = `🎉 已成功入账 ${selected.length} 笔收支流水` +
-        (skippedDupes.length ? `（已自动拦截 ${skippedDupes.length} 笔重复企微消息）` : "") +
-        (failedInboxIds.length ? `，但有 ${failedInboxIds.length} 条企微消息状态回写失败` : "！");
+      stEl.style.color = (failedInboxIds.length || v16FallbackUsed) ? "#d97706" : "#15803D";
+      stEl.textContent = `已入账 ${selected.length} 笔` +
+        (skippedDupes.length ? `（跳过 ${skippedDupes.length} 笔重复）` : "") +
+        (v16FallbackUsed ? "（请运行 v16 SQL）" : "") +
+        (failedInboxIds.length ? `，${failedInboxIds.length} 条企微状态回写失败` : "");
     }
     if (skippedDupes.length) {
-      alert(`ℹ️ 其余 ${selected.length} 笔已成功入账；另有 ${skippedDupes.length} 笔企微账目因已在其他窗口入账/忽略，已自动拦截并移除。`);
+      alert(`其余 ${selected.length} 笔已入账；另有 ${skippedDupes.length} 笔企微账目已在其他窗口入账/忽略，已自动移除。`);
     }
     if (failedInboxIds.length) {
-      alert(`⚠️ 账目已成功入账，但有 ${failedInboxIds.length} 条企微消息（ID: ${failedInboxIds.join(", ")}）标记「已导入」失败。\n\n请在上方企微消息列表中手动点击对应消息的「忽略」，避免下次重复拉取！`);
+      alert(`账目已入账，但有 ${failedInboxIds.length} 条企微消息（ID: ${failedInboxIds.join(", ")}）标记「已导入」失败，请手动忽略。`);
     }
   } catch (e) {
     alert(e.message || "入账失败");
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "✅ 确认全部入账"; }
+    if (btn) { btn.disabled = false; btn.innerHTML = `${accIco("check")} 确认全部入账`; }
   }
+}
+
+// ---------------- 1.9 支出明细 3 个整月保留提醒、CSV 备份与分类汇总归档 ----------------
+function getAccRetentionCutoffInfo() {
+  const mskMs = Date.now() + 3 * 3600 * 1000;
+  const d = new Date(mskMs);
+  const y = d.getUTCFullYear();
+  const m = d.getUTCMonth(); // 0-indexed
+  const pad = n => String(n).padStart(2, "0");
+  const curMonth = `${y}-${pad(m + 1)}`;
+  const todayStr = `${y}-${pad(m + 1)}-${pad(d.getUTCDate())}`;
+  const cutoffDateObj = new Date(Date.UTC(y, m - 3, 1));
+  const cutoffDate = `${cutoffDateObj.getUTCFullYear()}-${pad(cutoffDateObj.getUTCMonth() + 1)}-01`;
+  const retainedFullMonths = [];
+  for (let i = 3; i >= 1; i--) {
+    const dt = new Date(Date.UTC(y, m - i, 1));
+    retainedFullMonths.push(`${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}`);
+  }
+  return { today_msk: todayStr, current_month: curMonth, cutoff_date: cutoffDate, retained_full_months: retainedFullMonths };
+}
+
+function getAccExpiredSignature(status) {
+  const list = Array.isArray(status?.expired_months) ? status.expired_months : [];
+  return list.map(m => `${m.month_key}:${m.entry_count}`).join("|");
+}
+
+function csvEscapeCell(val) {
+  const s = String(val ?? "");
+  if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+async function checkAccountingRetentionStatus(force = false) {
+  const bannerEl = document.getElementById("accRetentionBanner");
+  if (!bannerEl) return null;
+  if (!force && accRetentionStatus && (Date.now() - accRetentionCheckedAt) < 60000) {
+    renderAccRetentionBanner();
+    return accRetentionStatus;
+  }
+
+  const localInfo = getAccRetentionCutoffInfo();
+  try {
+    const res = await authFetch(`${SUPABASE_URL}/rpc/get_accounting_retention_status`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({})
+    });
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      if (data && data.ok) {
+        accRetentionStatus = data;
+        accRetentionCheckedAt = Date.now();
+        renderAccRetentionBanner();
+        return accRetentionStatus;
+      }
+    } else if (res.status === 404) {
+      // v19 SQL 尚未执行时的降级检测：直接轻量查询超期支出条数，仍可提前提醒导出 CSV
+      const fbRes = await authFetch(
+        `${SUPABASE_URL}/accounting_entries?entry_type=eq.expense&occurred_date=lt.${localInfo.cutoff_date}&is_test=eq.false&select=occurred_date,amount_rub&limit=2000`,
+        { headers: HEADERS }
+      );
+      if (fbRes.ok) {
+        const rows = await fbRes.json().catch(() => []);
+        const byMonth = new Map();
+        (Array.isArray(rows) ? rows : []).forEach(r => {
+          const mk = String(r.occurred_date || "").slice(0, 7);
+          if (!/^\d{4}-\d{2}$/.test(mk)) return;
+          if (!byMonth.has(mk)) byMonth.set(mk, { month_key: mk, entry_count: 0, total_rub: 0 });
+          const b = byMonth.get(mk);
+          b.entry_count += 1;
+          b.total_rub += Number(r.amount_rub || 0);
+        });
+        const expired = Array.from(byMonth.values()).sort((a, b) => a.month_key.localeCompare(b.month_key));
+        accRetentionStatus = {
+          ok: true,
+          _fallback_v19_missing: true,
+          ...localInfo,
+          expired_months: expired,
+          expired_total_rows: expired.reduce((s, x) => s + x.entry_count, 0),
+          expired_test_rows: 0,
+          archived_months: []
+        };
+        accRetentionCheckedAt = Date.now();
+        renderAccRetentionBanner();
+        return accRetentionStatus;
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+
+function renderAccRetentionBanner() {
+  const bannerEl = document.getElementById("accRetentionBanner");
+  if (!bannerEl) return;
+  const st = accRetentionStatus;
+  const expired = Array.isArray(st?.expired_months) ? st.expired_months : [];
+  const expiredTestRows = Number(st?.expired_test_rows || 0);
+
+  if (!st || (!expired.length && expiredTestRows <= 0)) {
+    bannerEl.style.display = "none";
+    bannerEl.innerHTML = "";
+    return;
+  }
+
+  const canArchive = typeof hasPerm === "function" ? hasPerm("accounting_edit_delete") : true;
+  const retainedText = (st.retained_full_months || []).join("、");
+  const curSig = getAccExpiredSignature(st);
+  const exportedNow = Boolean(curSig && accExpiredCsvExportedSig === curSig);
+
+  const monthChips = expired.map(m => `
+    <span class="ai-sketch-chip" style="background:#FFFBEB;border-color:#F59E0B;color:#92400E;">
+      <b>${escHtml(m.month_key)}</b>：${Number(m.entry_count || 0)} 笔 · ${fmtRub(m.total_rub)}
+    </span>
+  `).join("");
+
+  bannerEl.style.display = "block";
+  bannerEl.innerHTML = `
+    <div class="panel-card" style="background:#FFFBF2;border:1.5px solid #F59E0B;padding:12px 15px;margin-bottom:0;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+        <div style="flex:1;min-width:260px;">
+          <div style="display:flex;align-items:center;gap:6px;font-size:14px;font-weight:800;color:#92400E;">
+            ${accIco("alert")}
+            <span>支出明细超期提醒：请先导出 CSV 备份，再归档清理</span>
+          </div>
+          <div style="font-size:12.5px;color:#78350F;margin-top:4px;line-height:1.55;">
+            按整月规则，线上仅保留过去 <b>3 个整月</b>（${escHtml(retainedText)}）及本月（${escHtml(st.current_month || "")}）的支出明细。
+            当前检测到 <b>${expired.length}</b> 个超期月份（共 <b>${Number(st.expired_total_rows || 0)}</b> 笔正式支出明细${expiredTestRows > 0 ? ` + ${expiredTestRows} 笔调试明细` : ""}，早于 ${escHtml(st.cutoff_date || "")}）：
+          </div>
+          ${monthChips ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px;">${monthChips}</div>` : ""}
+          <div style="font-size:12px;color:#92400E;margin-top:6px;">
+            归档后，线上将<b>仅保留按分类的消费金额、支付渠道占比等分析数据，不再保留逐笔明细</b>。
+            ${st._fallback_v19_missing ? `<span style="color:#B91C1C;font-weight:700;">（提示：请先在 Supabase SQL Editor 执行 supabase_upgrade_v19_accounting_retention.sql 以启用归档功能）</span>` : ""}
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          ${expired.length > 0 ? `
+            <button type="button" class="btn btn-blue" id="btnExportExpiredExpCsv" style="padding:7px 12px;font-size:12.5px;" onclick="exportExpiredExpensesCsv()">
+              ${accIco("download", "ui-ico sm")} ${exportedNow ? "重新导出超期 CSV ✓" : "导出超期支出 CSV"}
+            </button>
+          ` : ""}
+          ${canArchive ? `
+            <button type="button" class="btn btn-amber" id="btnArchiveOldExpenses" style="padding:7px 12px;font-size:12.5px;" onclick="confirmAndArchiveOldExpenses()">
+              ${accIco("archive", "ui-ico sm")} 归档分类汇总并清理明细
+            </button>
+          ` : ""}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+async function exportExpiredExpensesCsv() {
+  const st = accRetentionStatus || await checkAccountingRetentionStatus(true);
+  if (!st || !st.cutoff_date) {
+    alert("无法获取超期截止日期，请刷新页面重试");
+    return;
+  }
+  const btn = document.getElementById("btnExportExpiredExpCsv");
+  if (btn) { btn.disabled = true; btn.textContent = "正在拉取超期明细..."; }
+  try {
+    const allRows = [];
+    const pageSize = 1000;
+    let offset = 0;
+    while (offset < 20000) {
+      const url = `${SUPABASE_URL}/accounting_entries?entry_type=eq.expense&occurred_date=lt.${st.cutoff_date}&is_test=eq.false&select=occurred_date,category,title,quantity,unit,currency,original_amount,fx_rate,amount_rub,payment_channel,handler,source,note&order=occurred_date.asc,id.asc&limit=${pageSize}&offset=${offset}`;
+      const res = await authFetch(url, { headers: HEADERS });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const batch = await res.json();
+      if (!Array.isArray(batch) || !batch.length) break;
+      allRows.push(...batch);
+      if (batch.length < pageSize) break;
+      offset += pageSize;
+    }
+
+    if (!allRows.length) {
+      alert("当前没有需要导出的超期正式支出明细。");
+      return;
+    }
+
+    const headers = [
+      "月份", "发生日期", "支出分类", "品名/事由", "数量", "单位",
+      "原币种", "原币金额", "汇率", "折合卢布(RUB)", "支付渠道", "经手人", "来源", "备注"
+    ];
+    const srcMap = { ai_text: "文本", ai_image: "识图", ai_voice: "语音", wecom_pull: "企微", manual: "手工" };
+    const lines = [headers.map(csvEscapeCell).join(",")];
+    allRows.forEach(r => {
+      const rowVals = [
+        String(r.occurred_date || "").slice(0, 7),
+        r.occurred_date || "",
+        r.category || "",
+        r.title || "",
+        r.quantity ?? "",
+        r.unit || "",
+        r.currency || "RUB",
+        r.original_amount ?? 0,
+        r.fx_rate ?? 1,
+        r.amount_rub ?? 0,
+        r.payment_channel || "",
+        r.handler || "",
+        srcMap[r.source] || r.source || "",
+        r.note || ""
+      ];
+      lines.push(rowVals.map(csvEscapeCell).join(","));
+    });
+
+    const csvContent = "\uFEFF" + lines.join("\r\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const firstMonth = String(allRows[0].occurred_date || "").slice(0, 7) || "old";
+    const lastMonth = String(allRows[allRows.length - 1].occurred_date || "").slice(0, 7) || "old";
+    const slug = firstMonth === lastMonth ? firstMonth : `${firstMonth}_至_${lastMonth}`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `杨铭宇黄焖鸡西南店_超期支出明细_${slug}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+    accExpiredCsvExportedSig = getAccExpiredSignature(st);
+    renderAccRetentionBanner();
+    alert(`已导出 ${allRows.length} 条超期支出明细 CSV（${slug}）。\n确认本地备份无误后，可点击「归档分类汇总并清理明细」。`);
+  } catch (e) {
+    alert("导出超期支出 CSV 失败：" + (e.message || ""));
+  } finally {
+    if (btn) btn.disabled = false;
+    renderAccRetentionBanner();
+  }
+}
+
+async function confirmAndArchiveOldExpenses() {
+  if (typeof requirePerm === "function" && !requirePerm("accounting_edit_delete")) return;
+  const st = accRetentionStatus || await checkAccountingRetentionStatus(true);
+  if (!st) return;
+  if (st._fallback_v19_missing) {
+    alert("请先在 Supabase Dashboard -> SQL Editor 执行 supabase_upgrade_v19_accounting_retention.sql 后，再进行归档清理。");
+    return;
+  }
+  const expired = Array.isArray(st.expired_months) ? st.expired_months : [];
+  const totalRows = Number(st.expired_total_rows || 0);
+  const testRows = Number(st.expired_test_rows || 0);
+  if (!expired.length && testRows <= 0) {
+    alert("当前没有超过 3 个整月的支出明细需要清理。");
+    return;
+  }
+
+  const curSig = getAccExpiredSignature(st);
+  if (expired.length > 0 && accExpiredCsvExportedSig !== curSig) {
+    const proceedWithoutExport = confirm(
+      `⚠️ 您尚未在本次操作中点击「导出超期支出 CSV」！\n\n` +
+      `归档清理后，以下月份的逐笔支出明细将从线上永久删除，仅保留按分类的消费金额与分析数据：\n` +
+      expired.map(m => `• ${m.month_key}（${m.entry_count} 笔，共 ${fmtRub(m.total_rub)}）`).join("\n") +
+      `\n\n建议先点「取消」导出 CSV 备份；若您此前已导出备份，点「确定」继续。`
+    );
+    if (!proceedWithoutExport) return;
+  }
+
+  const monthSummaryText = expired.length
+    ? expired.map(m => `• ${m.month_key}：${m.entry_count} 笔，合计 ${fmtRub(m.total_rub)}`).join("\n")
+    : `• 仅包含 ${testRows} 笔超期调试支出明细`;
+  const finalOk = confirm(
+    `确认归档并清理以下超期支出明细（早于 ${st.cutoff_date}）？\n\n` +
+    `${monthSummaryText}\n\n` +
+    `• 将在「月度分类归档表」保留每个分类的消费金额、原币构成、支付渠道占比等分析数据\n` +
+    `• 共将清理 ${totalRows} 笔正式支出明细${testRows > 0 ? `及 ${testRows} 笔调试明细` : ""}（近 3 个整月及本月不受影响）\n` +
+    `• 此操作不可撤销，确定执行？`
+  );
+  if (!finalOk) return;
+
+  const btn = document.getElementById("btnArchiveOldExpenses");
+  if (btn) { btn.disabled = true; btn.textContent = "正在归档清理..."; }
+  try {
+    const res = await authFetch(`${SUPABASE_URL}/rpc/archive_old_accounting_expenses`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({ p_month_keys: null })
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data || data.ok === false) {
+      throw new Error((data && (data.error || data.message)) || `HTTP ${res.status}`);
+    }
+    const archivedMonths = Array.isArray(data.archived_months) ? data.archived_months : [];
+    alert(
+      `✅ 归档清理完成！\n` +
+      `• 已归档月份：${archivedMonths.length ? archivedMonths.join("、") : "无正式月份"}\n` +
+      `• 已清理正式支出明细：${Number(data.deleted_rows || 0)} 笔` +
+      (Number(data.deleted_test_rows || 0) > 0 ? `\n• 已清理超期调试明细：${Number(data.deleted_test_rows || 0)} 笔` : "") +
+      `\n• 线上已保留各分类消费金额与分析数据，利润总表不受影响。`
+    );
+    accExpiredCsvExportedSig = "";
+    await checkAccountingRetentionStatus(true);
+    if (currentFinanceSubTab === "ledger") loadAccountingLedger();
+    if (currentFinanceSubTab === "profit") loadFinanceProfitSummary();
+  } catch (e) {
+    alert("归档清理失败：" + (e.message || ""));
+  } finally {
+    if (btn) btn.disabled = false;
+    renderAccRetentionBanner();
+  }
+}
+
+function renderArchivedLedgerSummaryCard(arch, catFilter = "all") {
+  if (!arch) return "";
+  const allCats = Array.isArray(arch.category_breakdown) ? arch.category_breakdown : [];
+  const cats = catFilter && catFilter !== "all" ? allCats.filter(c => c.category === catFilter) : allCats;
+  const channels = Array.isArray(arch.channel_breakdown) ? arch.channel_breakdown : [];
+  const totalRub = Number(arch.total_expense_rub || 0);
+  const archivedTime = arch.archived_at
+    ? new Date(new Date(arch.archived_at).getTime() + 3 * 3600 * 1000).toISOString().slice(0, 16).replace("T", " ")
+    : "";
+
+  const catRowsHtml = cats.length
+    ? cats.map((c, idx) => {
+        const amt = Number(c.amount_rub || 0);
+        const pct = totalRub > 0 ? Number(((amt / totalRub) * 100).toFixed(1)) : 0;
+        const col = CATEGORY_COLORS[idx % CATEGORY_COLORS.length];
+        const origParts = [];
+        if (Number(c.rub_orig || 0) > 0) origParts.push(`${fmtMoney(c.rub_orig)} ₽`);
+        if (Number(c.cny_orig || 0) > 0) origParts.push(`${fmtMoney(c.cny_orig)} ¥`);
+        return `
+          <tr>
+            <td><span class="pie-dot" style="background:${col};"></span><strong>${escHtml(c.category)}</strong> <span style="font-size:11.5px;color:#786452;">(${Number(c.count || 0)}笔)</span></td>
+            <td style="font-size:12px;color:#786452;">${origParts.join(" + ") || "-"}</td>
+            <td style="font-weight:800;color:#B91C1C;">${fmtRub(amt)}</td>
+            <td style="text-align:right;font-weight:700;color:#5C432D;">${pct}%</td>
+          </tr>
+        `;
+      }).join("")
+    : `<tr><td colspan="4" style="text-align:center;color:#786452;">该分类下无归档支出记录</td></tr>`;
+
+  const channelChipsHtml = channels.length
+    ? channels.map(ch => `
+        <span class="ai-sketch-chip" style="background:#FFFBF4;">
+          ${escHtml(ch.channel)}：<b>${fmtRub(ch.amount_rub)}</b> (${Number(ch.count || 0)}笔)
+        </span>
+      `).join("")
+    : "";
+
+  return `
+    <div class="panel-card" style="background:#FFFBF4;border:1.5px solid #E5C9A8;margin-bottom:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+        <div>
+          <div style="display:flex;align-items:center;gap:6px;font-size:14.5px;font-weight:800;color:#4A3525;">
+            ${accIco("archive")}
+            <span>${escHtml(arch.month_key)} 月支出已归档（仅保留分类汇总与分析数据，无逐笔明细）</span>
+          </div>
+          <div style="font-size:12px;color:#786452;margin-top:3px;">
+            原记录 <b>${Number(arch.entry_count || 0)}</b> 笔 ·
+            原币构成：${fmtMoney(arch.expense_rub_orig)} ₽ + ${fmtMoney(arch.expense_cny_orig)} ¥
+            ${archivedTime ? ` · 归档时间：${escHtml(archivedTime)} (莫斯科)` : ""}
+          </div>
+        </div>
+        <div style="font-size:16px;font-weight:800;color:#B91C1C;">归档支出合计：${fmtRub(totalRub)}</div>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="stats-table" style="margin:0;">
+          <thead>
+            <tr>
+              <th>支出分类</th>
+              <th>原币构成</th>
+              <th>折合卢布</th>
+              <th style="text-align:right;">占月总支出</th>
+            </tr>
+          </thead>
+          <tbody>${catRowsHtml}</tbody>
+        </table>
+      </div>
+      ${channelChipsHtml ? `
+        <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <span style="font-size:12px;font-weight:700;color:#5C432D;">支付渠道分布：</span>
+          ${channelChipsHtml}
+        </div>
+      ` : ""}
+    </div>
+  `;
 }
 
 // ---------------- 2. 收支流水台账 ----------------
@@ -1423,14 +2564,28 @@ async function loadAccountingLedger() {
     query += `&currency=eq.${curVal}`;
   }
 
+  accCurrentLedgerArchive = null;
   try {
-    const res = await authFetch(query, { headers: HEADERS });
+    const reqs = [authFetch(query, { headers: HEADERS })];
+    if (/^\d{4}-\d{2}$/.test(monthVal) && typeVal !== "income") {
+      reqs.push(
+        authFetch(`${SUPABASE_URL}/accounting_expense_monthly_archives?month_key=eq.${monthVal}&select=*`, { headers: HEADERS })
+          .catch(() => null)
+      );
+    }
+    const [res, archRes] = await Promise.all(reqs);
     if (res.status === 404) {
       listEl.innerHTML = `<div class="panel-card" style="background:#FFFBEB;color:#92400E;">请先在 Supabase SQL Editor 执行 <code>supabase_upgrade_v14_accounting.sql</code>。</div>`;
       return;
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     accountingEntries = await res.json();
+    if (archRes && archRes.ok) {
+      const archRows = await archRes.json().catch(() => []);
+      if (Array.isArray(archRows) && archRows[0]) {
+        accCurrentLedgerArchive = archRows[0];
+      }
+    }
     renderAccountingLedger();
   } catch (e) {
     listEl.innerHTML = `<div class="panel-card" style="color:#b91c1c;">读取收支流水失败：${escHtml(e.message || "")}</div>`;
@@ -1455,7 +2610,10 @@ function renderAccountingLedger() {
   const catSel = document.getElementById("ledgerCatFilter");
   if (catSel) {
     const prev = catSel.value || "all";
-    const cats = Array.from(new Set((accountingEntries || []).map(r => r.category).filter(Boolean)));
+    const archCats = Array.isArray(accCurrentLedgerArchive?.category_breakdown)
+      ? accCurrentLedgerArchive.category_breakdown.map(c => c.category).filter(Boolean)
+      : [];
+    const cats = Array.from(new Set([...(accountingEntries || []).map(r => r.category).filter(Boolean), ...archCats]));
     catSel.innerHTML = `<option value="all">全部分类</option>` + cats.map(c => `<option value="${escHtml(c)}" ${c === prev ? "selected" : ""}>${escHtml(c)}</option>`).join("");
   }
 
@@ -1467,7 +2625,7 @@ function renderAccountingLedger() {
       cleanupBar.style.display = "block";
       cleanupBar.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:${dbgOn ? "#FAF5FF" : "#FFFBEB"};border:1px solid ${dbgOn ? "#C4B5FD" : "#FCD34D"};border-radius:9px;padding:9px 13px;font-size:13px;color:${dbgOn ? "#5B21B6" : "#92400E"};">
-          <span>🧪 当前筛选月份共有 <b>${debugIds.length}</b> 笔调试账目（${dbgOn ? "调试模式下已纳入经营利润总表展示，退出调试模式后自动排除" : "正式模式下已自动从经营利润总表排除"}）</span>
+          <span>${accIco("flask", "ui-ico sm")} 当前筛选月份共有 <b>${debugIds.length}</b> 笔调试账目</span>
           <button type="button" class="btn btn-red" style="padding:5px 11px;font-size:12px;" onclick="cleanupDebugAccountingEntries()">🧹 一键清理这 ${debugIds.length} 笔调试账目</button>
         </div>
       `;
@@ -1478,6 +2636,13 @@ function renderAccountingLedger() {
   }
 
   const rows = getFilteredLedgerRows();
+  const typeVal = document.getElementById("ledgerTypeFilter")?.value || "all";
+  const curVal = document.getElementById("ledgerCurrencyFilter")?.value || "all";
+  const catFilterVal = document.getElementById("ledgerCatFilter")?.value || "all";
+  const testFilterVal = document.getElementById("ledgerTestFilter")?.value || "all";
+  const kwVal = (document.getElementById("ledgerSearchInput")?.value || "").trim();
+  const showArchCard = Boolean(accCurrentLedgerArchive && typeVal !== "income" && testFilterVal !== "test");
+
   let expRub = 0, incRub = 0, cnyExpOrig = 0;
   rows.forEach(r => {
     if (r.entry_type === "income") incRub += Number(r.amount_rub || 0);
@@ -1486,6 +2651,18 @@ function renderAccountingLedger() {
       if (r.currency === "CNY") cnyExpOrig += Number(r.original_amount || 0);
     }
   });
+  if (showArchCard && !kwVal && curVal === "all") {
+    if (catFilterVal === "all") {
+      expRub += Number(accCurrentLedgerArchive.total_expense_rub || 0);
+      cnyExpOrig += Number(accCurrentLedgerArchive.expense_cny_orig || 0);
+    } else {
+      const hit = (accCurrentLedgerArchive.category_breakdown || []).find(c => c.category === catFilterVal);
+      if (hit) {
+        expRub += Number(hit.amount_rub || 0);
+        cnyExpOrig += Number(hit.cny_orig || 0);
+      }
+    }
+  }
   const elExp = document.getElementById("ledgerKpiExp");
   const elInc = document.getElementById("ledgerKpiInc");
   const elCny = document.getElementById("ledgerKpiCny");
@@ -1495,26 +2672,55 @@ function renderAccountingLedger() {
 
   const listEl = document.getElementById("accLedgerList");
   if (!listEl) return;
+  const archivedCardHtml = showArchCard ? renderArchivedLedgerSummaryCard(accCurrentLedgerArchive, catFilterVal) : "";
   if (!rows.length) {
-    listEl.innerHTML = `<div class="panel-card" style="text-align:center;color:#786452;">当前筛选条件下暂无收支记录。</div>`;
+    listEl.innerHTML = archivedCardHtml || `<div class="panel-card" style="text-align:center;color:#786452;">当前筛选条件下暂无收支记录。</div>`;
     return;
   }
 
   const canEdit = typeof hasPerm === "function" ? hasPerm("accounting_edit_delete") : true;
   const srcMap = { ai_text: "文本", ai_image: "识图", ai_voice: "语音", wecom_pull: "企微", manual: "手工" };
 
-  listEl.innerHTML = rows.map(r => {
+  // 方案 A：按「batch_id + 日期 + 经手人 + 收支方向」复合键聚合，
+  // 既保留每次消息/采购单各自独立，又确保事后编辑某条日期/经手人/收支后自动拆分展示
+  const groups = [];
+  const batchGroupMap = new Map();
+  accRenderedLedgerGroupMap = new Map();
+  rows.forEach(r => {
+    const bId = String(r.batch_id || "").trim();
+    if (bId) {
+      const gKey = `${bId}::${makeAccountingBatchSplitKey(r)}`;
+      if (!batchGroupMap.has(gKey)) {
+        const g = { groupKey: gKey, batchId: bId, rows: [] };
+        batchGroupMap.set(gKey, g);
+        groups.push(g);
+      }
+      batchGroupMap.get(gKey).rows.push(r);
+    } else {
+      groups.push({ groupKey: "", batchId: "", rows: [r] });
+    }
+  });
+
+  const renderSingleLedgerRowHtml = r => {
     const isInc = r.entry_type === "income";
     const origBadge = r.currency === "CNY"
       ? `<span style="font-size:12px;color:#786452;">(${fmtMoney(r.original_amount)} ¥ × ${r.fx_rate})</span>`
       : "";
+    const qtyVal = normalizeAccQuantity(r.quantity);
+    const unitStr = String(r.unit || "").trim();
+    const qtyChip = (qtyVal !== null || unitStr)
+      ? `<span class="acc-qty-pill">${qtyVal !== null ? qtyVal : ""}${escHtml(unitStr)}</span>`
+      : "";
+    const upStr = formatAccUnitPrice(r.original_amount, qtyVal, unitStr, r.currency);
     return `
       <div class="acc-ledger-row">
         <div class="acc-ledger-main">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            ${r.is_test ? `<span class="debug-inline-badge">🧪 调试</span>` : ""}
+            ${r.is_test ? `<span class="debug-inline-badge">${accIco("flask", "ui-ico sm")} 调试</span>` : ""}
             <span class="acc-type-pill ${isInc ? "inc" : "exp"}">${isInc ? "收入" : "支出"}</span>
             <strong style="font-size:14.5px;color:#2C1E14;">${escHtml(r.title || r.category)}</strong>
+            ${qtyChip}
+            ${upStr ? `<span class="acc-unit-price">(${escHtml(upStr)})</span>` : ""}
             <span class="ai-sketch-chip">${escHtml(r.category)}</span>
             <span style="font-size:12px;color:#786452;">${escHtml(r.occurred_date)}</span>
             ${r.payment_channel ? `<span class="ai-sketch-chip">${escHtml(r.payment_channel)}</span>` : ""}
@@ -1538,7 +2744,136 @@ function renderAccountingLedger() {
         </div>
       </div>
     `;
+  };
+
+  let ledgerGroupSeq = 0;
+  listEl.innerHTML = archivedCardHtml + groups.map(g => {
+    if (!g.batchId || g.rows.length < 2) {
+      return renderSingleLedgerRowHtml(g.rows[0]);
+    }
+    const token = `lg_${ledgerGroupSeq++}`;
+    accRenderedLedgerGroupMap.set(token, {
+      groupKey: g.groupKey,
+      batchId: g.batchId,
+      ids: g.rows.map(r => r.id).filter(id => id !== undefined && id !== null)
+    });
+    const first = g.rows[0];
+    const isExpanded = accExpandedLedgerBatches.has(g.groupKey);
+    let bExp = 0, bInc = 0;
+    g.rows.forEach(r => {
+      if (r.entry_type === "income") bInc += Number(r.amount_rub || 0);
+      else bExp += Number(r.amount_rub || 0);
+    });
+    const handlers = Array.from(new Set(g.rows.map(r => String(r.handler || "").trim()).filter(Boolean)));
+    const channels = Array.from(new Set(g.rows.map(r => r.payment_channel).filter(Boolean)));
+    const anyTest = g.rows.some(r => r.is_test === true);
+    const preview = g.rows.slice(0, 4).map(r => r.title || r.category).filter(Boolean).join("、") + (g.rows.length > 4 ? ` 等 ${g.rows.length} 项` : "");
+    const proofUrl = g.rows.find(r => r.proof_url)?.proof_url || "";
+    const totalHtml = [
+      bExp > 0 ? `<span style="color:#B91C1C;">-${fmtRub(bExp)}</span>` : "",
+      bInc > 0 ? `<span style="color:#15803D;">+${fmtRub(bInc)}</span>` : ""
+    ].filter(Boolean).join(" / ") || fmtRub(0);
+
+    return `
+      <div class="acc-ledger-batch-card">
+        <div class="acc-ledger-batch-head" onclick="toggleLedgerBatchExpand('${token}')">
+          <div style="flex:1;min-width:220px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              ${anyTest ? `<span class="debug-inline-badge">${accIco("flask", "ui-ico sm")} 调试</span>` : ""}
+              <span class="acc-type-pill ${bInc > 0 && bExp === 0 ? "inc" : "exp"}">${bInc > 0 && bExp === 0 ? "批量收入" : "批量采购/支出"}</span>
+              <strong style="font-size:14.5px;color:#2C1E14;">${escHtml(first.occurred_date)}</strong>
+              ${handlers.length ? `<span style="font-size:12.5px;color:#5C432D;font-weight:700;">经手：${escHtml(handlers.join("/"))}</span>` : ""}
+              ${channels.length ? `<span class="ai-sketch-chip">${escHtml(channels.join("/"))}</span>` : ""}
+              <span class="ai-sketch-chip" style="background:#FEF3C7;color:#92400E;border-color:#FCD34D;">共 ${g.rows.length} 项</span>
+              <span style="font-size:11px;color:#9A8470;">[${srcMap[first.source] || first.source}]</span>
+            </div>
+            <div style="font-size:12.5px;color:#786452;margin-top:4px;">${escHtml(preview)}</div>
+          </div>
+          <div class="acc-ledger-right" onclick="event.stopPropagation()">
+            ${proofUrl ? `<img src="${escHtml(safeHttpUrl(proofUrl))}" onclick="openAccImagePreview('${escHtml(safeHttpUrl(proofUrl))}')" style="height:36px;width:36px;object-fit:cover;border-radius:6px;border:1px solid #DECBB4;cursor:zoom-in;" title="点击看凭证原图" />` : ""}
+            <div style="font-size:16.5px;font-weight:800;text-align:right;">${totalHtml}</div>
+            <button type="button" class="btn btn-gray" style="padding:4px 10px;font-size:12px;" onclick="toggleLedgerBatchExpand('${token}')">${isExpanded ? "收起明细 ▲" : `展开明细 (${g.rows.length}) ▼`}</button>
+            ${canEdit ? `<button type="button" class="btn btn-red" style="padding:4px 8px;font-size:12px;" onclick="deleteAccountingBatch('${token}')">删整批</button>` : ""}
+          </div>
+        </div>
+        ${isExpanded ? `
+          <div class="acc-ledger-batch-body">
+            <div class="acc-batch-table-wrap">
+              <table class="acc-batch-table">
+                <thead>
+                  <tr>
+                    <th>品名 / 事由</th>
+                    <th>数量 / 单位</th>
+                    <th>单价</th>
+                    <th>科目</th>
+                    <th style="text-align:right;">金额 (RUB)</th>
+                    <th>备注</th>
+                    ${canEdit ? `<th style="width:102px;">操作</th>` : ""}
+                  </tr>
+                </thead>
+                <tbody>
+                  ${g.rows.map(r => {
+                    const isInc = r.entry_type === "income";
+                    const qtyVal = normalizeAccQuantity(r.quantity);
+                    const unitStr = String(r.unit || "").trim();
+                    const upStr = formatAccUnitPrice(r.original_amount, qtyVal, unitStr, r.currency);
+                    return `
+                      <tr>
+                        <td><strong>${escHtml(r.title || r.category)}</strong></td>
+                        <td>${(qtyVal !== null || unitStr) ? `<span class="acc-qty-pill">${qtyVal !== null ? qtyVal : ""}${escHtml(unitStr)}</span>` : `<span style="color:#94a3b8;">—</span>`}</td>
+                        <td><span class="acc-unit-price">${upStr ? escHtml(upStr) : "—"}</span></td>
+                        <td><span class="ai-sketch-chip">${escHtml(r.category)}</span></td>
+                        <td style="text-align:right;font-weight:800;color:${isInc ? "#15803D" : "#B91C1C"};">
+                          ${isInc ? "+" : "-"}${fmtRub(r.amount_rub)}
+                          ${r.currency === "CNY" ? `<div style="font-size:11px;color:#786452;font-weight:400;">(${fmtMoney(r.original_amount)} ¥)</div>` : ""}
+                        </td>
+                        <td style="color:#786452;">${escHtml(r.note || "")}</td>
+                        ${canEdit ? `
+                          <td>
+                            <div style="display:flex;gap:4px;">
+                              <button type="button" class="btn btn-gray" style="padding:2px 7px;font-size:11.5px;" onclick="openEditAccountingModal(${r.id})">编辑</button>
+                              <button type="button" class="btn btn-red" style="padding:2px 7px;font-size:11.5px;" onclick="deleteAccountingEntry(${r.id})">删</button>
+                            </div>
+                          </td>
+                        ` : ""}
+                      </tr>
+                    `;
+                  }).join("")}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ` : ""}
+      </div>
+    `;
   }).join("");
+}
+
+function toggleLedgerBatchExpand(token) {
+  const meta = accRenderedLedgerGroupMap.get(token);
+  const key = meta ? meta.groupKey : token;
+  if (!key) return;
+  if (accExpandedLedgerBatches.has(key)) accExpandedLedgerBatches.delete(key);
+  else accExpandedLedgerBatches.add(key);
+  renderAccountingLedger();
+}
+
+async function deleteAccountingBatch(token) {
+  if (typeof requirePerm === "function" && !requirePerm("accounting_edit_delete")) return;
+  const meta = accRenderedLedgerGroupMap.get(token);
+  const ids = meta && Array.isArray(meta.ids) ? meta.ids : [];
+  if (!ids.length) return;
+  if (!confirm(`确定删除该批次下的全部 ${ids.length} 条收支明细吗？删除后利润总表会同步扣减。`)) return;
+  const res = await authFetch(`${SUPABASE_URL}/accounting_entries?id=in.(${ids.join(",")})`, {
+    method: "DELETE",
+    headers: HEADERS
+  });
+  if (res.ok) {
+    if (meta.groupKey) accExpandedLedgerBatches.delete(meta.groupKey);
+    loadAccountingLedger();
+  } else {
+    alert("批量删除失败");
+  }
 }
 
 function openEditAccountingModal(id) {
@@ -1550,6 +2885,10 @@ function openEditAccountingModal(id) {
   document.getElementById("editAccDate").value = r.occurred_date;
   document.getElementById("editAccCategory").innerHTML = buildCategoryOptionsHtml(r.entry_type, r.category);
   document.getElementById("editAccTitle").value = r.title || "";
+  const qtyEl = document.getElementById("editAccQuantity");
+  const unitEl = document.getElementById("editAccUnit");
+  if (qtyEl) qtyEl.value = r.quantity ?? "";
+  if (unitEl) unitEl.value = r.unit || "";
   document.getElementById("editAccCurrency").value = r.currency || "RUB";
   document.getElementById("editAccAmount").value = r.original_amount || 0;
   document.getElementById("editAccRate").value = r.fx_rate || 1;
@@ -1586,7 +2925,7 @@ async function saveEditAccountingModal() {
   const occDate = document.getElementById("editAccDate").value;
   const monthRate = getRateForDate(occDate);
   const rate = cur === "CNY" ? Number(document.getElementById("editAccRate").value || monthRate) : 1;
-  const payload = {
+  const basePayload = {
     entry_type: document.getElementById("editAccType").value,
     occurred_date: occDate,
     category: document.getElementById("editAccCategory").value,
@@ -1599,11 +2938,26 @@ async function saveEditAccountingModal() {
     handler: document.getElementById("editAccHandler").value.trim(),
     note: document.getElementById("editAccNote").value.trim()
   };
-  const res = await authFetch(`${SUPABASE_URL}/accounting_entries?id=eq.${editingAccountingId}`, {
+  const payload = {
+    ...basePayload,
+    quantity: normalizeAccQuantity(document.getElementById("editAccQuantity")?.value),
+    unit: String(document.getElementById("editAccUnit")?.value || "").trim().slice(0, 16)
+  };
+  let res = await authFetch(`${SUPABASE_URL}/accounting_entries?id=eq.${editingAccountingId}`, {
     method: "PATCH",
     headers: HEADERS,
     body: JSON.stringify(payload)
   });
+  if (!res.ok && res.status === 400) {
+    const errTxt = await res.clone().text().catch(() => "");
+    if (/quantity|unit|schema cache|PGRST204/i.test(errTxt)) {
+      res = await authFetch(`${SUPABASE_URL}/accounting_entries?id=eq.${editingAccountingId}`, {
+        method: "PATCH",
+        headers: HEADERS,
+        body: JSON.stringify(basePayload)
+      });
+    }
+  }
   if (!res.ok) { alert("保存失败"); return; }
   closeEditAccountingModal();
   loadAccountingLedger();
@@ -1620,35 +2974,450 @@ async function deleteAccountingEntry(id) {
   else alert("删除失败");
 }
 
-function exportAccountingCsv() {
-  const rows = getFilteredLedgerRows();
-  if (!rows.length) { alert("当前无可导出记录"); return; }
-  const header = ["日期", "类型", "科目", "事由", "币种", "原币金额", "汇率", "折合卢布(RUB)", "支付渠道", "经手人", "备注", "来源"];
-  const escCsv = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const lines = [header.map(escCsv).join(",")];
-  rows.forEach(r => {
-    lines.push([
-      r.occurred_date,
-      r.entry_type === "income" ? "收入" : "支出",
-      r.category,
-      r.title,
-      r.currency,
-      r.original_amount,
-      r.fx_rate,
-      r.amount_rub,
-      r.payment_channel,
-      r.handler,
-      r.note,
-      r.source
-    ].map(escCsv).join(","));
+function classifyPosIncomeChannel(rawMethod) {
+  const s = String(rawMethod || "").trim().toLowerCase();
+  if (!s) return "transfer";
+  if (/微信|wechat/.test(s)) return "wechat";
+  if (/支付宝|alipay/.test(s)) return "alipay";
+  if (/会员卡余额|会员余额|会员扣|member/.test(s)) return "member";
+  if (/刷卡|银行卡|pos|card/.test(s)) return "card";
+  if (/现金|cash|налич/.test(s)) return "cash";
+  if (/转账|сбп|sbp|扫码|сбер|sber|т-банк|t-bank|tinkoff/.test(s)) return "transfer";
+  return "transfer";
+}
+
+function classifyLedgerIncomeChannel(rawChannel) {
+  const s = String(rawChannel || "").trim().toLowerCase();
+  if (/微信|wechat/.test(s)) return "wechat";
+  if (/支付宝|alipay/.test(s)) return "alipay";
+  if (/刷卡|银行卡|pos|card/.test(s)) return "card";
+  if (/现金|cash|налич/.test(s)) return "cash";
+  return "transfer";
+}
+
+function classifyLedgerExpenseBucket(row) {
+  const ch = String(row?.payment_channel || "").trim().toLowerCase();
+  const cur = String(row?.currency || "RUB").toUpperCase();
+  if (cur === "CNY") return "cny";
+  if (/对公|公账|公户|公司账|corporate|bank/.test(ch)) return "public";
+  return "rub_cash";
+}
+
+function accumulateOrderIncomeByChannel(dayBucket, order) {
+  const total = Number(order?.total_price || 0);
+  if (total <= 0) return;
+  const raw = String(order?.payment_method || "").trim();
+
+  // 兼容组合支付: "组合支付 (会员卡余额 200.0 ₽ + 卢布现金 150.0 ₽)" 或旧版 "组合支付 (会员扣 200.0 ₽ + 现金 150.0 ₽)"
+  if (/组合支付/.test(raw)) {
+    const mMem = raw.match(/(?:会员卡余额|会员余额|会员扣)\s*([0-9]+(?:\.[0-9]+)?)/);
+    const mSub = raw.match(/\+\s*([^\d₽\s]+)\s*([0-9]+(?:\.[0-9]+)?)/);
+    const memAmt = mMem ? Number(mMem[1] || 0) : 0;
+    const subAmt = mSub ? Number(mSub[2] || 0) : Math.max(0, total - memAmt);
+    const subKey = classifyPosIncomeChannel(mSub ? mSub[1] : "");
+    if (memAmt > 0) dayBucket.member += memAmt;
+    if (subAmt > 0) {
+      if (subKey === "member") dayBucket.member += subAmt;
+      else dayBucket[subKey] += subAmt;
+    }
+    return;
+  }
+
+  const key = classifyPosIncomeChannel(raw);
+  dayBucket[key] += total;
+}
+
+async function exportAccountingCsv() {
+  const ledgerRows = getFilteredLedgerRows();
+  const monthVal = (document.getElementById("ledgerMonthFilter")?.value || "").trim();
+  const testFilter = document.getElementById("ledgerTestFilter")?.value || "all";
+  const isMonthMode = /^\d{4}-\d{2}$/.test(monthVal);
+
+  // 拉取同月份 POS / 系统订单以按天拆分收入（微信 / 支付宝 / 卢布刷卡 / 卢布现金 / 卢布转账 / 会员卡余额）
+  let posOrders = [];
+  let posFetchError = false;
+  try {
+    let orderUrl = `${SUPABASE_URL}/orders?select=id,created_at,total_price,payment_method,status,is_test,note&order=created_at.asc&limit=5000`;
+    if (isMonthMode) {
+      const [y, m] = monthVal.split("-").map(Number);
+      const startIso = new Date(Date.UTC(y, m - 1, 1, -3, 0, 0)).toISOString();
+      const nextIso = new Date(Date.UTC(y, m, 1, -3, 0, 0)).toISOString();
+      orderUrl += `&created_at=gte.${encodeURIComponent(startIso)}&created_at=lt.${encodeURIComponent(nextIso)}`;
+    }
+    const res = await authFetch(orderUrl, { headers: HEADERS });
+    if (res.ok) {
+      const rawOrders = await res.json();
+      posOrders = (Array.isArray(rawOrders) ? rawOrders : []).filter(o => {
+        if (String(o.status || "new") === "cancelled") return false;
+        const isDbg = o.is_test === true || String(o.note || "").includes("[DEBUG]");
+        if (testFilter === "prod" && isDbg) return false;
+        if (testFilter === "test" && !isDbg) return false;
+        return Number(o.total_price || 0) > 0;
+      });
+    } else {
+      posFetchError = true;
+    }
+  } catch (e) {
+    posFetchError = true;
+  }
+
+  // 按天汇总收入（POS 实收 + 记账台手工收入）
+  const dailyIncomeMap = new Map();
+  const ensureDay = dateStr => {
+    if (!dailyIncomeMap.has(dateStr)) {
+      dailyIncomeMap.set(dateStr, {
+        date: dateStr,
+        wechat: 0,
+        alipay: 0,
+        card: 0,
+        cash: 0,
+        transfer: 0,
+        member: 0
+      });
+    }
+    return dailyIncomeMap.get(dateStr);
+  };
+
+  posOrders.forEach(o => {
+    if (!o.created_at) return;
+    const mskDate = new Date(new Date(o.created_at).getTime() + 3 * 3600 * 1000).toISOString().slice(0, 10);
+    if (isMonthMode && !mskDate.startsWith(monthVal)) return;
+    accumulateOrderIncomeByChannel(ensureDay(mskDate), o);
   });
-  const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+
+  const expenseRows = [];
+  ledgerRows.forEach(r => {
+    if (r.entry_type === "income") {
+      const dStr = String(r.occurred_date || "").trim();
+      if (!dStr) return;
+      const amtRub = Number(r.amount_rub || 0);
+      if (amtRub <= 0) return;
+      const chKey = classifyLedgerIncomeChannel(r.payment_channel);
+      ensureDay(dStr)[chKey] += amtRub;
+    } else {
+      expenseRows.push(r);
+    }
+  });
+
+  const sortedIncomeDays = Array.from(dailyIncomeMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+  expenseRows.sort((a, b) => String(a.occurred_date || "").localeCompare(String(b.occurred_date || "")) || (Number(a.id || 0) - Number(b.id || 0)));
+
+  if (!sortedIncomeDays.length && !expenseRows.length) {
+    alert("当前无可导出记录");
+    return;
+  }
+
+  // 汇总统计
+  const incSum = { wechat: 0, alipay: 0, card: 0, cash: 0, transfer: 0, member: 0, cashInTotal: 0 };
+  sortedIncomeDays.forEach(d => {
+    incSum.wechat += d.wechat;
+    incSum.alipay += d.alipay;
+    incSum.card += d.card;
+    incSum.cash += d.cash;
+    incSum.transfer += d.transfer;
+    incSum.member += d.member;
+    incSum.cashInTotal += (d.wechat + d.alipay + d.card + d.cash + d.transfer);
+  });
+
+  const expSum = { publicRub: 0, rubCash: 0, cnyOrig: 0, totalRub: 0 };
+  const formattedExpLines = expenseRows.map(r => {
+    const bucket = classifyLedgerExpenseBucket(r);
+    const amtRub = Number(r.amount_rub || 0);
+    const origAmt = Number(r.original_amount || 0);
+    const pubVal = bucket === "public" ? amtRub : 0;
+    const rubCashVal = bucket === "rub_cash" ? amtRub : 0;
+    const cnyVal = bucket === "cny" ? origAmt : 0;
+
+    expSum.publicRub += pubVal;
+    expSum.rubCash += rubCashVal;
+    expSum.cnyOrig += cnyVal;
+    expSum.totalRub += amtRub;
+
+    const noteParts = [];
+    if (r.payment_channel) noteParts.push(`渠道:${r.payment_channel}`);
+    if (r.currency === "CNY" && Number(r.fx_rate || 0) > 0) noteParts.push(`汇率:${r.fx_rate}`);
+    if (r.note) noteParts.push(r.note);
+
+    return {
+      date: r.occurred_date || "",
+      category: r.category || "",
+      title: r.title || "",
+      qty: r.quantity ?? "",
+      unit: r.unit || "",
+      handler: r.handler || "",
+      pubVal,
+      rubCashVal,
+      cnyVal,
+      amtRub,
+      remark: noteParts.join(" | ")
+    };
+  });
+
+  // 标题与元信息
+  let monthLabel = "全部月份";
+  let fileMonthSlug = "全部月份";
+  if (isMonthMode) {
+    const [y, m] = monthVal.split("-").map(Number);
+    monthLabel = `${y}年${m}月`;
+    fileMonthSlug = `${y}年${String(m).padStart(2, "0")}月`;
+  }
+  const reportTitle = `“杨铭宇黄焖鸡西南店”${monthLabel}收支表`;
+  const mskNow = new Date(Date.now() + 3 * 3600 * 1000);
+  const exportedAt = `${mskNow.toISOString().slice(0, 10)} ${mskNow.toISOString().slice(11, 16)} (莫斯科时间)`;
+  const refRate = isMonthMode ? getRateForDate(`${monthVal}-01`) : (financeGlobalRate > 0 ? financeGlobalRate : 12);
+  const netBalanceRub = incSum.cashInTotal - expSum.totalRub;
+
+  if (!window.AdminXlsxExporter || typeof window.AdminXlsxExporter.buildAccountingReportXlsx !== "function") {
+    alert("Excel 导出模块未加载，请刷新页面后重试");
+    return;
+  }
+
+  const blob = window.AdminXlsxExporter.buildAccountingReportXlsx({
+    reportTitle,
+    monthLabel,
+    exportedAt,
+    refRate,
+    posOrderCount: posOrders.length,
+    posFetchError,
+    sortedIncomeDays,
+    formattedExpLines,
+    incSum,
+    expSum,
+    netBalanceRub
+  });
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `财务收支明细_${document.getElementById("ledgerMonthFilter")?.value || "all"}.csv`;
+  a.download = `杨铭宇黄焖鸡西南店_${fileMonthSlug}收支表.xlsx`;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+// ---------------- 2.5 每日营业额（收入） ----------------
+function getMoscowMonthKey(offsetMonths = 0) {
+  const mskMs = Date.now() + 3 * 3600 * 1000;
+  const d = new Date(mskMs);
+  const target = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + offsetMonths, 1));
+  return `${target.getUTCFullYear()}-${String(target.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function syncIncomeRangePills(monthVal) {
+  const curM = getMoscowMonthKey(0);
+  const prevM = getMoscowMonthKey(-1);
+  const btnCur = document.getElementById("incomeRangeCur");
+  const btnPrev = document.getElementById("incomeRangePrev");
+  const btnAll = document.getElementById("incomeRangeAll");
+  if (btnCur) btnCur.classList.toggle("active", monthVal === curM);
+  if (btnPrev) btnPrev.classList.toggle("active", monthVal === prevM);
+  if (btnAll) btnAll.classList.toggle("active", !monthVal);
+}
+
+function selectIncomeQuickMonth(mode) {
+  const picker = document.getElementById("incomeMonthFilter");
+  const mKey = mode === "all" ? "" : getMoscowMonthKey(Number(mode) || 0);
+  if (picker) picker.value = mKey;
+  loadFinanceDailyIncome(mKey);
+}
+
+async function loadFinanceDailyIncome(monthOverride) {
+  const picker = document.getElementById("incomeMonthFilter");
+  const tbody = document.getElementById("financeIncomeTableBody");
+  const tfoot = document.getElementById("financeIncomeTableFoot");
+  if (!tbody) return;
+
+  const monthVal = monthOverride !== undefined
+    ? String(monthOverride || "").trim()
+    : String(picker ? picker.value : "").trim();
+  const isMonthMode = /^\d{4}-\d{2}$/.test(monthVal);
+  syncIncomeRangePills(isMonthMode ? monthVal : "");
+
+  tbody.innerHTML = "<tr><td colspan='10' style='color:#786452;text-align:center;padding:20px;'>正在加载每日收入数据...</td></tr>";
+  if (tfoot) tfoot.innerHTML = "";
+
+  try {
+    if (typeof archiveAndCleanupOldOrders === "function") {
+      await archiveAndCleanupOldOrders();
+    }
+
+    const includeDebug = typeof isAdminDebugMode === "function" && isAdminDebugMode();
+    let statsUrl = `${SUPABASE_URL}/daily_stats?select=*&order=stat_date.desc&limit=1000`;
+    let orderUrl = `${SUPABASE_URL}/orders?select=id,created_at,total_price,payment_method,status,is_test,note&order=created_at.desc&limit=5000`;
+    let incUrl = `${SUPABASE_URL}/accounting_entries?select=occurred_date,amount_rub,payment_channel,is_test,entry_type&entry_type=eq.income&order=occurred_date.desc&limit=2000`;
+
+    if (isMonthMode) {
+      const [y, m] = monthVal.split("-").map(Number);
+      const nextMonthDate = new Date(Date.UTC(y, m, 1));
+      const nextMonthStr = `${nextMonthDate.getUTCFullYear()}-${String(nextMonthDate.getUTCMonth() + 1).padStart(2, "0")}-01`;
+      const startIso = new Date(Date.UTC(y, m - 1, 1, -3, 0, 0)).toISOString();
+      const nextIso = new Date(Date.UTC(y, m, 1, -3, 0, 0)).toISOString();
+
+      statsUrl += `&stat_date=gte.${monthVal}-01&stat_date=lt.${nextMonthStr}`;
+      orderUrl += `&created_at=gte.${encodeURIComponent(startIso)}&created_at=lt.${encodeURIComponent(nextIso)}`;
+      incUrl += `&occurred_date=gte.${monthVal}-01&occurred_date=lt.${nextMonthStr}`;
+    }
+
+    const [statsRes, orderRes, incRes] = await Promise.all([
+      authFetch(statsUrl, { headers: HEADERS }),
+      authFetch(orderUrl, { headers: HEADERS }),
+      authFetch(incUrl, { headers: HEADERS })
+    ]);
+
+    const dailyStatsRows = statsRes.ok ? (await statsRes.json().catch(() => [])) : [];
+    const rawOrders = orderRes.ok ? (await orderRes.json().catch(() => [])) : [];
+    const rawExtraInc = incRes.ok ? (await incRes.json().catch(() => [])) : [];
+
+    const dayMap = new Map();
+    const ensureDay = dateStr => {
+      if (!dayMap.has(dateStr)) {
+        dayMap.set(dateStr, {
+          date: dateStr,
+          orderCount: 0,
+          wechat: 0,
+          alipay: 0,
+          card: 0,
+          cash: 0,
+          transfer: 0,
+          member: 0,
+          extraIncome: 0,
+          hasLiveOrders: false,
+          archivedOrders: 0,
+          archivedTotal: 0
+        });
+      }
+      return dayMap.get(dateStr);
+    };
+
+    // 1. 实时订单（精确拆分 6 种支付渠道）
+    (Array.isArray(rawOrders) ? rawOrders : []).forEach(o => {
+      if (!o || !o.created_at) return;
+      if (String(o.status || "new") === "cancelled") return;
+      const isDbg = o.is_test === true || String(o.note || "").includes("[DEBUG]");
+      if (!includeDebug && isDbg) return;
+      const mskDate = new Date(new Date(o.created_at).getTime() + 3 * 3600 * 1000).toISOString().slice(0, 10);
+      if (isMonthMode && !mskDate.startsWith(monthVal)) return;
+      const bucket = ensureDay(mskDate);
+      bucket.hasLiveOrders = true;
+      bucket.orderCount += 1;
+      accumulateOrderIncomeByChannel(bucket, o);
+    });
+
+    // 2. 历史归档 daily_stats（30 天前订单归档后由此补齐）
+    (Array.isArray(dailyStatsRows) ? dailyStatsRows : []).forEach(r => {
+      const dStr = String(r.stat_date || "").trim();
+      if (!dStr) return;
+      if (isMonthMode && !dStr.startsWith(monthVal)) return;
+      const bucket = ensureDay(dStr);
+      bucket.archivedOrders = Number(r.order_count || 0);
+      bucket.archivedTotal = Number(r.total_amount || 0);
+    });
+
+    // 3. 记账台手工额外收入
+    (Array.isArray(rawExtraInc) ? rawExtraInc : []).forEach(r => {
+      if (!includeDebug && r.is_test === true) return;
+      const dStr = String(r.occurred_date || "").trim();
+      if (!dStr) return;
+      if (isMonthMode && !dStr.startsWith(monthVal)) return;
+      const amt = Number(r.amount_rub || 0);
+      if (amt <= 0) return;
+      ensureDay(dStr).extraIncome += amt;
+    });
+
+    const days = Array.from(dayMap.values()).sort((a, b) => b.date.localeCompare(a.date));
+
+    const fmtCell = val => (val > 0 ? `${Math.round(val).toLocaleString()} ₽` : "<span style='color:#cbd5e1;'>-</span>");
+
+    if (!days.length) {
+      const kTot = document.getElementById("incomeKpiTotal");
+      const kOrd = document.getElementById("incomeKpiOrders");
+      const kAvg = document.getElementById("incomeKpiDailyAvg");
+      const kMem = document.getElementById("incomeKpiMember");
+      if (kTot) kTot.textContent = "0 ₽";
+      if (kOrd) kOrd.textContent = "0 单";
+      if (kAvg) kAvg.textContent = "0 ₽";
+      if (kMem) kMem.textContent = "0 ₽";
+      tbody.innerHTML = "<tr><td colspan='10' style='color:#64748b;text-align:center;padding:22px;'>当前期间暂无收入记录</td></tr>";
+      return;
+    }
+
+    const sum = {
+      orders: 0,
+      wechat: 0,
+      alipay: 0,
+      card: 0,
+      cash: 0,
+      transfer: 0,
+      extraIncome: 0,
+      dayTotal: 0,
+      member: 0
+    };
+
+    tbody.innerHTML = days.map(d => {
+      const ordersCnt = d.hasLiveOrders ? d.orderCount : d.archivedOrders;
+      const posCashIn = d.hasLiveOrders
+        ? (d.wechat + d.alipay + d.card + d.cash + d.transfer)
+        : d.archivedTotal;
+      const dayTotal = posCashIn + d.extraIncome;
+
+      sum.orders += ordersCnt;
+      sum.wechat += d.wechat;
+      sum.alipay += d.alipay;
+      sum.card += d.card;
+      sum.cash += d.cash;
+      sum.transfer += d.transfer;
+      sum.extraIncome += d.extraIncome;
+      sum.dayTotal += dayTotal;
+      sum.member += d.member;
+
+      const archiveTag = !d.hasLiveOrders && d.archivedTotal > 0
+        ? " <span style='font-size:11px;color:#94a3b8;font-weight:500;'>(已归档)</span>"
+        : "";
+
+      return `
+        <tr>
+          <td style="white-space:nowrap;"><b>${escHtml(d.date)}</b>${archiveTag}</td>
+          <td>${ordersCnt} 单</td>
+          <td>${d.hasLiveOrders ? fmtCell(d.wechat) : "<span style='color:#cbd5e1;'>-</span>"}</td>
+          <td>${d.hasLiveOrders ? fmtCell(d.alipay) : "<span style='color:#cbd5e1;'>-</span>"}</td>
+          <td>${d.hasLiveOrders ? fmtCell(d.card) : "<span style='color:#cbd5e1;'>-</span>"}</td>
+          <td>${d.hasLiveOrders ? fmtCell(d.cash) : "<span style='color:#cbd5e1;'>-</span>"}</td>
+          <td>${d.hasLiveOrders ? fmtCell(d.transfer) : "<span style='color:#cbd5e1;'>-</span>"}</td>
+          <td>${fmtCell(d.extraIncome)}</td>
+          <td style="color:#15803D;font-weight:800;white-space:nowrap;">${Math.round(dayTotal).toLocaleString()} ₽</td>
+          <td style="color:#B45309;">${d.hasLiveOrders ? fmtCell(d.member) : "<span style='color:#cbd5e1;'>-</span>"}</td>
+        </tr>
+      `;
+    }).join("");
+
+    if (tfoot) {
+      tfoot.innerHTML = `
+        <tr style="background:#FAF5EE;font-weight:800;border-top:2px solid #DECBB4;">
+          <td>合计（${days.length} 天）</td>
+          <td>${sum.orders} 单</td>
+          <td>${Math.round(sum.wechat).toLocaleString()} ₽</td>
+          <td>${Math.round(sum.alipay).toLocaleString()} ₽</td>
+          <td>${Math.round(sum.card).toLocaleString()} ₽</td>
+          <td>${Math.round(sum.cash).toLocaleString()} ₽</td>
+          <td>${Math.round(sum.transfer).toLocaleString()} ₽</td>
+          <td>${Math.round(sum.extraIncome).toLocaleString()} ₽</td>
+          <td style="color:#15803D;">${Math.round(sum.dayTotal).toLocaleString()} ₽</td>
+          <td style="color:#B45309;">${Math.round(sum.member).toLocaleString()} ₽</td>
+        </tr>
+      `;
+    }
+
+    const dailyAvg = days.length > 0 ? Math.round(sum.dayTotal / days.length) : 0;
+    const kTot = document.getElementById("incomeKpiTotal");
+    const kOrd = document.getElementById("incomeKpiOrders");
+    const kAvg = document.getElementById("incomeKpiDailyAvg");
+    const kMem = document.getElementById("incomeKpiMember");
+    if (kTot) kTot.textContent = `${Math.round(sum.dayTotal).toLocaleString()} ₽`;
+    if (kOrd) kOrd.textContent = `${sum.orders} 单`;
+    if (kAvg) kAvg.textContent = `${dailyAvg.toLocaleString()} ₽`;
+    if (kMem) kMem.textContent = `${Math.round(sum.member).toLocaleString()} ₽`;
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan='10' style='color:#dc2626;text-align:center;padding:20px;'>加载失败：${escHtml(e.message || "网络异常")}</td></tr>`;
+  }
 }
 
 // ---------------- 3. 经营利润总表（全卢布呈现 + 日均营业额 + 客单价分析 + 支出/营收占比 + 调试模式支持） ----------------
@@ -1802,8 +3571,8 @@ function renderExpenseBreakdownCard(rows, totalExpRub, totalIncRub, includeTest)
   if (!list.length || totalExpRub <= 0) {
     return `
       <div class="panel-card">
-        <h3>📉 各项支出占营业额 & 占总支出分析</h3>
-        <p style="color:#786452;font-size:13px;padding:8px 0;">该月暂无支出记录${includeTest ? "（当前已开启调试模式，录入调试支出后将立即在此展示并标注「调试」）" : ""}。</p>
+        <h3>${accIco("trendDown")} 各项支出占营业额 & 占总支出分析</h3>
+        <p style="color:#786452;font-size:13px;padding:8px 0;">该月暂无支出记录</p>
       </div>
     `;
   }
@@ -1828,7 +3597,7 @@ function renderExpenseBreakdownCard(rows, totalExpRub, totalIncRub, includeTest)
     const dbgAmt = Number(r.debug_amount_rub || 0);
     const dbgCnt = Number(r.debug_count || 0);
     const dbgTag = (includeTest && (dbgCnt > 0 || dbgAmt > 0))
-      ? `<span class="debug-inline-badge" title="含 ${dbgCnt} 笔调试支出">🧪 含调试 ${fmtRub(dbgAmt)}</span>`
+      ? `<span class="debug-inline-badge" title="含 ${dbgCnt} 笔调试支出">${accIco("flask", "ui-ico sm")} 含调试 ${fmtRub(dbgAmt)}</span>`
       : "";
     const revChipCls = pctRev >= 35 ? "high" : (pctRev >= 20 ? "warn" : "good");
     return `
@@ -1860,9 +3629,9 @@ function renderExpenseBreakdownCard(rows, totalExpRub, totalIncRub, includeTest)
     <div class="panel-card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
         <div>
-          <h3 style="margin:0;">📉 各项支出占营业额 & 占总支出分析</h3>
+          <h3 style="margin:0;">${accIco("trendDown")} 各项支出占营业额 & 占总支出分析</h3>
           <div style="font-size:12px;color:#786452;margin-top:2px;">
-            核心公式：<b>每项支出 ÷ 本月总营业额（${fmtRub(totalIncRub)}）</b>；总支出占营收 <b>${totalRevRatio}%</b>，对应净利率 <b style="color:${profitMargin >= 0 ? "#15803D" : "#B91C1C"};">${profitMargin}%</b>
+            总支出占营收 <b>${totalRevRatio}%</b> · 净利率 <b style="color:${profitMargin >= 0 ? "#15803D" : "#B91C1C"};">${profitMargin}%</b>
           </div>
         </div>
         <span style="font-size:13px;font-weight:800;color:#B91C1C;">总支出：${fmtRub(totalExpRub)}</span>
@@ -1895,11 +3664,12 @@ function renderExpenseBreakdownCard(rows, totalExpRub, totalIncRub, includeTest)
   `;
 }
 
-function renderCategoryBreakdownCard(title, rows, totalRub, pctField, colorOffset = 0, showRevPct = false, includeTest = false) {
+function renderCategoryBreakdownCard(title, rows, totalRub, pctField, colorOffset = 0, showRevPct = false, includeTest = false, iconName = "") {
+  const icoHtml = iconName ? `${accIco(iconName)} ` : "";
   if (!Array.isArray(rows) || !rows.length || totalRub <= 0) {
     return `
       <div class="panel-card">
-        <h3>${escHtml(title)}</h3>
+        <h3>${icoHtml}${escHtml(title)}</h3>
         <p style="color:#786452;font-size:13px;padding:8px 0;">该月暂无此类目数据</p>
       </div>
     `;
@@ -1919,7 +3689,7 @@ function renderCategoryBreakdownCard(title, rows, totalRub, pctField, colorOffse
     const dbgAmt = Number(r.debug_amount_rub || 0);
     const dbgCnt = Number(r.debug_count || 0);
     const dbgTag = (includeTest && (dbgCnt > 0 || dbgAmt > 0))
-      ? `<span class="debug-inline-badge">🧪 含调试 ${fmtRub(dbgAmt)}</span>`
+      ? `<span class="debug-inline-badge">${accIco("flask", "ui-ico sm")} 含调试 ${fmtRub(dbgAmt)}</span>`
       : "";
     return `
       <tr>
@@ -1947,7 +3717,7 @@ function renderCategoryBreakdownCard(title, rows, totalRub, pctField, colorOffse
   return `
     <div class="panel-card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-        <h3 style="margin:0;">${escHtml(title)}</h3>
+        <h3 style="margin:0;">${icoHtml}${escHtml(title)}</h3>
         <span style="font-size:13px;font-weight:800;color:#4A3525;">合计：${fmtRub(totalRub)}</span>
       </div>
       <div class="mode-split-bar" style="margin-bottom:12px;">${barSegs}</div>
@@ -2015,9 +3785,9 @@ function renderAovAnalysisCard(d) {
     <div class="panel-card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
         <div>
-          <h3 style="margin:0;">🧾 客单价深度分析（AOV）</h3>
+          <h3 style="margin:0;">${accIco("receipt")} 客单价分析（AOV）</h3>
           <div style="font-size:12px;color:#786452;margin-top:2px;">
-            系统订单均价 = 系统营业额 ÷ 有效单数（${totalOrders} 单）${sampleOrders > 0 && sampleOrders < totalOrders ? ` · 明细分布基于近 30 天保留的 ${sampleOrders} 笔订单` : ""}
+            有效单数 ${totalOrders} 单${sampleOrders > 0 && sampleOrders < totalOrders ? ` · 明细样本 ${sampleOrders} 笔` : ""}
           </div>
         </div>
         <div>${momBadge}</div>
@@ -2097,7 +3867,7 @@ function renderFinanceWeekdayCard(d) {
     <div class="panel-card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
         <div>
-          <h3 style="margin:0;">📅 日均营业额 & 周一 ~ 周日对比（备货与排班参考）</h3>
+          <h3 style="margin:0;">${accIco("calendar")} 日均营业额 & 周一 ~ 周日对比</h3>
           <div style="font-size:12px;color:#786452;margin-top:2px;">
             周期：${rangeDesc} · 整体日均 <b style="color:#C86D14;">${fmtRub(avgDailyVal)}</b> · 日均 <b>${avgDailyOrdersVal} 单</b>
           </div>
@@ -2186,20 +3956,18 @@ function renderFinanceProfitSummary() {
 
   const legacyWarnHtml = d._legacy_v14 ? `
     <div class="panel-card" style="background:#FFFBEB;border-color:#F59E0B;color:#92400E;font-size:13px;padding:10px 14px;">
-      ⚠️ 检测到数据库仍是 v14 旧版汇总函数：请在 Supabase SQL Editor 执行 <code>supabase_upgrade_v15_finance_debug.sql</code>，以启用<b>调试模式支出入表</b>及<b>分就餐方式/价格带客单价深度分析</b>。
+      ${accIco("alert", "ui-ico sm")} 数据库仍为 v14 汇总函数，请执行 <code>supabase_upgrade_v15_finance_debug.sql</code>。
     </div>
   ` : "";
 
   const debugNoticeHtml = includeTest ? `
     <div class="profit-debug-notice">
       <div>
-        <span class="debug-pill-tag" style="margin-right:6px;">🧪 调试模式视图</span>
-        <b>当前总表已自动纳入调试数据并标注：</b>
+        <span class="debug-pill-tag" style="margin-right:6px;">${accIco("flask", "ui-ico sm")} 调试模式</span>
         调试支出 <b>${dbgExpCnt} 笔 (${fmtRub(dbgExpRub)})</b> ·
         调试额外收入 <b>${dbgIncCnt} 笔 (${fmtRub(dbgIncRub)})</b> ·
-        调试订单 <b>${dbgOrdersCnt} 单 (${fmtRub(dbgOrdersRev)})</b>。
+        调试订单 <b>${dbgOrdersCnt} 单 (${fmtRub(dbgOrdersRev)})</b>
       </div>
-      <span style="font-size:12px;color:#6D28D9;">退出顶部「调试模式」即恢复纯净正式账表</span>
     </div>
   ` : "";
 
@@ -2209,13 +3977,13 @@ function renderFinanceProfitSummary() {
       <tr style="${m.month_key === d.month_key ? "background:#FDF3E1;font-weight:700;" : ""}">
         <td>
           <a href="javascript:void(0)" onclick="loadFinanceProfitSummary('${escHtml(m.month_key)}')" style="color:#C86D14;text-decoration:underline;">${escHtml(m.month_key)}</a>
-          ${includeTest && m.has_debug ? ` <span class="debug-inline-badge">🧪 调试</span>` : ""}
+          ${includeTest && m.has_debug ? ` <span class="debug-inline-badge">${accIco("flask", "ui-ico sm")} 调试</span>` : ""}
         </td>
         <td>1¥ = ${m.month_rate}₽ ${m.has_custom_rate ? '<span style="font-size:11px;color:#15803D;">(专属)</span>' : '<span style="font-size:11px;color:#94a3b8;">(默认)</span>'}</td>
         <td style="color:#15803D;">${fmtRub(m.total_income)}</td>
         <td>${m.avg_daily_revenue !== undefined ? fmtRub(m.avg_daily_revenue) : "-"}</td>
         <td>${m.avg_order_value !== undefined ? fmtRub(m.avg_order_value) : "-"}</td>
-        <td style="color:#B91C1C;">${fmtRub(m.expense)}<div style="font-size:11px;color:#786452;">${fmtMoney(m.exp_rub_orig)}₽ + ${fmtMoney(m.exp_cny_orig)}¥</div></td>
+        <td style="color:#B91C1C;">${fmtRub(m.expense)}${m.expense_archived ? ` <span class="ai-sketch-chip" style="font-size:10.5px;padding:1px 5px;background:#FFFBEB;border-color:#F59E0B;color:#92400E;">已归档</span>` : ""}<div style="font-size:11px;color:#786452;">${fmtMoney(m.exp_rub_orig)}₽ + ${fmtMoney(m.exp_cny_orig)}¥</div></td>
         <td>${m.expense_ratio_pct !== undefined ? `${Number(m.expense_ratio_pct)}%` : "-"}</td>
         <td style="color:${mNet >= 0 ? "#15803D" : "#B91C1C"};font-weight:800;">${mNet >= 0 ? "+" : ""}${fmtRub(mNet)}</td>
         <td style="color:${Number(m.margin_pct || 0) >= 0 ? "#15803D" : "#B91C1C"};font-weight:800;">${Number(m.margin_pct || 0)}%</td>
@@ -2230,10 +3998,10 @@ function renderFinanceProfitSummary() {
     <div class="panel-card" style="background:#FFFBF4;border:1.5px solid #E5C9A8;padding:12px 16px;">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
         <div>
-          <strong style="font-size:14.5px;color:#4A3525;">💱 ${escHtml(d.month_key)} 月折算汇率（默认全部以卢布 ₽ 呈现）</strong>
+          <strong style="font-size:14.5px;color:#4A3525;">${accIco("exchange")} ${escHtml(d.month_key)} 月折算汇率</strong>
           <div style="font-size:12px;color:#786452;margin-top:2px;">
-            统计区间：${escHtml(d.start_date)} ~ ${escHtml(d.end_date)} ·
-            当前生效：<b>1 ¥ = ${d.month_rate} ₽</b>（${hasCustomRate ? "已设本月专属汇率" : "沿用全局默认汇率"}）
+            ${escHtml(d.start_date)} ~ ${escHtml(d.end_date)} ·
+            <b>1 ¥ = ${d.month_rate} ₽</b>（${hasCustomRate ? "本月专属" : "默认汇率"}）
           </div>
         </div>
         ${canRate ? `
@@ -2250,7 +4018,7 @@ function renderFinanceProfitSummary() {
     <!-- 1. 核心经营 6 维 KPI -->
     <div class="profit-kpi-grid">
       <div class="profit-kpi-card" style="border-left-color:#C86D14;">
-        <div class="analytics-kpi-lbl">本月总营业额（卢布口径） ${includeTest && (dbgOrdersRev > 0 || dbgIncRub > 0) ? '<span class="debug-inline-badge">🧪 含调试</span>' : ""}</div>
+        <div class="analytics-kpi-lbl">本月总营业额（卢布口径） ${includeTest && (dbgOrdersRev > 0 || dbgIncRub > 0) ? `<span class="debug-inline-badge">${accIco("flask", "ui-ico sm")} 含调试</span>` : ""}</div>
         <div class="analytics-kpi-val" style="color:#C86D14;">${fmtRub(s.total_income_rub)}</div>
         <div class="profit-kpi-sub">系统订单 ${fmtRub(s.system_revenue)} (${s.system_orders || 0}单) + 账本收入 ${fmtRub(s.extra_income_rub)}</div>
       </div>
@@ -2268,7 +4036,7 @@ function renderFinanceProfitSummary() {
       </div>
 
       <div class="profit-kpi-card" style="border-left-color:#B91C1C;">
-        <div class="analytics-kpi-lbl">本月总支出（卢布口径） ${includeTest && dbgExpRub > 0 ? '<span class="debug-inline-badge">🧪 含调试</span>' : ""}</div>
+        <div class="analytics-kpi-lbl">本月总支出（卢布口径） ${d.expense_archived ? `<span class="ai-sketch-chip" style="font-size:10.5px;padding:1px 6px;background:#FFFBEB;border-color:#F59E0B;color:#92400E;">已归档·分类汇总</span>` : ""} ${includeTest && dbgExpRub > 0 ? `<span class="debug-inline-badge">${accIco("flask", "ui-ico sm")} 含调试</span>` : ""}</div>
         <div class="analytics-kpi-val" style="color:#B91C1C;">${fmtRub(s.total_expense_rub)}</div>
         <div class="profit-kpi-sub">卢布 ${fmtMoney(s.expense_rub_orig)}₽ + 人民币 ${fmtMoney(s.expense_cny_orig)}¥ (×${d.month_rate})${includeTest && dbgExpRub > 0 ? ` · 含调试 ${fmtRub(dbgExpRub)}` : ""}</div>
       </div>
@@ -2296,17 +4064,18 @@ function renderFinanceProfitSummary() {
     ${renderFinanceWeekdayCard(d)}
 
     <!-- 5. 收入结构与支付渠道 -->
-    ${renderCategoryBreakdownCard("📈 收入分门别类统计与占比（系统营收 + 额外收入）", d.income_by_category, Number(s.total_income_rub || 0), "pct_income", 2, false, includeTest)}
-    ${renderCategoryBreakdownCard("💳 支付渠道支出分布与占比", (d.channel_breakdown || []).map(c => ({ ...c, category: c.channel })), Number(s.total_expense_rub || 0), "pct", 4, true, includeTest)}
+    ${renderCategoryBreakdownCard("收入分门别类统计与占比", d.income_by_category, Number(s.total_income_rub || 0), "pct_income", 2, false, includeTest, "trendUp")}
+    ${renderCategoryBreakdownCard("支付渠道支出分布与占比", (d.channel_breakdown || []).map(c => ({ ...c, category: c.channel })), Number(s.total_expense_rub || 0), "pct", 4, true, includeTest, "card")}
 
     <!-- 6. 逐日与近 6 个月趋势 -->
     <div class="panel-card">
-      <h3>📊 本月每日收支对比趋势（卢布 ₽）</h3>
+      <h3>${accIco("chartBar")} 本月每日收支对比趋势（卢布 ₽）</h3>
+      ${d.expense_archived ? `<div style="font-size:12px;color:#92400E;background:#FFFBF2;border:1px solid #FDE68A;border-radius:7px;padding:6px 10px;margin-bottom:8px;">提示：该月支出明细已超过 3 个整月保留期并归档，线上仅保留分类与支付渠道汇总（无逐笔/逐日明细），逐日柱状图仅展示每日收入。</div>` : ""}
       ${renderDailyProfitChart(d.daily_series)}
     </div>
 
     <div class="panel-card">
-      <h3>🗓️ 近 6 个月经营汇总对比（每月独立汇率 · 卢布口径）</h3>
+      <h3>${accIco("calendar")} 近 6 个月经营汇总对比</h3>
       <div style="overflow-x:auto;">
         <table class="stats-table">
           <thead>

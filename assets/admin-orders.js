@@ -268,24 +268,47 @@ function buildOrdersProbeSig(rows) {
   ).join("|");
 }
 
+let lastOrdersHeartbeatSig = "";
+let ordersHeartbeatSupported = true;
+
 async function fetchOrders(forceFull = true) {
   if (isFetchingOrders) return;
   if (!forceFull && (document.visibilityState === "hidden" || navigator.onLine === false)) return;
   isFetchingOrders = true;
   try {
     if (!forceFull && hasLoadedInitialOrders) {
-      const probeRes = await authFetch(
-        `${SUPABASE_URL}/orders?select=id,status,is_paid,payment_proof_url,proof_ai_status,courier_arriving_at&order=id.desc&limit=30`,
-        { headers: HEADERS }
-      );
-      if (probeRes.ok) {
-        const probeRows = await probeRes.json().catch(() => null);
-        if (Array.isArray(probeRows)) {
-          const probeSig = buildOrdersProbeSig(probeRows);
-          if (probeSig === lastOrdersProbeSig) {
-            return;
+      if (ordersHeartbeatSupported) {
+        const hbRes = await authFetch(`${SUPABASE_URL}/rpc/admin_orders_heartbeat`, {
+          method: "POST",
+          headers: HEADERS,
+          body: "{}"
+        });
+        if (hbRes.status === 404) {
+          ordersHeartbeatSupported = false;
+        } else if (hbRes.ok) {
+          const hb = await hbRes.json().catch(() => null);
+          if (hb && hb.ok && typeof hb.sig === "string") {
+            if (hb.sig === lastOrdersHeartbeatSig) {
+              return;
+            }
+            lastOrdersHeartbeatSig = hb.sig;
           }
-          lastOrdersProbeSig = probeSig;
+        }
+      }
+      if (!ordersHeartbeatSupported) {
+        const probeRes = await authFetch(
+          `${SUPABASE_URL}/orders?select=id,status,is_paid,payment_proof_url,proof_ai_status,courier_arriving_at&order=id.desc&limit=30`,
+          { headers: HEADERS }
+        );
+        if (probeRes.ok) {
+          const probeRows = await probeRes.json().catch(() => null);
+          if (Array.isArray(probeRows)) {
+            const probeSig = buildOrdersProbeSig(probeRows);
+            if (probeSig === lastOrdersProbeSig) {
+              return;
+            }
+            lastOrdersProbeSig = probeSig;
+          }
         }
       }
     }
@@ -503,22 +526,9 @@ function renderHistoryOrdersByDay() {
 }
 
 async function fetchDailyStats() {
-  await archiveAndCleanupOldOrders();
-  const res = await authFetch(`${SUPABASE_URL}/daily_stats?select=*&order=stat_date.desc`, { headers: HEADERS });
-  if (!res.ok) return;
-  const rows = await res.json();
-  const tbody = document.getElementById("dailyStatsBody");
-  if (rows.length === 0) {
-    tbody.innerHTML = "<tr><td colspan='3' style='color:#64748b;text-align:center;'>暂无历史统计数据</td></tr>";
-    return;
+  if (typeof loadFinanceDailyIncome === "function") {
+    return loadFinanceDailyIncome();
   }
-  tbody.innerHTML = rows.map(r => `
-    <tr>
-      <td><b>${r.stat_date}</b></td>
-      <td>${r.order_count} 单</td>
-      <td style="color:#16a34a;font-weight:700;">${r.total_amount} ₽</td>
-    </tr>
-  `).join("");
 }
 
 async function setOrderStatus(id, status) {

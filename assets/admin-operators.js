@@ -18,7 +18,7 @@ const PERM_LEVELS = {
 
 const ADMIN_PERMISSION_GROUPS = [
   {
-    group: "订单与流水",
+    group: "订单与客流",
     items: [
       { key: "orders_view_today", label: "查看今日订单", level: "view", hint: "含顾客电话与送餐地址" },
       { key: "orders_view_today_sum", label: "查看今日营业额汇总", level: "view", deps: ["orders_view_today"] },
@@ -26,9 +26,19 @@ const ADMIN_PERMISSION_GROUPS = [
       { key: "orders_confirm_pay", label: "确认收款 / 解锁抽奖", level: "money", deps: ["orders_view_today"] },
       { key: "orders_cancel", label: "取消 / 作废订单", level: "danger", deps: ["orders_view_today"] },
       { key: "orders_view_history", label: "查看历史订单（近30天）", level: "view" },
-      { key: "orders_view_daily", label: "查看每日营业额", level: "view" },
       { key: "orders_view_analytics", label: "查看统计分析与红黑榜", level: "view" },
       { key: "orders_cleanup_debug", label: "清理调试测试单", level: "danger", deps: ["orders_view_today"] }
+    ]
+  },
+  {
+    group: "收支与利润",
+    items: [
+      { key: "orders_view_daily", label: "查看每日营业额（收入）", level: "view" },
+      { key: "accounting_submit", label: "使用 AI 记账台（文本/语音/识图/企微拉取）并提交入账", level: "operate" },
+      { key: "accounting_view_list", label: "查看全店收支流水台账与导出 Excel", level: "view" },
+      { key: "accounting_edit_delete", label: "修改或删除已入账的收支流水", level: "danger" },
+      { key: "accounting_view_profit", label: "查看经营利润总表与各项支出占比", level: "view", hint: "含全店营收与净利润" },
+      { key: "accounting_manage_rates", label: "设置每月记账汇率并重算当月账目", level: "money" }
     ]
   },
   {
@@ -43,17 +53,7 @@ const ADMIN_PERMISSION_GROUPS = [
     ]
   },
   {
-    group: "抽奖与验券",
-    items: [
-      { key: "promo_scan", label: "扫码 / 输入券码核销", level: "operate", hint: "看不到奖池里未发出的券码" },
-      { key: "promo_toggle_lottery", label: "开关抽奖活动、设置抽奖门槛", level: "config" },
-      { key: "promo_manage_prizes", label: "新增 / 修改奖项与中奖概率", level: "money" },
-      { key: "promo_generate_coupons", label: "预生成奖券放入奖池", level: "money" },
-      { key: "promo_delete", label: "删除奖项 / 移除奖池券", level: "danger" }
-    ]
-  },
-  {
-    group: "会员管理",
+    group: "会员与营销 · 会员储值",
     items: [
       { key: "members_view", label: "查看与搜索会员（含手机号、余额）", level: "view" },
       { key: "members_view_kpi", label: "查看顶部总储值 / 实充 / 消费统计", level: "view", deps: ["members_view"] },
@@ -66,21 +66,21 @@ const ADMIN_PERMISSION_GROUPS = [
     ]
   },
   {
-    group: "收支记账与利润（AI）",
+    group: "会员与营销 · 抽奖与验券",
     items: [
-      { key: "accounting_submit", label: "使用 AI 记账台（文本/语音/识图/企微拉取）并提交入账", level: "operate" },
-      { key: "accounting_view_list", label: "查看全店收支流水台账与导出 CSV", level: "view" },
-      { key: "accounting_edit_delete", label: "修改或删除已入账的收支流水", level: "danger" },
-      { key: "accounting_view_profit", label: "查看经营利润总表与各项支出占比", level: "view", hint: "含全店营收与净利润" },
-      { key: "accounting_manage_rates", label: "设置每月人民币汇率并重算当月账目", level: "money" }
+      { key: "promo_scan", label: "扫码 / 输入券码核销", level: "operate", hint: "看不到奖池里未发出的券码" },
+      { key: "promo_toggle_lottery", label: "开关抽奖活动、设置抽奖门槛", level: "config" },
+      { key: "promo_manage_prizes", label: "新增 / 修改奖项与中奖概率", level: "money" },
+      { key: "promo_generate_coupons", label: "预生成奖券放入奖池", level: "money" },
+      { key: "promo_delete", label: "删除奖项 / 移除奖池券", level: "danger" }
     ]
   },
   {
-    group: "门店与收款设置",
+    group: "门店与系统设置",
     items: [
       { key: "settings_store_info", label: "修改门店信息、速递坐标、店主微信码", level: "config" },
       { key: "settings_brand_icon", label: "上传 / 恢复品牌吉祥物图标", level: "config" },
-      { key: "settings_rate_fee", label: "修改人民币汇率与打包费", level: "money" },
+      { key: "settings_rate_fee", label: "修改点餐实时汇率与打包费", level: "money" },
       { key: "settings_pay_config", label: "修改收款码、收款账户与 AI 核验收款人", level: "danger", hint: "可被用来把顾客付款转到别人账户，务必谨慎" },
       { key: "settings_debug_pwd", label: "修改顾客端调试者模式密码", level: "config" }
     ]
@@ -231,8 +231,8 @@ function resolveAllowedSub(keys, idOf, requested) {
   return keys.find(k => isShown(idOf(k))) || requested;
 }
 
-const MAIN_TABS = ["orders", "menu", "promo", "members", "finance", "settings", "accounts"];
-const BUSINESS_TABS = ["orders", "menu", "promo", "members", "finance", "settings"];
+const MAIN_TABS = ["orders", "finance", "menu", "crm", "settings"];
+const BUSINESS_TABS = ["orders", "finance", "menu", "crm", "settings"];
 
 function resolveAllowedMainTab(requested) {
   const idOf = k => "tab" + k.charAt(0).toUpperCase() + k.slice(1);
@@ -249,7 +249,7 @@ function showNoPermNotice(show) {
     el.id = "noPermNotice";
     el.className = "panel-card";
     el.style.cssText = "text-align:center;color:#786452;padding:24px 16px;";
-    el.innerHTML = `<h3 style="margin-bottom:6px;">${pencilIcon("shield")} 当前账号还没有任何业务权限</h3><p style="font-size:13px;">请联系店主在「账号管理 → 运营管理」中为你勾选需要的权限，开通后重新登录即可；你仍可在下方修改自己的登录密码。</p>`;
+    el.innerHTML = `<h3 style="margin-bottom:6px;">${pencilIcon("shield")} 当前账号还没有任何业务权限</h3><p style="font-size:13px;">请联系店主在「门店与系统 → 员工与权限」中为你勾选需要的权限，开通后重新登录即可；你仍可点击右上角账号修改登录密码。</p>`;
     wrap.prepend(el);
   }
   if (el) el.style.display = show ? "block" : "none";
@@ -269,50 +269,54 @@ function applyAdminPermissionsUI() {
     roleBadge.textContent = isOwner() ? "店主" : "运营";
   }
 
-  // 账号管理：所有已激活账号可见；其中的“运营管理”子页仅店主可见
-  setShown("tabAccounts", activeUser);
-  setShown("subTabAccountPassword", activeUser);
-  setShown("subTabOperators", isOwner());
-  setShown("subTabPosOfflinePerms", isOwner());
+  setShown("adminAccountChipBtn", activeUser);
 
-  // 订单：查看类子页无权限即隐藏
+  // 1. 订单与客流
   const canToday = hasPermSpec("orders_view_today|orders_confirm_pay|orders_complete|orders_cancel");
   setShown("subTabToday", canToday);
   setShown("subTabHistory", hasPerm("orders_view_history"));
-  setShown("subTabDaily", hasPerm("orders_view_daily"));
   setShown("subTabAnalytics", hasPerm("orders_view_analytics"));
   setShown("todayStatsBar", hasPerm("orders_view_today_sum"));
-  setShown("tabOrders", canToday || hasPermSpec("orders_view_history|orders_view_daily|orders_view_analytics"));
+  setShown("tabOrders", canToday || hasPermSpec("orders_view_history|orders_view_analytics"));
 
-  // 菜单
+  // 2. 收支与利润
+  setShown("subTabFinanceProfit", hasPerm("accounting_view_profit"));
+  setShown("subTabFinanceIncome", hasPermSpec("orders_view_daily|accounting_view_profit|accounting_view_list"));
+  setShown("subTabFinanceAi", hasPerm("accounting_submit"));
+  setShown("subTabFinanceLedger", hasPermSpec("accounting_view_list|accounting_submit|accounting_edit_delete"));
+  setShown("btnQuickSetMonthRate", hasPerm("accounting_manage_rates"));
+  setShown("tabFinance", hasPermSpec("orders_view_daily|accounting_submit|accounting_view_list|accounting_edit_delete|accounting_view_profit"));
+
+  // 3. 菜单管理
   setShown("subTabExistingMenu", hasPermSpec("menu_view|menu_toggle_avail|menu_sort|menu_edit|menu_delete"));
   setShown("subTabAddMenu", hasPermSpec("menu_edit&menu_edit_price"));
   setShown("tabMenu", hasPermSpec("menu_view|menu_toggle_avail|menu_sort|menu_edit|menu_delete"));
 
-  // 抽奖与验券
-  setShown("subTabScan", hasPerm("promo_scan"));
-  setShown("topScanShortcutBtn", hasPerm("promo_scan"));
-  setShown("subTabLottery", hasPermSpec("promo_toggle_lottery|promo_manage_prizes|promo_generate_coupons|promo_delete"));
-  setShown("tabPromo", hasPermSpec("promo_scan|promo_toggle_lottery|promo_manage_prizes|promo_generate_coupons|promo_delete"));
-
-  // 会员
+  // 4. 会员与营销
+  const canMembers = hasPermSpec("members_view|members_consume|members_recharge|members_gift|members_add_edit");
+  const canScan = hasPerm("promo_scan");
+  const canLottery = hasPermSpec("promo_toggle_lottery|promo_manage_prizes|promo_generate_coupons|promo_delete");
   setShown("membersKpiBar", hasPerm("members_view_kpi"));
-  setShown("tabMembers", hasPermSpec("members_view|members_consume|members_recharge|members_gift|members_add_edit"));
+  setShown("subTabMembers", canMembers);
+  setShown("subTabScan", canScan);
+  setShown("topScanShortcutBtn", canScan);
+  setShown("subTabLottery", canLottery);
+  setShown("tabCrm", canMembers || canScan || canLottery);
 
-  // 收支与利润
-  setShown("subTabFinanceAi", hasPerm("accounting_submit"));
-  setShown("subTabFinanceLedger", hasPermSpec("accounting_view_list|accounting_submit|accounting_edit_delete"));
-  setShown("subTabFinanceProfit", hasPerm("accounting_view_profit"));
-  setShown("btnQuickSetMonthRate", hasPerm("accounting_manage_rates"));
-  setShown("tabFinance", hasPermSpec("accounting_submit|accounting_view_list|accounting_edit_delete|accounting_view_profit"));
-
-  // 设置
-  setShown("subTabStoreInfo", hasPerm("settings_store_info"));
-  setShown("subTabPayConfig", hasPermSpec("settings_pay_config|settings_rate_fee"));
-  setShown("subTabBrandIcon", hasPerm("settings_brand_icon"));
-  setShown("subTabSecurityDebug", hasPerm("settings_debug_pwd"));
-  setShown("subTabAiModels", isOwner());
-  setShown("tabSettings", isOwner() || hasPermSpec("settings_store_info|settings_brand_icon|settings_pay_config|settings_rate_fee|settings_debug_pwd"));
+  // 5. 门店与系统
+  const canStoreInfo = hasPerm("settings_store_info");
+  const canBrandIcon = hasPerm("settings_brand_icon");
+  const canPayConfig = hasPermSpec("settings_pay_config|settings_rate_fee");
+  const canDebugPwd = hasPerm("settings_debug_pwd");
+  setShown("storeBasicInfoCard", canStoreInfo);
+  setShown("brandIconCard", canBrandIcon);
+  setShown("subTabStoreInfo", canStoreInfo || canBrandIcon);
+  setShown("subTabPayConfig", canPayConfig);
+  setShown("subTabStaffPerms", isOwner());
+  setShown("aiModelsSubSection", isOwner());
+  setShown("securityDebugSubSection", canDebugPwd);
+  setShown("subTabSystemAi", isOwner() || canDebugPwd);
+  setShown("tabSettings", isOwner() || canStoreInfo || canBrandIcon || canPayConfig || canDebugPwd);
 
   const hasAnyBusinessTab = BUSINESS_TABS.some(k => isShown("tab" + k.charAt(0).toUpperCase() + k.slice(1)));
   showNoPermNotice(activeUser && !isOwner() && !hasAnyBusinessTab);
@@ -923,6 +927,20 @@ function togglePasswordVisibility(inputId, btn) {
   const show = inp.type === "password";
   inp.type = show ? "text" : "password";
   setEyeButtonState(btn, show);
+}
+
+function openMyPasswordModal() {
+  renderAccountProfileCard();
+  resetMyPasswordForm();
+  initPasswordEyeButtons();
+  const modal = document.getElementById("myAccountPasswordModal");
+  if (modal) modal.classList.add("open");
+}
+
+function closeMyPasswordModal() {
+  const modal = document.getElementById("myAccountPasswordModal");
+  if (modal) modal.classList.remove("open");
+  resetMyPasswordForm();
 }
 
 function renderAccountProfileCard() {
