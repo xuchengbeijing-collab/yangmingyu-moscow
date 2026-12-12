@@ -6,8 +6,8 @@
   <title>杨铭宇黄焖鸡 · 商家后台</title>
   <link rel="icon" type="image/png" href="mascot.png" />
   <link rel="apple-touch-icon" href="mascot.png" />
-  <link rel="stylesheet" href="assets/admin.css?v=20261210_06" />
-  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <link rel="stylesheet" href="assets/admin.css?v=20261212_03" />
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js" integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+" crossorigin="anonymous"></script>
 </head>
 <body>
   <div id="loginView" class="login-box" style="display:none;">
@@ -37,17 +37,19 @@
         <a href="pos.html" target="_blank" class="btn btn-blue" style="text-decoration:none;"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg> POS 收银台</a>
         <button class="btn btn-amber" id="topScanShortcutBtn" onclick="switchTab('scan')"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg> 扫码核销</button>
         <button class="btn btn-green" id="orderMonitorBtn" onclick="toggleOrderMonitor()"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg> 后台订单提示：开</button>
-        <button class="btn btn-debug-off" id="adminDebugToggleBtn" onclick="toggleAdminDebugMode()" title="开启全后台调试模式：不向企微正式群推消息，页面与利润总表正常展示并标注「调试」">🧪 调试模式：关</button>
         <button class="btn btn-gray" onclick="logout()">退出</button>
       </div>
     </header>
 
     <div id="adminDebugBanner" class="admin-debug-banner" style="display:none;">
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span class="debug-pill-tag">🧪 调试模式</span>
-        <span>当前整个后台处于<b>调试模式</b>：所有企微消息<b>仅发调试群，绝不发往正式群</b>；订单、收支流水与经营利润总表均正常展示并标注「调试」。</span>
+        <span class="debug-pill-tag"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6"/><path d="M10 3v5l-4.5 8.5A2 2 0 0 0 7.25 19h9.5a2 2 0 0 0 1.75-2.5L14 8V3"/></svg> 调试模式</span>
+        <span>当前处于<b>调试模式</b>：仅企业微信消息<b>改发至调试群（不发正式群）</b>，其余所有功能与正式模式完全一致。</span>
       </div>
-      <button type="button" class="btn btn-debug-exit" onclick="toggleAdminDebugMode()">退出调试模式</button>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn" id="adminDebugCleanupBtn" style="background:#991B1B;color:#fff;padding:5px 12px;font-size:12.5px;" onclick="cleanupDebugOrders()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> 删除调试单</button>
+        <button type="button" class="btn btn-debug-exit" onclick="toggleAdminDebugMode()">退出调试模式</button>
+      </div>
     </div>
 
     <div class="tabs">
@@ -181,12 +183,12 @@
         </div>
       </div>
 
-      <!-- 3. 会员与营销工作台（会员储值 / 扫码核销 / 抽奖与奖池） -->
+      <!-- 3. 会员与营销工作台（会员储值 / 扫码核销 / 抽奖管理） -->
       <div id="crmSection" style="display:none;">
         <div class="sub-tabs">
           <button type="button" class="sub-tab-btn active" id="subTabMembers" onclick="switchCrmSubTab('members')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> 会员储值</button>
           <button type="button" class="sub-tab-btn" id="subTabScan" onclick="switchCrmSubTab('scan')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg> 扫码核销</button>
-          <button type="button" class="sub-tab-btn" id="subTabLottery" onclick="switchCrmSubTab('lottery')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg> 抽奖与奖池</button>
+          <button type="button" class="sub-tab-btn" id="subTabLottery" onclick="switchCrmSubTab('lottery')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg> 抽奖管理</button>
         </div>
 
       <div id="membersSection">
@@ -254,90 +256,14 @@
       </div>
 
       <div id="lotterySection" style="display:none;">
-        <div class="panel-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-            <div>
-              <h3 style="margin:0;"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg> 抽奖活动总开关</h3>
-              <div style="font-size:13px;color:#64748b;margin-top:4px;">开启后，商家在订单卡片点击「已收款 / 解锁抽奖」即可让顾客抽奖。</div>
-            </div>
-            <button class="btn btn-green" id="btnToggleLotteryEnabled" onclick="toggleLotteryEnabled()">加载中...</button>
+        <div class="panel-card" style="padding:14px 16px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <div>
+            <h3 style="margin:0;display:flex;align-items:center;gap:6px;"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg> 多渠道抽奖管理中心</h3>
+            <div style="font-size:12.5px;color:#64748b;margin-top:4px;">三大抽奖渠道独立开关、独立奖池与概率配置，点击各渠道下方按钮通过弹窗精细管理。</div>
           </div>
-          <div style="margin-top:12px;padding-top:12px;border-top:1px solid #e2e8f0;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <span style="font-size:13px;font-weight:700;color:#334155;"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg> 抽奖最低消费 (₽)：</span>
-            <input id="lotteryMinAmountInput" type="number" min="0" step="50" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;width:100px;font-size:13px;" placeholder="1000" title="0表示不限金额" />
-            <button class="btn btn-blue" style="padding:7px 14px;font-size:13px;" onclick="saveShopPromoSettings()">保存抽奖门槛</button>
-            <span id="promoSaveMsg" style="font-size:12px;color:#16a34a;"></span>
-          </div>
+          <button type="button" class="btn btn-gray" onclick="loadLotteryAdmin()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> 刷新全部奖池</button>
         </div>
-
-        <div class="panel-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-            <h3 style="margin:0;"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg> 奖项面值与中奖概率设置</h3>
-            <span id="probSummary" style="font-size:13px;font-weight:700;color:#2563eb;"></span>
-          </div>
-          <div id="prizeList"></div>
-          <div style="margin-top:12px;padding-top:12px;border-top:1px solid #e2e8f0;">
-            <div style="font-size:13px;font-weight:700;margin-bottom:6px;color:#334155;">+ 新增奖项（可点击下方推荐模板快速填入）</div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
-              <button type="button" class="pill-btn" onclick="fillPresetPrize('免费加米饭（保底奖）', 'Бесплатный рис', 'item', '米饭1份', 40)">+ 保底：免费加米饭</button>
-              <button type="button" class="pill-btn" onclick="fillPresetPrize('免费加卤蛋（保底奖）', 'Яйцо в подарок', 'item', '卤蛋1个', 30)">+ 保底：免费加卤蛋</button>
-              <button type="button" class="pill-btn" onclick="fillPresetPrize('双人同行各送饮料', '2 напитка вдвоём', 'item', '双人各送饮料', 10)">+ 裂变：双人同行送饮料</button>
-              <button type="button" class="pill-btn" onclick="fillPresetPrize('满800卢布减30₽', 'Скидка 30 ₽ от 800 ₽', 'cash', '30', 20)">+ 保底：满800减30₽</button>
-            </div>
-            <div class="form-grid">
-              <input id="pNameZh" placeholder="中文名称 (如: 100卢布代金券)" />
-              <input id="pNameRu" placeholder="俄文名称 (如: Купон 100 ₽)" />
-              <select id="pType">
-                <option value="cash">面值立减 (cash)</option>
-                <option value="discount">折扣券 (discount)</option>
-                <option value="item">赠品券 (item)</option>
-              </select>
-              <input id="pValue" placeholder="面值/折扣 (如: 100 或 95%)" />
-              <input id="pProb" type="number" step="0.1" min="0" max="100" placeholder="中奖概率 %" />
-              <button class="btn btn-blue" onclick="addPrizeTier()">+ 添加奖项</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="panel-card">
-          <h3><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg> 预生成奖券放入奖池（控制发放总量）</h3>
-          <div style="font-size:13px;color:#64748b;margin-bottom:10px;">提前生成指定数量的唯一编码存入数据库奖池，抽一张少一张，发完自动停止发放，杜绝超发。</div>
-          <div class="form-grid">
-            <select id="genPrizeSelect"></select>
-            <input id="genCountInput" type="number" min="1" max="500" value="20" placeholder="生成张数" />
-            <button class="btn btn-amber" onclick="generateCouponBatch()">+ 生成奖券加入奖池</button>
-          </div>
-          <div id="genMsg" style="font-size:13px;margin-top:8px;"></div>
-        </div>
-
-        <div class="panel-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-            <h3 style="margin:0;"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg> 奖池与核销明细（最近 200 张）</h3>
-            <button class="btn btn-gray" style="padding:6px 12px;font-size:13px;" onclick="loadLotteryAdmin()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> 刷新</button>
-          </div>
-          <div class="filter-pills">
-            <button class="pill-btn active" id="fAll" onclick="setCouponFilter('all')">全部</button>
-            <button class="pill-btn" id="fPool" onclick="setCouponFilter('pool')">奖池待抽</button>
-            <button class="pill-btn" id="fClaimed" onclick="setCouponFilter('claimed')">已中奖待核销</button>
-            <button class="pill-btn" id="fUsed" onclick="setCouponFilter('used')">已核销</button>
-          </div>
-          <div style="overflow-x:auto;">
-            <table class="stats-table">
-              <thead>
-                <tr>
-                  <th>编码</th>
-                  <th>奖项</th>
-                  <th>状态</th>
-                  <th>关联订单号</th>
-                  <th>生效期 (MSK)</th>
-                  <th>失效期 (MSK)</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody id="couponsTableBody"></tbody>
-            </table>
-          </div>
-        </div>
+        <div id="lotteryChannelsGrid" class="lottery-channels-grid"></div>
       </div>
       </div>
 
@@ -346,6 +272,7 @@
         <div class="sub-tabs">
           <button type="button" class="sub-tab-btn active" id="subTabStoreInfo" onclick="switchSettingsSubTab('storeInfo')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg> 门店与品牌</button>
           <button type="button" class="sub-tab-btn" id="subTabPayConfig" onclick="switchSettingsSubTab('payConfig')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg> 收款与费率</button>
+          <button type="button" class="sub-tab-btn" id="subTabReceiptPrint" onclick="switchSettingsSubTab('receiptPrint')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> 小票与打印</button>
           <button type="button" class="sub-tab-btn" id="subTabStaffPerms" style="display:none;" onclick="switchSettingsSubTab('staffPerms')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> 员工与权限（仅店主）</button>
           <button type="button" class="sub-tab-btn" id="subTabSystemAi" style="display:none;" onclick="switchSettingsSubTab('systemAi')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg> 系统与 AI</button>
         </div>
@@ -525,6 +452,164 @@
         </div>
         </div>
 
+        <div id="receiptPrintSubSection" style="display:none;">
+          <div class="receipt-sub-nav" role="tablist" aria-label="小票与打印功能切换">
+            <button type="button" class="receipt-sub-btn active" id="btnReceiptSubTemplate" role="tab" aria-selected="true" onclick="switchReceiptPrintPane('template')">
+              <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg>
+              <span>飞鹅小票模板与内容管理（POS 与线上订单实时同步）</span>
+            </button>
+            <button type="button" class="receipt-sub-btn" id="btnReceiptSubPrinter" role="tab" aria-selected="false" onclick="switchReceiptPrintPane('printer')">
+              <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
+              <span>飞鹅打印机状态检测与 Wi-Fi 联网设置（同步至 POS 端）</span>
+            </button>
+          </div>
+
+          <div class="panel-card" id="receiptTemplateCard">
+            <h3><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> 飞鹅小票模板与内容管理（POS 与线上订单实时同步）</h3>
+            <p style="font-size:13px;color:#64748b;margin-bottom:12px;">
+              在此自定义热敏小票的抬头店名、排版顺序与提示文案；保存后存入云端，POS 前台与后台确认收款自动打印均立即生效。
+              顾客留了电话会自动显示电话，未留电话则自动隐藏该行；散客自动显示「顾客」，会员自动显示「会员」。
+            </p>
+
+            <div class="form-grid" style="margin-bottom:12px;">
+              <div style="grid-column:1 / -1;">
+                <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">小票抬头店名（对应变量 <code>{{shop_name}}</code>）</label>
+                <input id="receiptShopNameInput" style="width:100%;" placeholder="杨铭宇黄焖鸡莫斯科西南店" oninput="renderReceiptTemplatePreview()" />
+              </div>
+            </div>
+
+            <div class="receipt-var-bar">
+              <span style="font-size:12px;font-weight:700;color:#64748b;">点击插入变量/排版标签：</span>
+              <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{shop_name}}')">店名</button>
+              <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{mode_label}}')">桌号/就餐方式</button>
+              <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{order_no}}')">单号</button>
+              <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{time}}')">时间</button>
+              <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{customer_type}}')">顾客/会员</button>
+              <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{customer_name}}')">顾客名</button>
+              <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{customer_phone}}')">顾客电话</button>
+              <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{items}}')">菜品明细</button>
+              <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{total}}')">实收金额</button>
+              <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{payment_method}}')">支付方式</button>
+              <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{note}}')">整单备注</button>
+              <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{divider}}')">分隔线</button>
+              <button type="button" class="receipt-var-chip fmt" onclick="insertReceiptTemplateToken('<CB>居中大字</CB>')">&lt;CB&gt;居中大字</button>
+              <button type="button" class="receipt-var-chip fmt" onclick="insertReceiptTemplateToken('<B>放大加粗</B>')">&lt;B&gt;放大</button>
+              <button type="button" class="receipt-var-chip fmt" onclick="insertReceiptTemplateToken('<C>居中文字</C>')">&lt;C&gt;居中</button>
+              <button type="button" class="receipt-var-chip fmt" onclick="insertReceiptTemplateToken('<BOLD>加粗文字</BOLD>')">&lt;BOLD&gt;加粗</button>
+            </div>
+
+            <div class="receipt-editor-grid">
+              <div class="receipt-editor-col">
+                <div class="receipt-col-head">
+                  <span style="display:inline-flex;align-items:center;gap:5px;"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg> 小票模板编辑区（每行对应小票一行）</span>
+                </div>
+                <textarea id="receiptTemplateInput" class="receipt-template-textarea" rows="20" spellcheck="false" oninput="renderReceiptTemplatePreview()"></textarea>
+                <div class="receipt-syntax-hint">
+                  说明：<code>&lt;CB&gt;...&lt;/CB&gt;</code> 居中放大，<code>&lt;B&gt;...&lt;/B&gt;</code> 放大，<code>&lt;C&gt;...&lt;/C&gt;</code> 居中，<code>&lt;BOLD&gt;...&lt;/BOLD&gt;</code> 加粗。
+                  当订单没有电话、没有备注、无折扣或无打包费时，对应整行会自动隐藏，不会打出空行。
+                </div>
+              </div>
+
+              <div class="receipt-preview-col">
+                <div class="receipt-col-head" style="justify-content:space-between;flex-wrap:wrap;gap:6px;">
+                  <span style="display:inline-flex;align-items:center;gap:5px;"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg> 实时小票效果预览（切换模拟样例）</span>
+                  <div style="display:flex;gap:4px;flex-wrap:wrap;">
+                    <button type="button" class="pill-btn active" id="rcptSampleWalkin" style="padding:3px 8px;font-size:11.5px;" onclick="setReceiptPreviewSample('walkin')">散客示例</button>
+                    <button type="button" class="pill-btn" id="rcptSampleMember" style="padding:3px 8px;font-size:11.5px;" onclick="setReceiptPreviewSample('member')">会员+电话</button>
+                    <button type="button" class="pill-btn" id="rcptSampleOnline" style="padding:3px 8px;font-size:11.5px;" onclick="setReceiptPreviewSample('online')">线上外卖</button>
+                    <button type="button" class="pill-btn active" id="rcptWidth58" style="padding:3px 8px;font-size:11.5px;" onclick="setReceiptPreviewWidth(58)">58mm</button>
+                    <button type="button" class="pill-btn" id="rcptWidth80" style="padding:3px 8px;font-size:11.5px;" onclick="setReceiptPreviewWidth(80)">80mm</button>
+                  </div>
+                </div>
+                <div style="font-size:11.5px;color:#64748b;margin:0 0 6px;">
+                  注：上方「散客示例 / 会员+电话 / 线上外卖」仅用于预览和测试打印；真实出票时会自动读取订单实际信息（订单有电话就打印电话，无电话则自动隐藏）。
+                </div>
+                <div class="receipt-paper-stage">
+                  <div id="receiptTemplatePreviewPaper" class="receipt-paper-preview w58"></div>
+                </div>
+              </div>
+            </div>
+
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;">
+              <button type="button" class="btn btn-blue" onclick="saveReceiptTemplateSettings()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> 保存小票模板</button>
+              <button type="button" class="btn btn-amber" id="btnTestPrintReceiptTemplate" onclick="testPrintReceiptTemplate()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> 按当前预览打印测试小票</button>
+              <button type="button" class="btn btn-gray" onclick="resetReceiptTemplateToDefault()">恢复默认模板</button>
+              <span id="receiptTemplateSaveMsg" style="font-size:13px;color:#16a34a;font-weight:600;"></span>
+            </div>
+          </div>
+
+          <div class="panel-card" id="feieWifiSetupCard" style="display:none;margin-bottom:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+              <h3 style="margin:0;"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg> 飞鹅打印机状态检测与 Wi-Fi 联网设置（同步至 POS 端）</h3>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-gray" id="btnAdminFeieCheckStatus" onclick="checkAdminFeiePrinterStatus()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> 查询在线状态</button>
+                <button type="button" class="btn btn-blue" onclick="openAdminFeieGateway()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg> 打开打印机配网网页</button>
+                <button type="button" class="btn btn-amber" id="btnAdminFeieVerifyOnline" onclick="verifyAdminFeieOnlineAndTest()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg> 验证上线并打测试票</button>
+              </div>
+            </div>
+
+            <div class="feie-admin-wifi-note">
+              <b><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> 配网须知：</b>飞鹅打印机仅支持 <b>2.4GHz Wi-Fi</b>（不支持 5G 频段）。当打印机离线时云端无法远程改 Wi-Fi，需先将当前手机/平板/电脑连接到打印机自身热点（如 <code>Printer_xxxx</code>），再点击「打开打印机配网网页」完成配网；也可直接使用微信「飞鹅云打印」小程序配网。下方仅保存非敏感的 Wi-Fi 名称与网关备忘，<b>不存储 Wi-Fi 密码</b>。
+            </div>
+
+            <div class="form-grid" style="margin-bottom:10px;">
+              <div>
+                <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">门店 2.4G Wi-Fi 名称（仅备忘，同步到 POS 端）</label>
+                <div style="display:flex;gap:6px;">
+                  <input id="adminFeieWifiSsidInput" style="flex:1;min-width:0;" placeholder="例如：YMG_2.4G（方便配网时一键复制）" autocomplete="off" />
+                  <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="copyAdminFeieWifiSsid()">复制</button>
+                </div>
+              </div>
+              <div>
+                <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">打印机配网网页地址（以打印机吐出的小票 IP 为准）</label>
+                <div style="display:flex;gap:6px;">
+                  <input id="adminFeieGatewayInput" style="flex:1;min-width:0;" value="http://10.10.100.254" autocomplete="off" />
+                  <button type="button" class="btn btn-blue" style="padding:6px 12px;font-size:12px;" onclick="saveAdminFeieWifiPrefs()">保存并同步</button>
+                </div>
+                <div class="feie-admin-chip-row">
+                  <button type="button" class="feie-admin-chip" onclick="setAdminFeieGatewayPreset('http://10.10.100.254')">10.10.100.254（常见）</button>
+                  <button type="button" class="feie-admin-chip" onclick="setAdminFeieGatewayPreset('http://192.168.4.1')">192.168.4.1（新款）</button>
+                  <button type="button" class="feie-admin-chip" onclick="copyAdminFeieAdminCred()">复制默认账号 admin</button>
+                </div>
+              </div>
+            </div>
+
+            <ol class="feie-admin-wifi-steps">
+              <li><b>进入配网模式：</b>打印机通电后短按一下「设置」键查看机型说明；再<b>长按「设置」键 5 秒</b>，直到吐出“网页配置模式”小票后松开。</li>
+              <li><b>连接打印机热点：</b>在当前设备的系统 Wi-Fi 列表中，连接以 <code>Printer_</code> 开头的打印机热点（具体热点名与网关 IP 以小票提示为准）。</li>
+              <li><b>网页配置 Wi-Fi：</b>连上热点后点击上方「打开打印机配网网页」，登录（默认账号密码通常为 <code>admin</code> / <code>admin</code>），选择门店 <b>2.4G Wi-Fi</b> 并输入密码保存重启。</li>
+              <li><b>切回门店 Wi-Fi 验证：</b>将本设备切回门店正常 Wi-Fi，等待 10~20 秒后点击「验证上线并打测试票」。</li>
+            </ol>
+
+            <div class="feie-admin-antidrop-box">
+              <div class="feie-admin-antidrop-head" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <b><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> Windows 收银打印守护（3秒极速出票 + 防掉网合二为一 · 无黑框开机自启）</b>
+                <span id="adminFeieBridgeBadge" style="font-size:12px;font-weight:700;color:#64748b;">未检测</span>
+              </div>
+              <div class="form-grid" style="margin:8px 0;">
+                <div>
+                  <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">打印机固定内网 IP（路由器静态绑定后填入，保存即同步至守护与 POS 端）</label>
+                  <div style="display:flex;gap:6px;">
+                    <input id="adminFeieStaticIpInput" style="flex:1;min-width:0;" placeholder="例如：192.168.43.52" autocomplete="off" />
+                    <button type="button" class="btn btn-blue" style="padding:6px 12px;font-size:12px;" onclick="saveAdminFeieWifiPrefs()">保存并同步 IP</button>
+                  </div>
+                </div>
+                <div style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-green" onclick="downloadAdminFeieBridgeBat()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> 下载一键静默安装程序 (.bat)</button>
+                  <button type="button" class="btn btn-gray" onclick="refreshAdminFeieBridgeStatus(true)"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> 重新检测守护</button>
+                </div>
+              </div>
+              <ol class="feie-admin-antidrop-steps">
+                <li><b>一次安装、永久省心：</b>在 Windows 收银电脑上双击安装一次后，自动在后台无黑框运行并写入开机自启，以后店员每天开机只需直接打开 POS 网页即可（无需管理多个窗口或手动配置 <code>shell:startup</code>）。</li>
+                <li><b>3 秒极速出票 + 密钥零泄露：</b>飞鹅密钥仍保存在 Supabase 云端仅做签名，由收银电脑本机直连飞鹅云接口（<code>127.0.0.1:19199</code>），彻底解决海外云端超时。</li>
+                <li><b>静默防掉网：</b>后台每 45 秒静默心跳上方打印机固定 IP（不走纸），防止路由器空闲踢人；在路由器后台绑定静态 IP 并独立 2.4G Wi-Fi 效果最佳。</li>
+              </ol>
+            </div>
+
+            <div id="adminFeieWifiStatusBox" class="feie-admin-status-box" style="display:none;"></div>
+          </div>
+        </div>
+
         <div id="staffPermsSubSection" style="display:none;">
           <!-- 运营账户与权限管理（仅店主可见） -->
           <div id="operatorsSubSection">
@@ -554,33 +639,150 @@
         </div>
 
         <div id="systemAiSubSection" style="display:none;">
-          <div id="aiModelsSubSection" style="margin-bottom:14px;">
-            <div class="ai-sketch-wrap">
-              <div class="ai-sketch-head">
-                <div>
-                  <div class="ai-sketch-title">
-                    <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="#C86D14" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
-                    <span>AI 接口与模型手账（仅店主）</span>
+          <div class="sys-acc-list">
+            <!-- 1. 调试模式与安全密码（按权限显示，默认折叠） -->
+            <div id="sysAiDebugModule" class="sys-acc-card">
+              <button type="button" class="sys-acc-head" id="sysAiDebugHead" onclick="toggleSystemAiModule('debug')">
+                <div class="sys-acc-head-left">
+                  <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6"/><path d="M10 3v5l-4.5 8.5A2 2 0 0 0 7.25 19h9.5a2 2 0 0 0 1.75-2.5L14 8V3"/></svg>
+                  <div>
+                    <div class="sys-acc-title">调试模式与安全密码</div>
+                    <div class="sys-acc-sub">统一切换后台调试状态（仅改发企微调试群）及顾客端调试者口令</div>
                   </div>
-                  <svg class="ai-brush-underline" viewBox="0 0 120 8" fill="none"><path d="M2 5.5 C28 1.8, 68 6.8, 118 3" stroke="#C86D14" stroke-width="2.4" stroke-linecap="round"/></svg>
                 </div>
-                <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                  <button type="button" class="ai-sketch-btn primary" onclick="openAiProviderModal()">+ 新增 API</button>
-                  <button type="button" class="ai-sketch-btn" onclick="loadAiProvidersAdmin()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> 刷新</button>
+                <div class="sys-acc-head-right">
+                  <span id="sysAiDebugStatusBadge" class="sys-acc-badge">正式模式</span>
+                  <svg class="ui-ico sm sys-acc-chevron" id="sysAiDebugChevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                </div>
+              </button>
+              <div id="sysAiDebugBody" class="sys-acc-body" style="display:none;">
+                <div id="sysAiDebugToggleRow" class="sys-acc-subblock sys-acc-toggle-row">
+                  <div>
+                    <div style="font-size:13.5px;font-weight:700;color:#2C1E14;">后台全局调试模式</div>
+                    <div style="font-size:12px;color:#786452;margin-top:2px;">开启后，企业微信通知改发至调试群、新记录标记为调试数据，其余功能与正式环境完全一致。</div>
+                  </div>
+                  <button type="button" class="btn btn-debug-off" id="systemAiDebugToggleBtn" onclick="toggleAdminDebugMode()">
+                    <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6"/><path d="M10 3v5l-4.5 8.5A2 2 0 0 0 7.25 19h9.5a2 2 0 0 0 1.75-2.5L14 8V3"/></svg>
+                    <span>调试模式：关</span>
+                  </button>
+                </div>
+
+                <div id="securityDebugSubSection" class="sys-acc-subblock">
+                  <div style="font-size:13.5px;font-weight:700;color:#2C1E14;margin-bottom:8px;display:flex;align-items:center;gap:6px;">
+                    <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    调试者模式密码设置
+                  </div>
+                  <div id="debugPwdStatusText" style="display:none;font-size:12.5px;font-weight:700;color:#64748b;margin-bottom:8px;"></div>
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                    <input id="debugPwdInput" type="password" autocomplete="new-password" placeholder="输入新调试密码（至少 4 位）" style="flex:1;min-width:200px;padding:9px 10px;border:1px solid #DECBB4;border-radius:8px;font-size:14px;" />
+                    <button type="button" class="btn btn-blue" onclick="saveDebugPassword()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> 保存调试密码</button>
+                    <span id="debugPwdSaveMsg" style="font-size:13px;color:#16a34a;font-weight:600;"></span>
+                  </div>
                 </div>
               </div>
-              <div id="aiProvidersList"></div>
             </div>
-          </div>
 
-          <div id="securityDebugSubSection">
-            <div class="panel-card">
-              <h3><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> 调试者模式密码设置</h3>
-              <div id="debugPwdStatusText" style="display:none;font-size:13px;font-weight:700;color:#64748b;margin-bottom:10px;"></div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                <input id="debugPwdInput" type="password" autocomplete="new-password" placeholder="输入新调试密码（至少 4 位）" style="flex:1;min-width:200px;padding:9px 10px;border:1px solid #DECBB4;border-radius:8px;font-size:14px;" />
-                <button type="button" class="btn btn-blue" onclick="saveDebugPassword()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> 保存调试密码</button>
-                <span id="debugPwdSaveMsg" style="font-size:13px;color:#16a34a;font-weight:600;"></span>
+            <!-- 2. AI 接口与模型手账（仅店主，默认折叠） -->
+            <div id="aiModelsSubSection" class="sys-acc-card">
+              <button type="button" class="sys-acc-head" id="sysAiAiHead" onclick="toggleSystemAiModule('ai')">
+                <div class="sys-acc-head-left">
+                  <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  <div>
+                    <div class="sys-acc-title">AI 接口与模型手账（仅店主）</div>
+                    <div class="sys-acc-sub">配置记账识别、截图核验与菜品翻译的多模型 API 顺序与密钥</div>
+                  </div>
+                </div>
+                <div class="sys-acc-head-right">
+                  <span class="sys-acc-badge">多模型管理</span>
+                  <svg class="ui-ico sm sys-acc-chevron" id="sysAiAiChevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                </div>
+              </button>
+              <div id="sysAiAiBody" class="sys-acc-body" style="display:none;">
+                <div class="ai-sketch-wrap" style="margin:0;">
+                  <div class="ai-sketch-head">
+                    <div>
+                      <div class="ai-sketch-title">
+                        <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="#C86D14" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                        <span>已配置模型列表</span>
+                      </div>
+                      <svg class="ai-brush-underline" viewBox="0 0 120 8" fill="none"><path d="M2 5.5 C28 1.8, 68 6.8, 118 3" stroke="#C86D14" stroke-width="2.4" stroke-linecap="round"/></svg>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                      <button type="button" class="ai-sketch-btn primary" onclick="openAiProviderModal()">+ 新增 API</button>
+                      <button type="button" class="ai-sketch-btn" onclick="loadAiProvidersAdmin()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> 刷新</button>
+                    </div>
+                  </div>
+                  <div id="aiProvidersList"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 3. 系统初始化与老系统迁移（仅店主 · 极低频高危，默认折叠） -->
+            <div id="systemInitSubSection" class="sys-acc-card danger-card" style="display:none;">
+              <button type="button" class="sys-acc-head" id="sysAiInitHead" onclick="toggleSystemAiModule('init')">
+                <div class="sys-acc-head-left">
+                  <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+                  <div>
+                    <div class="sys-acc-title" style="color:#991B1B;">系统初始化与老系统迁移（仅店主）</div>
+                    <div class="sys-acc-sub">开店前选择性清空历史试运行订单/统计/账目，或批量导入老系统会员期初余额</div>
+                  </div>
+                </div>
+                <div class="sys-acc-head-right">
+                  <span class="sys-acc-badge danger">低频高危</span>
+                  <svg class="ui-ico sm sys-acc-chevron" id="sysAiInitChevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                </div>
+              </button>
+              <div id="sysAiInitBody" class="sys-acc-body" style="display:none;">
+                <div class="sys-acc-subblock" style="background:#FFF8F8;border-color:#FECACA;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+                  <div style="flex:1;min-width:220px;">
+                    <div style="font-size:13.5px;font-weight:800;color:#991B1B;">1. 历史数据选择性清零（开店初始化向导）</div>
+                    <div style="font-size:12px;color:#7F1D1D;margin-top:3px;line-height:1.55;">可在弹窗内自由勾选要清空与要保留的模块（如保留全部会员与当前余额、清空试运营订单与旧收支），需再次校验店主密码并输入确认口令后才会执行。</div>
+                  </div>
+                  <button type="button" class="btn" id="btnOpenOwnerSystemInitModal" style="background:#991B1B;color:#fff;padding:8px 14px;font-size:13px;" onclick="openOwnerSystemInitModal()">
+                    <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                    打开系统初始化向导…
+                  </button>
+                </div>
+
+                <div class="sys-acc-subblock">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                    <div>
+                      <div style="font-size:13.5px;font-weight:800;color:#78350F;">2. 老系统会员期初余额批量导入（不计入营收）</div>
+                      <div style="font-size:12px;color:#786452;margin-top:2px;">一次性将原收银系统的存量会员及余额导入本系统，仅记为「期初余额导入」审计流水。</div>
+                    </div>
+                    <button type="button" class="btn btn-gray" id="btnMemberOwnerTools" style="display:none;padding:7px 12px;font-size:12.5px;" onclick="toggleMemberOwnerTools()">
+                      <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+                      展开批量导入表单 ▾
+                    </button>
+                  </div>
+                  <div id="memberOwnerToolsDrawer" style="display:none;margin-top:12px;padding:12px 14px;background:#FFFBF4;border:1px dashed #D97706;border-radius:10px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                      <div style="font-size:12.5px;font-weight:800;color:#78350F;">批量文本导入（绝不生成充值收入流水）</div>
+                      <button type="button" class="btn btn-gray" style="padding:4px 10px;font-size:12px;" onclick="toggleMemberOwnerTools(false)">收起</button>
+                    </div>
+                    <div style="font-size:12px;color:#786452;line-height:1.55;margin-bottom:8px;">
+                      每行一条，用逗号或制表符分隔：<b>姓名, 手机号, 期初余额</b>（可选第 4 列填折扣如 <code>90</code> 表示9折，第 5 列填备注）。若手机号已存在则更新其期初余额，不存在则自动建卡。
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+                      <div>
+                        <label style="display:block;font-size:11.5px;font-weight:700;color:#5C432D;margin-bottom:3px;">导入方式</label>
+                        <select id="batchInitMemberMode" style="width:100%;padding:7px 9px;border:1px solid #DECBB4;border-radius:7px;font-size:12.5px;background:#fff;">
+                          <option value="set">直接设为目标期初余额（推荐）</option>
+                          <option value="add">在会员当前余额基础上调增</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label style="display:block;font-size:11.5px;font-weight:700;color:#5C432D;margin-bottom:3px;">统一备注</label>
+                        <input id="batchInitMemberNote" value="老系统期初余额导入（不计入营收）" style="width:100%;padding:7px 9px;border:1px solid #DECBB4;border-radius:7px;font-size:12.5px;" />
+                      </div>
+                    </div>
+                    <textarea id="batchInitMemberLines" rows="4" placeholder="张三, +79110001122, 3500&#10;Аня, +79265556677, 1200, 90, 原系统VIP" style="width:100%;padding:8px 10px;border:1px solid #DECBB4;border-radius:8px;font-size:12.5px;font-family:monospace;resize:vertical;"></textarea>
+                    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px;">
+                      <button type="button" class="btn btn-amber" style="padding:7px 14px;font-size:12.5px;" onclick="submitBatchMemberInit()">确认批量导入（不计营收）</button>
+                      <span id="batchInitMemberStatus" style="font-size:12px;color:#786452;"></span>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -592,7 +794,7 @@
         <div class="sub-tabs" style="justify-content:space-between;align-items:center;">
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="sub-tab-btn active" id="subTabFinanceProfit" onclick="switchFinanceSubTab('profit')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> 经营利润总表</button>
-            <button type="button" class="sub-tab-btn" id="subTabFinanceIncome" onclick="switchFinanceSubTab('income')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg> 每日营业额（收入）</button>
+            <button type="button" class="sub-tab-btn" id="subTabFinanceIncome" onclick="switchFinanceSubTab('income')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg> 每日营业额</button>
             <button type="button" class="sub-tab-btn" id="subTabFinanceAi" onclick="switchFinanceSubTab('ai')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 3v4"/><path d="M21 5h-4"/></svg> AI 记账台</button>
             <button type="button" class="sub-tab-btn" id="subTabFinanceLedger" onclick="switchFinanceSubTab('ledger')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg> 收支流水</button>
           </div>
@@ -605,20 +807,24 @@
         <!-- 支出明细 3 个整月保留策略提醒条（有超期明细时自动展示） -->
         <div id="accRetentionBanner" style="display:none;margin-bottom:12px;"></div>
 
-        <!-- 5.5.0 每日营业额（收入） -->
+        <!-- 5.5.0 每日营业额 -->
         <div id="financeIncomeSubSection" style="display:none;">
           <div class="stats-bar">
             <div class="stat-card" style="border-left-color:#15803D;">
-              <div class="stat-label">期间实收总收入（含额外收入）</div>
-              <div class="stat-val" id="incomeKpiTotal" style="color:#15803D;">0 ₽</div>
+              <div class="stat-label">期间卢布实收 (RUB)</div>
+              <div class="stat-val" id="incomeKpiTotalRub" style="color:#15803D;">0 ₽</div>
+            </div>
+            <div class="stat-card" style="border-left-color:#0F766E;">
+              <div class="stat-label">期间人民币实收 (RMB · 微信+支付宝)</div>
+              <div class="stat-val" id="incomeKpiTotalCny" style="color:#0F766E;">¥ 0.00</div>
             </div>
             <div class="stat-card">
               <div class="stat-label">有效订单数</div>
               <div class="stat-val" id="incomeKpiOrders">0 单</div>
             </div>
             <div class="stat-card">
-              <div class="stat-label">日均实收</div>
-              <div class="stat-val" id="incomeKpiDailyAvg">0 ₽</div>
+              <div class="stat-label">日均实收（卢布 / 人民币）</div>
+              <div class="stat-val" id="incomeKpiDailyAvg" style="font-size:16px;">0 ₽ / ¥ 0.00</div>
             </div>
             <div class="stat-card" style="border-left-color:#B45309;">
               <div class="stat-label">会员卡余额扣款（参考）</div>
@@ -645,13 +851,13 @@
                 <tr>
                   <th>日期</th>
                   <th>有效订单</th>
-                  <th>微信</th>
-                  <th>支付宝</th>
-                  <th>卢布刷卡</th>
-                  <th>卢布现金</th>
-                  <th>卢布转账</th>
-                  <th>额外收入</th>
-                  <th>当日实收合计</th>
+                  <th>微信 (¥)</th>
+                  <th>支付宝 (¥)</th>
+                  <th>卢布刷卡 (₽)</th>
+                  <th>卢布现金 (₽)</th>
+                  <th>卢布转账 (₽)</th>
+                  <th>额外收入 / 会员充值</th>
+                  <th>当日实收 (RUB / RMB)</th>
                   <th>会员卡余额(参考)</th>
                 </tr>
               </thead>
@@ -723,16 +929,20 @@
         <div id="financeLedgerSubSection" style="display:none;">
           <div class="stats-bar">
             <div class="stat-card" style="border-left-color:#B91C1C;">
-              <div class="stat-label">当前筛选总支出（折合卢布）</div>
-              <div class="stat-val" id="ledgerKpiExp" style="color:#B91C1C;">0 ₽</div>
+              <div class="stat-label">卢布支出 (RUB)</div>
+              <div class="stat-val" id="ledgerKpiExpRub" style="color:#B91C1C;">0 ₽</div>
+            </div>
+            <div class="stat-card" style="border-left-color:#9F1239;">
+              <div class="stat-label">人民币支出 (RMB)</div>
+              <div class="stat-val" id="ledgerKpiExpCny" style="color:#9F1239;">¥ 0.00</div>
             </div>
             <div class="stat-card" style="border-left-color:#15803D;">
-              <div class="stat-label">当前筛选额外收入（折合卢布）</div>
-              <div class="stat-val" id="ledgerKpiInc" style="color:#15803D;">0 ₽</div>
+              <div class="stat-label">卢布额外收入 (RUB)</div>
+              <div class="stat-val" id="ledgerKpiIncRub" style="color:#15803D;">0 ₽</div>
             </div>
-            <div class="stat-card">
-              <div class="stat-label">其中人民币支出原币合计</div>
-              <div class="stat-val" id="ledgerKpiCny">0 ¥</div>
+            <div class="stat-card" style="border-left-color:#0F766E;">
+              <div class="stat-label">人民币额外收入 (RMB)</div>
+              <div class="stat-val" id="ledgerKpiIncCny" style="color:#0F766E;">¥ 0.00</div>
             </div>
           </div>
 
@@ -902,9 +1112,16 @@
         <input id="mFormPhone" placeholder="例如：+79111234567（必填）" />
       </div>
       <div id="mFormInitRechargeWrap">
+        <div class="edit-field" id="mFormInitModeWrap" style="display:none;">
+          <label>入账性质</label>
+          <select id="mFormInitMode" onchange="onMemberFormInitModeChange()">
+            <option value="recharge">门店实收充值（计入营收）</option>
+            <option value="init">老系统期初余额导入（不计入营收 · 仅店主）</option>
+          </select>
+        </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
           <div class="edit-field">
-            <label>充值金额 (₽)</label>
+            <label id="mFormInitAmountLabel">充值金额 (₽)</label>
             <input id="mFormInitAmount" type="number" min="0" placeholder="例如：5000" />
           </div>
           <div class="edit-field">
@@ -948,9 +1165,16 @@
         <label>菜品原价 (₽)（输入后自动按会员折扣计算扣款）</label>
         <input id="adjOrigPriceInput" type="number" min="0" placeholder="输入原价自动算折后价" oninput="calcDiscountedConsume()" />
       </div>
+      <div class="edit-field" id="adjInitModeWrap" style="display:none;">
+        <label>期初初始化 / 调账方式（仅店主 · 不计入营收）</label>
+        <select id="adjInitModeSelect" onchange="onMemberAdjustModeChange()">
+          <option value="set">直接设为目标期初余额</option>
+          <option value="add">在当前余额上增减（可输入负数）</option>
+        </select>
+      </div>
       <div class="edit-field">
         <label id="adjAmountLabel">实收充值金额 (₽)</label>
-        <input id="adjAmountInput" type="number" min="0" placeholder="输入金额" />
+        <input id="adjAmountInput" type="number" placeholder="输入金额" />
       </div>
       <div class="edit-field" id="adjGiftWrap">
         <label>本次赠送金额 (₽)（选填，例如充 5000 送 500）</label>
@@ -992,6 +1216,24 @@
       </div>
       <div class="modal-actions">
         <button class="btn btn-gray" onclick="closeMemberTxModal()">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 会员赠送优惠券弹窗（与抽奖池共享同一券池） -->
+  <div class="modal-bg" id="memberCouponModal" onclick="if(event.target===this) closeMemberCouponModal()">
+    <div class="modal-box" style="max-width:680px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+        <h3 id="memberCouponModalTitle" style="margin:0;display:inline-flex;align-items:center;gap:6px;">
+          <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg>
+          赠送优惠券
+        </h3>
+        <button type="button" class="btn btn-gray" style="padding:5px 10px;font-size:12px;" onclick="loadMemberCouponModalData()">刷新库存</button>
+      </div>
+      <div id="memberCouponSummary" style="font-size:13px;color:#5C432D;background:#FDF7EC;border:1px solid #EFE6DA;border-radius:8px;padding:8px 10px;margin-bottom:12px;font-weight:600;"></div>
+      <div id="memberCouponModalBody" style="max-height:64vh;overflow-y:auto;padding-right:2px;"></div>
+      <div class="modal-actions" style="margin-top:12px;">
+        <button type="button" class="btn btn-gray" onclick="closeMemberCouponModal()">关闭</button>
       </div>
     </div>
   </div>
@@ -1261,6 +1503,68 @@
     </div>
   </div>
 
+  <div class="modal-bg" id="ownerSystemInitModal" onclick="if(event.target===this) closeOwnerSystemInitModal()">
+    <div class="modal-box" style="max-width:600px;">
+      <h3 style="color:#991B1B;">
+        <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+        系统初始化与历史数据清理（仅店主）
+      </h3>
+      <div style="background:#FEF2F2;border:1.5px solid #FCA5A5;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12.5px;line-height:1.6;color:#7F1D1D;">
+        <b>高危不可逆操作警告：</b>选中的数据项在确认后将被<b>永久清空且无法撤销</b>。全店通常仅在正式营业切换前使用一次，操作前建议先导出收支 Excel 留档。
+      </div>
+
+      <div style="font-size:12.5px;font-weight:800;color:#2C1E14;margin-bottom:6px;">请选择要清除或重置的项目（未勾选的数据将保留）：</div>
+      <div class="init-options-grid">
+        <label class="init-option-row">
+          <input type="checkbox" id="initOptClearOrders" checked onchange="onOwnerInitOptionChange()" />
+          <span><b>历史订单记录</b>（清空 <code>orders</code> 全部正式单、调试单与线上订单）</span>
+        </label>
+        <label class="init-option-row">
+          <input type="checkbox" id="initOptClearAnalytics" checked onchange="onOwnerInitOptionChange()" />
+          <span><b>经营日报与客流菜品统计</b>（清空 <code>daily_stats</code>、分时客流与菜品销量表）</span>
+        </label>
+        <label class="init-option-row">
+          <input type="checkbox" id="initOptClearAccounting" checked onchange="onOwnerInitOptionChange()" />
+          <span><b>收支流水与盈利台账</b>（清空 <code>accounting_entries</code>、支出月度归档与企微待审记账）</span>
+        </label>
+        <label class="init-option-row">
+          <input type="checkbox" id="initOptClearMemberHistory" checked onchange="onOwnerInitOptionChange()" />
+          <span><b>会员历史充值 / 消费 / 退款流水</b>（清空旧流水与确认单；<b>严格保留全部会员账号与当前余额</b>）</span>
+        </label>
+        <label class="init-option-row">
+          <input type="checkbox" id="initOptResetMemberStats" checked onchange="onOwnerInitOptionChange()" />
+          <span><b>重置会员累计充值 / 消费统计为 0</b>，并将当前所有正余额补记为「期初余额导入（不计入营收）」</span>
+        </label>
+        <label class="init-option-row warn-row">
+          <input type="checkbox" id="initOptClearCoupons" onchange="onOwnerInitOptionChange()" />
+          <span><b>【可选】同时清除会员已领 / 已核销优惠券与抽奖记录</b>（保留奖项与未发券池；如顾客手中已有可用券请勿勾选）</span>
+        </label>
+      </div>
+
+      <div id="ownerInitPreviewBox" class="init-preview-box"></div>
+
+      <div class="edit-field">
+        <label for="ownerInitPasswordInput">1. 店主登录密码二次验证 *</label>
+        <div class="pwd-input-wrap">
+          <input id="ownerInitPasswordInput" type="password" autocomplete="current-password" placeholder="请输入当前店主账号的登录密码" />
+          <button type="button" class="pwd-eye-btn" aria-label="显示或隐藏密码" title="显示/隐藏密码" onclick="togglePasswordVisibility('ownerInitPasswordInput', this)"></button>
+        </div>
+      </div>
+
+      <div class="edit-field" style="margin-bottom:8px;">
+        <label for="ownerInitConfirmPhraseInput">2. 输入危险操作确认口令 *（请准确输入：<code>清空历史数据</code>）</label>
+        <input id="ownerInitConfirmPhraseInput" autocomplete="off" placeholder="清空历史数据" />
+      </div>
+
+      <div id="ownerInitErrorMsg" style="min-height:18px;font-size:12.5px;font-weight:700;color:#B91C1C;margin-bottom:10px;"></div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-gray" onclick="closeOwnerSystemInitModal()">取消</button>
+        <button type="button" class="btn" id="btnExecuteOwnerSystemInit" style="background:#991B1B;color:#fff;" onclick="submitOwnerSystemInit()">验证密码并执行初始化</button>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-bg" id="accImagePreviewModal" onclick="closeAccImagePreview()">
     <div style="max-width:92vw;max-height:90vh;text-align:center;" onclick="event.stopPropagation()">
       <img id="accImagePreviewImg" style="max-width:90vw;max-height:82vh;border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,0.4);" />
@@ -1270,15 +1574,21 @@
     </div>
   </div>
 
-  <script src="assets/config.js?v=20261211_03"></script>
+  <div class="modal-bg" id="lotteryAdminModal" onclick="if(event.target===this) closeLotteryAdminModal()">
+    <div class="modal-box lottery-admin-modal-box" id="lotteryAdminModalBox"></div>
+  </div>
+
+  <script src="assets/config.js?v=20261212_01"></script>
+  <script src="assets/receipt-template.js?v=20261212_10"></script>
+  <script src="assets/feie-wifi-guide.js?v=20261211_27"></script>
   <script src="assets/admin-audio.js?v=20261211_03"></script>
-  <script src="assets/admin-orders.js?v=20261211_03"></script>
-  <script src="assets/admin-menu-lottery.js?v=20261211_03"></script>
-  <script src="assets/admin-members.js?v=20261211_03"></script>
-  <script src="assets/admin-xlsx.js?v=20261211_03"></script>
-  <script src="assets/admin-accounting.js?v=20261211_04"></script>
-  <script src="assets/admin-operators.js?v=20261211_03"></script>
-  <script src="assets/admin-ai.js?v=20261211_03"></script>
-  <script src="assets/admin-app.js?v=20261211_03"></script>
+  <script src="assets/admin-orders.js?v=20261212_14"></script>
+  <script src="assets/admin-menu-lottery.js?v=20261212_09"></script>
+  <script src="assets/admin-members.js?v=20261212_10"></script>
+  <script src="assets/admin-xlsx.js?v=20261212_04"></script>
+  <script src="assets/admin-accounting.js?v=20261212_11"></script>
+  <script src="assets/admin-operators.js?v=20261212_10"></script>
+  <script src="assets/admin-ai.js?v=20261211_04"></script>
+  <script src="assets/admin-app.js?v=20261212_07"></script>
 </body>
 </html>

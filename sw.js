@@ -2,13 +2,15 @@
 // 仅缓存 POS 同源静态核心文件，绝不拦截 Supabase 等跨域 API 请求。
 
 const POS_CACHE_PREFIX = "cod8-pos-shell-";
-const POS_CACHE_NAME = `${POS_CACHE_PREFIX}v20261211_06`;
+const POS_CACHE_NAME = `${POS_CACHE_PREFIX}v20261212_13`;
 
-// 离线打开 POS 必需的 4 个核心运行文件
+// 离线打开 POS 必需的 6 个核心运行文件
 const POS_ESSENTIAL_ASSETS = [
   "./pos.html",
   "./assets/pos.css",
   "./assets/config.js",
+  "./assets/receipt-template.js",
+  "./assets/feie-wifi-guide.js",
   "./assets/pos-app.js"
 ];
 
@@ -28,6 +30,8 @@ function isPosShellPath(pathname) {
     pathname === "/pos" ||
     pathname.endsWith("/assets/pos.css") ||
     pathname.endsWith("/assets/config.js") ||
+    pathname.endsWith("/assets/receipt-template.js") ||
+    pathname.endsWith("/assets/feie-wifi-guide.js") ||
     pathname.endsWith("/assets/pos-app.js") ||
     pathname.endsWith("/mascot.png") ||
     pathname.endsWith("/pos-manifest.json")

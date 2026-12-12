@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>杨铭宇黄焖鸡米饭 - POS 前台收银点单系统</title>
-  <meta name="theme-color" content="#0F172A" />
+  <meta name="theme-color" content="#2C1E14" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="杨铭宇 POS" />
   <link rel="manifest" href="pos-manifest.json" />
   <link rel="icon" type="image/png" href="mascot.png" />
   <link rel="apple-touch-icon" href="mascot.png" />
-  <link rel="stylesheet" href="assets/pos.css?v=20261211_06" />
+  <link rel="stylesheet" href="assets/pos.css?v=20261212_10" />
 </head>
 <body class="pos-body">
   <div class="pos-screen" id="posApp">
@@ -35,6 +35,11 @@
         <button type="button" class="pos-btn-top pos-listen-btn on" id="btnPosOrderListen" data-auth-required="1" onclick="togglePosOrderListen()" title="默认开启：自动听单播报顾客线上来单">
           <svg class="pos-ico" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg> 听单播报：开
         </button>
+        <button type="button" class="pos-btn-top pos-printer-btn on" id="btnPosPrinterConfig" data-auth-required="1" onclick="openFeiePrinterModal()" title="配置飞鹅云小票打印机（下单自动打印、待补打队列、Wi-Fi 配网）">
+          <svg class="pos-ico" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          <span id="posPrinterBtnText">小票打印：开</span>
+          <span class="pos-printer-pending-badge" id="posPrinterPendingBadge" style="display:none;">0</span>
+        </button>
         <span class="pos-op-name" id="posOpName" onclick="openPosLoginModal(false)" title="点击切换或登录收银员账号">收银员：未登录</span>
         <button type="button" class="pos-btn-top" id="btnPosSyncBackup" data-auth-required="1" onclick="triggerManualSync(true)" title="立即将未上传订单备份到云端">
           <svg class="pos-ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -53,14 +58,17 @@
 
     <!-- 调试者模式顶部提示条（与顾客端一致） -->
     <div class="pos-debug-banner" id="posDebugBanner" style="display:none;">
-      <span style="display:inline-flex;align-items:center;gap:6px;"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> 调试者模式已开启：当前出单标记为 [测试调试单]，不计入营业额，会员扣款/充值仅作模拟演练！</span>
-      <button type="button" class="pos-debug-exit-btn" onclick="exitPosDebugMode()">退出调试</button>
+      <span style="display:inline-flex;align-items:center;gap:6px;"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> 调试者模式已开启：所有功能与正式模式完全一致，仅企业微信消息改发至【调试群】</span>
+      <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+        <button type="button" class="pos-debug-cleanup-btn" onclick="cleanupPosDebugData()"><svg class="pos-ico" style="width:14px;height:14px;" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> 删除调试单</button>
+        <button type="button" class="pos-debug-exit-btn" onclick="exitPosDebugMode()">退出调试</button>
+      </div>
     </div>
 
     <!-- 未登录强制提示条 -->
     <div class="pos-guest-banner" id="posGuestRestrictedBanner" style="display:none;">
       <span style="display:inline-flex;align-items:center;gap:6px;"><svg class="pos-ico" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> POS 已启用强制登录保护：请登录店主或运营账号后使用</span>
-      <button type="button" class="pos-btn-top" style="background:#0284C7;border-color:#38BDF8;color:#FFFFFF;" onclick="openPosLoginModal(true)">立即登录</button>
+      <button type="button" class="pos-btn-top" style="background:#C86D14;border-color:#E5C79B;color:#FFFFFF;" onclick="openPosLoginModal(true)">立即登录</button>
     </div>
 
     <!-- 自动上传失败或离线醒目警告条（仅失败时显示） -->
@@ -112,15 +120,6 @@
           <div class="pos-cart-empty" id="posCartEmpty">暂未点单，请在右侧点击菜品</div>
         </div>
 
-        <!-- 关联会员状态条 -->
-        <div class="pos-member-bar" id="posActiveMemberBar" onclick="openMemberSearchModal()">
-          <div class="pos-mem-info">
-            <span class="pos-mem-icon"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
-            <span id="posActiveMemberText">散客（点击绑定会员享受折扣与余额）</span>
-          </div>
-          <button type="button" class="pos-mem-change-btn" id="posBtnChangeMem">选择会员</button>
-        </div>
-
         <!-- 计费与应收汇总栏 -->
         <div class="pos-cart-summary">
           <div class="pos-summary-row">
@@ -138,17 +137,30 @@
         </div>
       </section>
 
-      <!-- 2. 中左侧：高频功能竖排按钮条（复刻经典 POS 竖列） -->
+      <!-- 2. 中左侧：高频功能竖排按钮条（按 数量调整 / 单品编辑 / 挂单流转 / 删除作废 分组） -->
       <section class="pos-action-strip">
-        <button type="button" class="strip-btn strip-btn-blue" onclick="cartItemQtyChange(1)">加一 (+1)</button>
-        <button type="button" class="strip-btn strip-btn-blue" onclick="cartItemQtyChange(-1)">减一 (-1)</button>
-        <button type="button" class="strip-btn strip-btn-red" onclick="cartItemDelete()">删除所选</button>
-        <button type="button" class="strip-btn strip-btn-cyan" onclick="openKeypadModal('qty')">修改数量</button>
-        <button type="button" class="strip-btn strip-btn-cyan" id="btnCartChangePrice" data-auth-required="1" onclick="openKeypadModal('price')">改价 (单品)</button>
-        <button type="button" class="strip-btn strip-btn-cyan" onclick="openRemarkModal()">口味备注</button>
-        <button type="button" class="strip-btn strip-btn-amber" onclick="holdCurrentOrder()">暂存挂单</button>
-        <button type="button" class="strip-btn strip-btn-purple" onclick="openPendingOrdersModal()">取单 (<span id="posHoldCount">0</span>)</button>
-        <button type="button" class="strip-btn strip-btn-red" onclick="clearCurrentCart()">清台作废</button>
+        <!-- 组1：数量调整（高频，蓝色系） -->
+        <button type="button" class="strip-btn strip-btn-qty-primary" onclick="cartItemQtyChange(1)">加一 (+1)</button>
+        <button type="button" class="strip-btn strip-btn-qty-primary" onclick="cartItemQtyChange(-1)">减一 (-1)</button>
+        <button type="button" class="strip-btn strip-btn-qty-secondary" onclick="openKeypadModal('qty')">修改数量</button>
+
+        <div class="strip-divider" aria-hidden="true"></div>
+
+        <!-- 组2：单品编辑（中性白灰，清爽不抢眼） -->
+        <button type="button" class="strip-btn strip-btn-edit" onclick="openRemarkModal()">口味备注</button>
+        <button type="button" class="strip-btn strip-btn-edit" id="btnCartChangePrice" data-auth-required="1" onclick="openKeypadModal('price')">改价 (单品)</button>
+
+        <div class="strip-divider" aria-hidden="true"></div>
+
+        <!-- 组3：挂单流转（暖琥珀同色系，成对操作） -->
+        <button type="button" class="strip-btn strip-btn-hold" onclick="holdCurrentOrder()">暂存挂单</button>
+        <button type="button" class="strip-btn strip-btn-resume" onclick="openPendingOrdersModal()">取单 (<span id="posHoldCount">0</span>)</button>
+
+        <div class="strip-divider strip-divider-danger" aria-hidden="true"></div>
+
+        <!-- 组4：删除与作废（置底防误触，红系区分轻重） -->
+        <button type="button" class="strip-btn strip-btn-danger-soft" onclick="cartItemDelete()">删除所选</button>
+        <button type="button" class="strip-btn strip-btn-danger-solid" onclick="clearCurrentCart()">清台作废</button>
       </section>
 
       <!-- 3. 右侧：菜品分类标签栏 + 菜品大方格触控矩阵 -->
@@ -226,7 +238,7 @@
           <div class="checkout-meta-card">
             <div class="meta-line"><span>桌号/模式：</span><b id="chkTableText">1号桌</b></div>
             <div class="meta-line"><span>应收总金额：</span><b class="highlight-price" id="chkTotalPayable">0.0 ₽</b></div>
-            <div class="meta-line"><span>关联会员：</span><span id="chkMemberInfo">散客（无折扣）</span></div>
+            <div class="meta-line"><span>关联会员：</span><span><span id="chkMemberInfo">散客（无折扣）</span><button type="button" class="pos-btn-gray" id="btnChkSwitchMember" style="display:none;padding:2px 8px;font-size:11px;margin-left:6px;" onclick="openMemberSearchModal()">更换/解绑</button></span></div>
           </div>
 
           <!-- 支付方式选择（6 渠道） -->
@@ -258,7 +270,7 @@
             </button>
             <button type="button" class="pay-method-btn active" id="chkMemberPayBtn" data-method="member" onclick="selectPayMethod('member')">
               <span class="pay-icon"><svg class="pos-ico-lg" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg></span>
-              <span class="pay-name">会员卡余额</span>
+              <span class="pay-name">会员卡</span>
               <span class="pay-desc" id="chkMemberBalanceDesc">余额: 0 ₽</span>
             </button>
           </div>
@@ -306,6 +318,19 @@
               <span>应找零：</span>
               <b class="change-amount" id="cashChangeText">0.0 ₽</b>
             </div>
+          </div>
+
+          <!-- 微信/支付宝自动换算人民币与汇率提醒 -->
+          <div class="rmb-convert-box" id="rmbConvertBox" style="display:none;">
+            <div class="rmb-convert-head">
+              <span id="rmbConvertTitle">微信人民币收款</span>
+              <span class="rmb-rate-pill" id="rmbRatePill">汇率 1 ¥ = 12 ₽</span>
+            </div>
+            <div class="rmb-convert-main">
+              <span class="rmb-convert-lbl">应收人民币：</span>
+              <b class="rmb-convert-val" id="rmbConvertAmount">¥ 0.00</b>
+            </div>
+            <div class="rmb-convert-sub" id="rmbConvertSub">原账单 0.0 ₽ · 本单将以人民币入账并打印人民币小票</div>
           </div>
         </div>
 
@@ -383,7 +408,7 @@
 
           <div class="member-sufficient-box" id="splitNonCashTipBox" style="display:none;background:#EFF6FF;border-color:#93C5FD;color:#1E3A8A;">
             <div style="font-weight:800;font-size:14px;" id="splitNonCashTipTitle">请通过刷卡/扫码终端收取余款</div>
-            <div style="font-size:12.5px;">确认客户已完成余款支付后，点击右侧绿色按钮即可扣除卡内余额并出单。</div>
+            <div style="font-size:12.5px;" id="splitNonCashTipDesc">确认客户已完成余款支付后，点击右侧绿色按钮即可扣除卡内余额并出单。</div>
           </div>
         </div>
 
@@ -402,7 +427,7 @@
             <button type="button" class="kp-btn" onclick="splitKeypadPress('.')">.</button>
             <button type="button" class="kp-btn kp-back" onclick="splitKeypadPress('back')">⌫</button>
           </div>
-          <button type="button" class="btn-confirm-pay" id="btnConfirmSplitCheckout" style="height:72px;" onclick="executeSplitCheckoutOrder()">
+          <button type="button" class="btn-confirm-pay" id="btnConfirmSplitCheckout" onclick="executeSplitCheckoutOrder()">
             确认组合结账
           </button>
         </div>
@@ -490,7 +515,7 @@
             <button type="button" class="kp-btn" onclick="rechargeKeypadPress('.')">.</button>
             <button type="button" class="kp-btn kp-back" onclick="rechargeKeypadPress('back')">⌫</button>
           </div>
-          <button type="button" class="btn-confirm-pay" id="btnSubmitQuickRec" style="height:72px;" onclick="submitQuickRecharge()">
+          <button type="button" class="btn-confirm-pay" id="btnSubmitQuickRec" onclick="submitQuickRecharge()">
             确认充值并扣除本单
           </button>
         </div>
@@ -498,7 +523,7 @@
     </div>
   </div>
 
-  <!-- 2. 会员选择弹窗 -->
+  <!-- 2. 会员选择弹窗（与会员管理一致的 Google 风格实时搜索） -->
   <div class="pos-modal-mask" id="memberSearchModal">
     <div class="pos-modal-box modal-md">
       <div class="pos-modal-head">
@@ -506,13 +531,27 @@
         <button type="button" class="pos-modal-close" onclick="closeMemberSearchModal()">✕</button>
       </div>
       <div class="pos-modal-body">
-        <div class="search-bar-row">
-          <input type="text" id="memSearchInput" class="pos-search-input" placeholder="输入手机号后4位/完整号码或姓名" oninput="searchMembersDebounced()" />
-          <button type="button" class="pos-btn-action" onclick="searchMembersNow()">查询</button>
-          <button type="button" class="pos-btn-action pos-btn-green" id="btnQuickCreateMemberEntry" data-auth-required="1" onclick="openQuickCreateMember()">+ 新增会员</button>
-        </div>
-        <div class="mem-search-list" id="memSearchResultList">
-          <!-- 会员卡片列表 -->
+        <div class="pos-mgr-search-shell">
+          <div class="pos-mgr-search-row">
+            <div class="pos-mgr-search-box">
+              <span class="pos-mgr-search-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              </span>
+              <input type="text" id="memSearchInput" class="pos-mgr-search-input" placeholder="输入会员手机号、姓名或卡号实时搜索..." autocomplete="off" oninput="searchMembersNow()" onfocus="searchMembersNow()" />
+              <button type="button" class="pos-mgr-clear-btn" id="memSearchClearBtn" style="display:none;" onclick="clearMemberSearchInput()" aria-label="清空搜索">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              </button>
+            </div>
+            <button type="button" class="pos-btn-action pos-btn-green" id="btnQuickCreateMemberEntry" data-auth-required="1" onclick="openQuickCreateMember()">+ 新增会员</button>
+          </div>
+          <div class="pos-mgr-dropdown" id="memSearchResultList" style="display:none;"></div>
+          <div class="pos-mgr-empty-guide" id="memSearchEmptyGuide">
+            <div class="pos-mgr-empty-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </div>
+            <div class="pos-mgr-empty-title">输入手机号或姓名实时检索会员</div>
+            <div class="pos-mgr-empty-sub" id="memSearchCacheHint">边输入边在下方显示匹配结果，点击即可选择该会员结账</div>
+          </div>
         </div>
         <div class="modal-foot-actions">
           <button type="button" class="pos-btn-gray" id="btnMemModalDetach" style="display:none;" onclick="detachMemberFromCart()">切回散客</button>
@@ -535,27 +574,29 @@
           <button type="button" class="pos-tab-pill" id="tabMgrCreate" onclick="switchMgrTab('create')">3秒极速开卡</button>
         </div>
 
-        <!-- 列表与充值子页 -->
+        <!-- 列表与充值子页（Google 风格实时搜索，点击进入黑金会员详情） -->
         <div id="mgrSectionList">
-          <div class="search-bar-row">
-            <input type="text" id="mgrFilterInput" class="pos-search-input" placeholder="输入会员手机号或姓名筛选..." oninput="filterMgrMembers()" />
-            <button type="button" class="pos-btn-action" onclick="refreshMembersCache(true)">刷新云端数据</button>
-          </div>
-          <div class="pos-table-scroll">
-            <table class="pos-data-table">
-              <thead>
-                <tr>
-                  <th>卡号/姓名</th>
-                  <th>手机号</th>
-                  <th>当前余额</th>
-                  <th>累计充值</th>
-                  <th>折扣</th>
-                  <th>状态</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody id="mgrMembersTableBody"></tbody>
-            </table>
+          <div class="pos-mgr-search-shell">
+            <div class="pos-mgr-search-row">
+              <div class="pos-mgr-search-box">
+                <span class="pos-mgr-search-ico" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                </span>
+                <input type="text" id="mgrFilterInput" class="pos-mgr-search-input" placeholder="输入会员手机号、姓名或卡号实时搜索..." autocomplete="off" oninput="filterMgrMembers()" onfocus="filterMgrMembers()" />
+                <button type="button" class="pos-mgr-clear-btn" id="mgrFilterClearBtn" style="display:none;" onclick="clearMgrMemberSearch()" aria-label="清空搜索">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
+              <button type="button" class="pos-btn-action" onclick="refreshMembersCache(true)">刷新云端数据</button>
+            </div>
+            <div class="pos-mgr-dropdown" id="mgrSearchDropdown" style="display:none;"></div>
+            <div class="pos-mgr-empty-guide" id="mgrSearchEmptyGuide">
+              <div class="pos-mgr-empty-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              </div>
+              <div class="pos-mgr-empty-title">输入手机号或姓名实时检索会员</div>
+              <div class="pos-mgr-empty-sub" id="mgrMemberCacheHint">边输入边在下方显示匹配结果，点击即可打开黑金会员详情页</div>
+            </div>
           </div>
         </div>
 
@@ -592,6 +633,48 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- 3.5 独立黑金会员详情弹窗 -->
+  <div class="pos-modal-mask pos-bgold-mask" id="posMemberDetailModal" onclick="if(event.target===this) closePosMemberBlackGoldModal()">
+    <div class="pos-modal-box pos-bgold-box">
+      <div class="pos-bgold-head">
+        <div class="pos-bgold-brand">
+          <span class="pos-bgold-crown" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18h18l-2-10-4.5 4L12 5l-2.5 7L5 8l-2 10z"/></svg>
+          </span>
+          <div>
+            <div class="pos-bgold-eyebrow">BLACK GOLD VIP MEMBER</div>
+            <h3 id="posBgoldName">会员详情</h3>
+          </div>
+        </div>
+        <button type="button" class="pos-bgold-close" onclick="closePosMemberBlackGoldModal()" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="pos-bgold-body" id="posBgoldBody"></div>
+    </div>
+  </div>
+
+  <!-- 3.6 黑金会员子详情弹窗（充值记录 / 消费记录 / 优惠券） -->
+  <div class="pos-modal-mask pos-bgold-mask" id="posMemberSubModal" onclick="if(event.target===this) closePosMemberSubModal()">
+    <div class="pos-modal-box pos-bgold-box pos-bgold-sub-box">
+      <div class="pos-bgold-head">
+        <div class="pos-bgold-brand">
+          <span class="pos-bgold-crown" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          </span>
+          <div>
+            <div class="pos-bgold-eyebrow" id="posBgoldSubEyebrow">MEMBER RECORDS</div>
+            <h3 id="posBgoldSubTitle">详情记录</h3>
+          </div>
+        </div>
+        <button type="button" class="pos-bgold-close" onclick="closePosMemberSubModal()" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="pos-bgold-body pos-bgold-sub-body" id="posBgoldSubBody"></div>
     </div>
   </div>
 
@@ -633,12 +716,12 @@
   <div class="pos-modal-mask" id="posMemberConfirmModal">
     <div class="pos-modal-box modal-sm">
       <div class="pos-modal-head">
-        <h3>⏳ 等待顾客手机确认扣款</h3>
+        <h3><svg class="pos-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg> 等待顾客手机确认扣款</h3>
         <button type="button" class="pos-modal-close" onclick="cancelPosMemberConfirmWait()">✕</button>
       </div>
       <div class="pos-modal-body" style="text-align:center;">
         <div id="posMcwSummary" style="font-size:14px;color:#2C1E14;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:12px;margin-bottom:10px;"></div>
-        <div style="font-size:13px;color:#B45309;font-weight:700;margin-bottom:8px;">请提示顾客打开点餐页顶部【会员】点击【确认扣款】</div>
+        <div id="posMcwHint" style="font-size:13px;color:#B45309;font-weight:700;margin-bottom:8px;">请提示顾客打开点餐页顶部【会员】点击【确认扣款】</div>
         <div id="posMcwCountdown" style="font-size:12px;color:#64748B;margin-bottom:14px;">剩余有效期：--:--</div>
         <div class="form-actions" style="justify-content:center;flex-wrap:wrap;gap:8px;">
           <button type="button" class="pos-btn-gray" onclick="cancelPosMemberConfirmWait()">取消扣款</button>
@@ -710,6 +793,17 @@
     </div>
   </div>
 
+  <!-- 6.5 订单详情弹窗（点击订单行查看完整菜品与备注） -->
+  <div class="pos-modal-mask" id="posOrderDetailModal" onclick="if(event.target===this)closePosOrderDetailModal()">
+    <div class="pos-modal-box modal-md">
+      <div class="pos-modal-head">
+        <h3 id="posOrderDetailTitle">订单详情</h3>
+        <button type="button" class="pos-modal-close" onclick="closePosOrderDetailModal()">✕</button>
+      </div>
+      <div class="pos-modal-body" id="posOrderDetailBody"></div>
+    </div>
+  </div>
+
   <!-- 7. 数字小键盘通用弹窗（用于单品改量/改价） -->
   <div class="pos-modal-mask" id="keypadModal">
     <div class="pos-modal-box modal-sm">
@@ -763,6 +857,32 @@
         <div class="modal-foot-actions">
           <button type="button" class="pos-btn-gray" onclick="closeRemarkModal()">取消</button>
           <button type="button" class="pos-btn-blue" onclick="saveCartRemark()">确定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 8.5 菜品辣度快速选择弹窗 -->
+  <div class="pos-modal-mask" id="posSpicePickerModal" onclick="if(event.target===this) closePosSpiceModal()">
+    <div class="pos-modal-box modal-sm pos-spice-modal-box">
+      <div class="pos-modal-head">
+        <h3>选择辣度</h3>
+        <button type="button" class="pos-modal-close" onclick="closePosSpiceModal()">✕</button>
+      </div>
+      <div class="pos-modal-body">
+        <div class="pos-spice-dish-info">
+          <div class="pos-spice-dish-titles">
+            <div class="pos-spice-dish-zh" id="posSpiceDishNameZh">菜品名称</div>
+            <div class="pos-spice-dish-ru" id="posSpiceDishNameRu"></div>
+          </div>
+          <div class="pos-spice-dish-price" id="posSpiceDishPrice">0 ₽</div>
+        </div>
+        <div class="pos-spice-hint">点击辣度即可直接加入左侧点单列表</div>
+        <div class="pos-spice-grid" id="posSpiceOptionsGrid">
+          <!-- 动态渲染 4 级辣度按钮 -->
+        </div>
+        <div class="modal-foot-actions">
+          <button type="button" class="pos-btn-gray" onclick="closePosSpiceModal()">取消</button>
         </div>
       </div>
     </div>
@@ -1033,6 +1153,8 @@
         <div class="offline-check-list" id="offlineCheckList">
           <!-- 动态渲染 5 项离线自检结果 -->
         </div>
+        <div class="pos-device-panel" id="posDeviceBindPanel" style="display:none;"></div>
+        <div class="offline-vault-panel" id="offlineVaultManagePanel" style="display:none;"></div>
         <div class="offline-check-meta" id="offlineCheckMeta"></div>
         <div class="modal-foot-actions" style="justify-content:space-between;margin-top:14px;">
           <button type="button" class="pos-btn-gray" onclick="closeOfflineReadinessModal()">关闭</button>
@@ -1044,9 +1166,179 @@
     </div>
   </div>
 
+  <!-- 16. 飞鹅云小票打印机配置弹窗 -->
+  <div class="pos-modal-mask" id="feiePrinterModal">
+    <div class="pos-modal-box modal-md">
+      <div class="pos-modal-head">
+        <h3>飞鹅云小票打印机设置</h3>
+        <button type="button" class="pos-modal-close" onclick="closeFeiePrinterModal()">✕</button>
+      </div>
+      <div class="pos-modal-body">
+        <div class="feie-modal-tabs" role="tablist">
+          <button type="button" class="feie-modal-tab active" id="feieTabBtnBasic" onclick="switchPosFeieModalTab('basic')"><svg class="pos-ico" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg><span>打印设置</span></button>
+          <button type="button" class="feie-modal-tab" id="feieTabBtnPending" onclick="switchPosFeieModalTab('pending')"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg><span>待补打</span><span class="feie-tab-badge" id="feieTabPendingBadge" style="display:none;">0</span></button>
+          <button type="button" class="feie-modal-tab" id="feieTabBtnWifi" onclick="switchPosFeieModalTab('wifi')"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg><span>Wi-Fi 与防掉网</span></button>
+        </div>
+
+        <!-- Tab 1: 打印设置 -->
+        <div id="feieModalPaneBasic">
+          <div class="feie-printer-tip">
+            POS 结账下单后将自动通过云端安全调用飞鹅打印机出票（USER / UKEY 保存在 Supabase Secrets 中，不暴露在前端）。
+          </div>
+
+          <div class="feie-form-list">
+            <label class="feie-switch-row">
+              <span>
+                <b>下单后自动打印小票</b>
+                <small>开启后，每次 POS 结账出单自动向飞鹅打印机发送小票</small>
+              </span>
+              <input type="checkbox" id="feieAutoPrintToggle" checked />
+            </label>
+
+            <div class="form-group">
+              <label for="feiePrinterSnInput">打印机编号 (SN)</label>
+              <input type="text" id="feiePrinterSnInput" class="pos-input" placeholder="留空则使用云端默认 FEIE_SN（或输入机身底部 9 位编号）" autocomplete="off" />
+            </div>
+
+            <div class="form-grid">
+              <div class="form-group">
+                <label for="feiePaperWidthSelect">热敏纸宽度</label>
+                <select id="feiePaperWidthSelect" class="pos-input">
+                  <option value="58" selected>58mm 标准小票纸</option>
+                  <option value="80">80mm 宽幅小票纸</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="feiePrintTimesSelect">每次打印联数</label>
+                <select id="feiePrintTimesSelect" class="pos-input">
+                  <option value="1" selected>1 联</option>
+                  <option value="2">2 联（前台 + 后厨）</option>
+                  <option value="3">3 联</option>
+                </select>
+              </div>
+            </div>
+
+            <label class="feie-switch-row">
+              <span>
+                <b>调试模式单据也打印</b>
+                <small>关闭后，测试调试单不会消耗小票纸</small>
+              </span>
+              <input type="checkbox" id="feiePrintDebugToggle" />
+            </label>
+
+            <div class="feie-antidrop-box" style="margin-top:8px;">
+              <div class="feie-antidrop-title" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span style="display:inline-flex;align-items:center;gap:6px;"><svg class="pos-ico" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg><span>Windows 收银打印守护（极速出票 + 防掉网合二为一）</span></span>
+                <span id="posFeieBridgeBadge" style="font-size:12px;font-weight:700;color:#64748b;">未检测</span>
+              </div>
+              <div style="font-size:12px;color:#475569;line-height:1.5;margin:4px 0 8px;">
+                双击安装一次即可自动后台静默运行并开机自启（<b>完全无黑框</b>，无需手动操作 <code>shell:startup</code>）。安装后日常收银只需直接打开 POS 网页，约 2~3 秒极速出票且自动防打印机掉网。
+              </div>
+              <div class="feie-wifi-actions" style="margin-top:0;">
+                <button type="button" class="pos-btn-action pos-btn-green" onclick="downloadPosFeieBridgeBat()"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>下载一键静默安装程序 (.bat)</span></button>
+                <button type="button" class="pos-btn-gray" onclick="refreshPosFeieBridgeStatus(true)"><svg class="pos-ico" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg><span>重新检测</span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: 离线漏票待补打队列 -->
+        <div id="feieModalPanePending" style="display:none;">
+          <div class="feie-pending-toolbar">
+            <span id="posFeiePendingSummary" class="feie-pending-summary">当前暂无待补打小票</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="pos-btn-action pos-btn-green feie-mini-btn" id="btnPosFeieReprintAll" onclick="reprintAllPendingFeieTickets()"><svg class="pos-ico" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg><span>全部一键补打</span></button>
+              <button type="button" class="pos-btn-gray feie-mini-btn" id="btnPosFeieClearPending" onclick="clearAllPendingFeieTickets()">清空列表</button>
+            </div>
+          </div>
+          <div class="feie-pending-list" id="posFeiePendingList">
+            <div class="feie-pending-empty">打印机离线或网络波动导致的漏打小票会自动暂存到这里；打印机恢复在线后系统会提醒并支持一键补打。</div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Wi-Fi 联网设置与防掉网加固 -->
+        <div id="feieModalPaneWifi" style="display:none;">
+          <div class="feie-wifi-note">
+            <b><svg class="pos-ico" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> 配网须知：</b>飞鹅打印机仅支持 <b>2.4GHz Wi-Fi</b>（不支持 5G 频段），且离线时云端无法远程下发 Wi-Fi 密码。请按下方步骤通过打印机热点完成配网，或使用微信「飞鹅云打印」小程序配网。
+          </div>
+
+          <div class="feie-form-list" style="margin-bottom:10px;">
+            <div class="form-group">
+              <label for="posFeieWifiSsidInput">门店 2.4G Wi-Fi 名称（仅备忘，不存密码）</label>
+              <div class="feie-inline-row">
+                <input type="text" id="posFeieWifiSsidInput" class="pos-input" placeholder="例如：YMG_2.4G（方便配网时直接复制）" autocomplete="off" />
+                <button type="button" class="pos-btn-gray feie-mini-btn" onclick="copyPosFeieWifiSsid()">复制</button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="posFeieGatewayInput">打印机配网网页地址（以打印机吐出的小票 IP 为准）</label>
+              <div class="feie-inline-row">
+                <input type="text" id="posFeieGatewayInput" class="pos-input" value="http://10.10.100.254" autocomplete="off" />
+                <button type="button" class="pos-btn-gray feie-mini-btn" onclick="savePosFeieWifiPrefs()">保存备忘</button>
+              </div>
+              <div class="feie-chip-row">
+                <button type="button" class="feie-chip-btn" onclick="setPosFeieGatewayPreset('http://10.10.100.254')">10.10.100.254（常见）</button>
+                <button type="button" class="feie-chip-btn" onclick="setPosFeieGatewayPreset('http://192.168.4.1')">192.168.4.1（新款）</button>
+                <button type="button" class="feie-chip-btn" onclick="copyPosFeieAdminCred()">复制默认账号 admin</button>
+              </div>
+            </div>
+          </div>
+
+          <ol class="feie-wifi-steps">
+            <li><b>开启配网模式：</b>打印机通电后，短按一下「设置」键查看机型说明；再<b>长按「设置」键 5 秒</b>，直到吐出“网页配置模式”小票后松手。</li>
+            <li><b>连接打印机热点：</b>打开本机/手机系统 Wi-Fi 设置，连接以 <code>Printer_</code> 开头的打印机热点（具体热点名与网关 IP 以刚打出的小票为准）。</li>
+            <li><b>打开配网页面：</b>连上热点后点击下方「打开配网网页」，登录（默认账号密码通常为 <code>admin</code> / <code>admin</code>），选择门店 <b>2.4G Wi-Fi</b> 并输入密码保存重启。</li>
+            <li><b>切回网络验证：</b>将本机切回门店正常 Wi-Fi，等待 10~20 秒后点击下方「验证上线并测试出票」。</li>
+          </ol>
+
+          <div class="feie-wifi-actions">
+            <button type="button" class="pos-btn-action" onclick="openPosFeieGateway()"><svg class="pos-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span>打开打印机配网网页</span></button>
+            <button type="button" class="pos-btn-action pos-btn-green" id="btnPosFeieVerifyOnline" onclick="verifyPosFeieOnlineAndTest()"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg><span>验证上线并打测试票</span></button>
+          </div>
+
+          <div class="feie-antidrop-box">
+            <div class="feie-antidrop-title"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span>防掉网加固（已整合进一键打印守护）</span></div>
+            <div class="form-group" style="margin-bottom:8px;">
+              <label for="posFeieStaticIpInput">打印机固定内网 IP（在路由器 DHCP 静态绑定后填入，保存即自动同步至守护）</label>
+              <div class="feie-inline-row">
+                <input type="text" id="posFeieStaticIpInput" class="pos-input" placeholder="例如：192.168.43.52" autocomplete="off" />
+                <button type="button" class="pos-btn-gray feie-mini-btn" onclick="savePosFeieWifiPrefs()">保存并同步 IP</button>
+              </div>
+            </div>
+            <ol class="feie-antidrop-steps">
+              <li><b>路由器固定 IP：</b>在路由器后台将打印机 MAC 绑定为上方固定内网 IP，防止 DHCP 租约过期换 IP 掉线。</li>
+              <li><b>独立 2.4G：</b>将 2.4G 与 5G Wi-Fi 分开命名，并关闭 2.4G 的无线节能 / AP 隔离。</li>
+              <li><b>静默保活已合一：</b>安装一次「收银打印守护」后会自动在后台无黑框运行并开机自启，每 45 秒静默心跳防踢下线（不走纸）；日后修改上方 IP 点击保存即可实时同步，无需重新安装。</li>
+            </ol>
+            <div class="feie-wifi-actions" style="margin-top:8px;">
+              <button type="button" class="pos-btn-action pos-btn-green" onclick="downloadPosFeieBridgeBat()"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>下载一键静默安装程序 (.bat)</span></button>
+              <button type="button" class="pos-btn-gray" onclick="refreshPosFeieBridgeStatus(true)"><svg class="pos-ico" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg><span>重新检测守护</span></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="feie-status-box" id="feiePrinterStatusBox" style="display:none;"></div>
+
+        <div class="modal-foot-split" style="margin-top:14px;">
+          <div class="modal-foot-left" style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="pos-btn-gray" id="btnFeieCheckStatus" onclick="checkFeiePrinterStatus()">查询在线状态</button>
+            <button type="button" class="pos-btn-action" id="btnFeieTestPrint" onclick="sendFeieTestPrint()">打印测试小票</button>
+          </div>
+          <div class="modal-foot-right">
+            <button type="button" class="pos-btn-gray" onclick="closeFeiePrinterModal()">取消</button>
+            <button type="button" class="pos-btn-action pos-btn-green" onclick="saveFeiePrinterConfig()">保存设置</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 核心脚本依赖 -->
-  <script src="assets/config.js?v=20261211_06"></script>
-  <script src="assets/pos-app.js?v=20261211_06"></script>
+  <script src="assets/config.js?v=20261212_01"></script>
+  <script src="assets/receipt-template.js?v=20261212_10"></script>
+  <script src="assets/feie-wifi-guide.js?v=20261211_27"></script>
+  <script src="assets/pos-app.js?v=20261212_18"></script>
   <script>
     (function () {
       var swState = window.__POS_SW_STATE__ = {
@@ -1086,7 +1378,14 @@
         });
       }
       if (swState.supported && swState.secure) {
-        navigator.serviceWorker.addEventListener("controllerchange", notifyReadiness);
+        var hadSwController = Boolean(navigator.serviceWorker.controller);
+        navigator.serviceWorker.addEventListener("controllerchange", function () {
+          notifyReadiness();
+          if (hadSwController && typeof window.showPosToast === "function") {
+            window.showPosToast("POS 离线缓存已更新，建议点单间隙刷新页面应用最新版", "info", 5000);
+          }
+          hadSwController = Boolean(navigator.serviceWorker.controller);
+        });
         registerPosSw();
       }
     })();
