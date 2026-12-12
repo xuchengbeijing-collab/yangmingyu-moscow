@@ -858,4 +858,609 @@ body.admin-debug-mode .tabs {
 .ratio-chip.warn { background: #FEF3C7; color: #B45309; }
 .ratio-chip.high { background: #FEE2E2; color: #B91C1C; }
 
+/* 小票模板编辑器与热敏小票实时预览 */
+.receipt-var-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  background: #FAF6F0;
+  border: 1px solid #EADBC8;
+  border-radius: 10px;
+}
+.receipt-var-chip {
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #5C432D;
+  background: #FFFFFF;
+  border: 1px solid #DECBB4;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.receipt-var-chip:hover {
+  background: #FFF7ED;
+  border-color: #C86D14;
+  color: #9A3412;
+}
+.receipt-var-chip.fmt {
+  background: #EFF6FF;
+  border-color: #BFDBFE;
+  color: #1D4ED8;
+}
+.receipt-var-chip.fmt:hover {
+  background: #DBEAFE;
+  border-color: #3B82F6;
+}
+.receipt-editor-grid {
+  display: grid;
+  grid-template-columns: minmax(300px, 1.15fr) minmax(280px, 0.85fr);
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 860px) {
+  .receipt-editor-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.receipt-col-head {
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #334155;
+  margin-bottom: 8px;
+}
+.receipt-template-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 410px;
+  padding: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Courier New", monospace;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #1E293B;
+  background: #F8FAFC;
+  border: 1.5px solid #CBD5E1;
+  border-radius: 10px;
+  resize: vertical;
+}
+.receipt-template-textarea:focus {
+  outline: none;
+  border-color: #C86D14;
+  background: #FFFFFF;
+  box-shadow: 0 0 0 3px rgba(200, 109, 20, 0.12);
+}
+.receipt-syntax-hint {
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.55;
+  margin-top: 6px;
+}
+.receipt-paper-stage {
+  background: #E2E8F0;
+  border-radius: 12px;
+  padding: 16px 12px;
+  display: flex;
+  justify-content: center;
+  overflow-x: auto;
+}
+.receipt-paper-preview {
+  background: #FFFFFF;
+  color: #0F172A;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Courier New", monospace;
+  font-size: 12px;
+  line-height: 1.48;
+  padding: 16px 14px 20px;
+  border-radius: 4px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
+  border-top: 3px dashed #CBD5E1;
+  border-bottom: 3px dashed #CBD5E1;
+  white-space: nowrap;
+}
+.receipt-paper-preview.w58 {
+  width: 268px;
+}
+.receipt-paper-preview.w80 {
+  width: 376px;
+}
+.receipt-paper-preview .rcpt-line {
+  min-height: 17px;
+}
+.receipt-paper-preview .rcpt-center {
+  text-align: center;
+}
+.receipt-paper-preview .rcpt-right {
+  text-align: right;
+}
+.receipt-paper-preview .rcpt-bold {
+  font-weight: 800;
+}
+.receipt-paper-preview .rcpt-big {
+  font-size: 15px;
+  line-height: 1.55;
+  margin: 2px 0;
+}
 
+/* ================= 小票与打印一级功能切换栏 ================= */
+.receipt-sub-nav {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+@media (max-width: 720px) {
+  .receipt-sub-nav {
+    grid-template-columns: 1fr;
+  }
+}
+.receipt-sub-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  border: 1.5px solid #DECBB4;
+  background: #FFFFFF;
+  color: #5C432D;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.receipt-sub-btn:hover {
+  background: #FDF7EC;
+  border-color: #C86D14;
+  color: #2C1E14;
+}
+.receipt-sub-btn.active {
+  background: #C86D14;
+  border-color: #C86D14;
+  color: #FFFFFF;
+  box-shadow: 0 3px 10px rgba(200, 109, 20, 0.22);
+}
+
+/* ================= 飞鹅打印机 Wi-Fi 联网设置卡片 ================= */
+.feie-admin-wifi-note {
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #92400E;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  margin-bottom: 12px;
+}
+.feie-admin-wifi-note code,
+.feie-admin-wifi-steps code {
+  background: rgba(15, 23, 42, 0.08);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: #0F172A;
+}
+.feie-admin-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.feie-admin-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  color: #334155;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.feie-admin-chip:hover {
+  background: #EFF6FF;
+  border-color: #93C5FD;
+  color: #1D4ED8;
+}
+.feie-admin-wifi-steps {
+  margin: 0;
+  padding: 10px 14px 10px 28px;
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #334155;
+}
+.feie-admin-wifi-steps li {
+  margin-bottom: 4px;
+}
+.feie-admin-wifi-steps li:last-child {
+  margin-bottom: 0;
+}
+.feie-admin-status-box {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
+  color: #334155;
+}
+.feie-admin-status-box.ok {
+  background: #F0FDF4;
+  border-color: #86EFAC;
+  color: #166534;
+}
+.feie-admin-status-box.err {
+  background: #FEF2F2;
+  border-color: #FCA5A5;
+  color: #991B1B;
+}
+.feie-admin-antidrop-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #F0F9FF;
+  border: 1px solid #BAE6FD;
+}
+.feie-admin-antidrop-head {
+  font-size: 13px;
+  color: #0369A1;
+  margin-bottom: 10px;
+}
+.feie-admin-antidrop-steps {
+  margin: 0;
+  padding: 8px 12px 8px 24px;
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid #E0F2FE;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #334155;
+}
+.feie-admin-antidrop-steps li {
+  margin-bottom: 3px;
+}
+.feie-admin-antidrop-steps li:last-child {
+  margin-bottom: 0;
+}
+.feie-admin-antidrop-steps code {
+  background: rgba(15, 23, 42, 0.08);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 11.5px;
+  color: #0F172A;
+}
+
+.member-more-wrap {
+  position: relative;
+  display: inline-block;
+}
+.member-more-menu {
+  display: none;
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  min-width: 175px;
+  background: #FFFFFF;
+  border: 1px solid #DECBB4;
+  border-radius: 10px;
+  box-shadow: 0 10px 24px rgba(44, 30, 20, 0.14);
+  padding: 6px;
+  z-index: 40;
+}
+.member-more-menu.open {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.member-more-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #2C1E14;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.member-more-item:hover:not(:disabled) {
+  background: #FAF3E8;
+}
+.member-more-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.member-more-item.danger {
+  color: #B91C1C;
+}
+.member-more-item.danger:hover:not(:disabled) {
+  background: #FEF2F2;
+}
+
+/* ================= 系统与 AI 收纳手风琴与初始化弹窗 ================= */
+.sys-acc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sys-acc-card {
+  background: #FFFFFF;
+  border: 1.5px solid #DECBB4;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 2px 8px rgba(44, 30, 20, 0.04);
+}
+.sys-acc-card.danger-card {
+  border-color: #FECACA;
+}
+.sys-acc-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  background: #FFFBF5;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  color: #2C1E14;
+  transition: background 0.15s ease;
+}
+.sys-acc-head:hover {
+  background: #FAF1E3;
+}
+.sys-acc-card.danger-card .sys-acc-head {
+  background: #FFF7F7;
+}
+.sys-acc-card.danger-card .sys-acc-head:hover {
+  background: #FEE2E2;
+}
+.sys-acc-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.sys-acc-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #2C1E14;
+}
+.sys-acc-sub {
+  font-size: 12px;
+  color: #786452;
+  margin-top: 2px;
+}
+.sys-acc-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.sys-acc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: #F5EBD9;
+  color: #5C432D;
+}
+.sys-acc-badge.debug-on {
+  background: #FEF3C7;
+  color: #92400E;
+  border: 1px solid #F59E0B;
+}
+.sys-acc-badge.danger {
+  background: #FEE2E2;
+  color: #991B1B;
+}
+.sys-acc-chevron {
+  transition: transform 0.18s ease;
+  color: #786452;
+}
+.sys-acc-head.open .sys-acc-chevron {
+  transform: rotate(180deg);
+}
+.sys-acc-body {
+  padding: 14px 16px;
+  border-top: 1px solid #EFE3D2;
+  background: #FFFFFF;
+}
+.sys-acc-subblock {
+  padding: 12px 14px;
+  border: 1px solid #EFE3D2;
+  border-radius: 10px;
+  background: #FFFDF9;
+}
+.sys-acc-toggle-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.sys-acc-subblock + .sys-acc-subblock {
+  margin-top: 12px;
+}
+.init-options-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.init-option-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 11px;
+  border: 1px solid #E5D6C3;
+  border-radius: 9px;
+  background: #FFFDF9;
+  cursor: pointer;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #2C1E14;
+}
+.init-option-row:hover {
+  background: #FAF3E8;
+  border-color: #C86D14;
+}
+.init-option-row.warn-row {
+  border-color: #FECACA;
+  background: #FFF8F8;
+}
+.init-option-row input[type="checkbox"] {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+.init-preview-box {
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+  border-radius: 9px;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #7F1D1D;
+  margin-bottom: 12px;
+}
+
+
+
+
+
+/* ================= 多渠道抽奖管理（弹窗收纳版） ================= */
+.lottery-channels-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+.lottery-channel-card {
+  background: #fff;
+  border: 1.5px solid #EBDAC5;
+  border-radius: 14px;
+  padding: 16px;
+  box-shadow: 0 2px 10px rgba(44, 30, 20, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.lottery-channel-card.is-vip {
+  background: linear-gradient(155deg, #181614 0%, #24201C 100%);
+  border-color: rgba(212, 175, 55, 0.45);
+  color: #F7EFE2;
+}
+.lottery-ch-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+.lottery-ch-title {
+  font-size: 16px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.lottery-ch-theme-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #FEF3C7;
+  color: #92400E;
+}
+.lottery-channel-card.is-vip .lottery-ch-theme-pill {
+  background: rgba(212, 175, 55, 0.18);
+  color: #F3E5AB;
+  border: 1px solid rgba(212, 175, 55, 0.4);
+}
+.lottery-ch-desc {
+  font-size: 12.5px;
+  color: #64748b;
+  margin-top: 4px;
+  line-height: 1.5;
+}
+.lottery-channel-card.is-vip .lottery-ch-desc {
+  color: #C7B9A5;
+}
+.lottery-ch-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.lottery-ch-kpi {
+  background: #FBF7F0;
+  border: 1px solid #EFE4D4;
+  border-radius: 10px;
+  padding: 8px 6px;
+  text-align: center;
+}
+.lottery-channel-card.is-vip .lottery-ch-kpi {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(212, 175, 55, 0.22);
+}
+.lottery-ch-kpi-val {
+  font-size: 15px;
+  font-weight: 800;
+  color: #2C1E14;
+}
+.lottery-channel-card.is-vip .lottery-ch-kpi-val {
+  color: #F3E5AB;
+}
+.lottery-ch-kpi-lbl {
+  font-size: 11px;
+  color: #786452;
+  margin-top: 2px;
+}
+.lottery-channel-card.is-vip .lottery-ch-kpi-lbl {
+  color: #B4A592;
+}
+.lottery-ch-actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: auto;
+}
+.lottery-ch-actions .btn {
+  justify-content: center;
+  padding: 8px 10px;
+  font-size: 12.5px;
+}
+.lottery-admin-modal-box {
+  max-width: 780px;
+  max-height: 88vh;
+  overflow-y: auto;
+}
+.lottery-modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #EFE4D4;
+}
+.lottery-modal-head h3 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}

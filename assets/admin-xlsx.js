@@ -704,7 +704,7 @@
 
     // Row 8: 左右列头
     s1.setRowHeight(8, 32);
-    const incHeaders = ["日期", "微信 (₽)", "支付宝 (₽)", "卢布刷卡 (₽)", "卢布现金 (₽)", "卢布转账 (₽)", "日收入合计 (₽)", "会员卡余额\n(参考₽)"];
+    const incHeaders = ["日期", "微信 (¥)", "支付宝 (¥)", "卢布刷卡 (₽)", "卢布现金 (₽)", "卢布转账 (₽)", "日收入折合 (₽)", "会员卡余额\n(参考₽)"];
     incHeaders.forEach((h, i) => {
       s1.setCell(8, 1 + i, h, i === 7 ? "thIncMem" : "thInc");
     });
@@ -716,10 +716,11 @@
 
     // 填充左侧收入明细（Row 9 起）
     if (sortedIncomeDays.length) {
+      const rateNum = Number(refRate) > 0 ? Number(refRate) : 12;
       sortedIncomeDays.forEach((d, idx) => {
         const r = dataStartRow + idx;
         const alt = idx % 2 === 1;
-        const dayTotal = d.wechat + d.alipay + d.card + d.cash + d.transfer;
+        const dayTotal = (d.wechat + d.alipay) * rateNum + d.card + d.cash + d.transfer;
         s1.setRowHeight(r, 22);
         s1.setCell(r, 1, d.date, alt ? "incDateAlt" : "incDate");
         s1.setCell(r, 2, nz(d.wechat), alt ? "incNumAlt" : "incNum");
@@ -729,7 +730,7 @@
         s1.setCell(r, 6, nz(d.transfer), alt ? "incNumAlt" : "incNum");
         s1.setCell(r, 7, round2(dayTotal), "incRowTotal", {
           type: "n",
-          formula: `SUM(B${r}:F${r})`
+          formula: `ROUND((B${r}+C${r})*${rateNum},2)+SUM(D${r}:F${r})`
         });
         s1.setCell(r, 8, nz(d.member), "incMem");
       });
@@ -907,12 +908,13 @@
     s2.setCell(incThRow, 5, "计入现金流", "thInc");
     s2.mergeAndFill(incThRow, 6, incThRow, 8, "说明", "thInc");
 
+    const rateNumS2 = Number(refRate) > 0 ? Number(refRate) : 12;
     const channels = [
-      { label: "微信", col: "B", val: incSum.wechat, inCash: "是", note: "POS 微信收款 + 记账台手工微信收入" },
-      { label: "支付宝", col: "C", val: incSum.alipay, inCash: "是", note: "POS 支付宝收款 + 记账台手工支付宝收入" },
-      { label: "卢布刷卡", col: "D", val: incSum.card, inCash: "是", note: "银行卡 / POS 刷卡收款" },
-      { label: "卢布现金", col: "E", val: incSum.cash, inCash: "是", note: "门店卢布现金实收" },
-      { label: "卢布转账", col: "F", val: incSum.transfer, inCash: "是", note: "СБП / 银行卡转账等收款" }
+      { label: "微信 (折合₽)", col: "B", val: incSum.wechat * rateNumS2, isCny: true, origCny: incSum.wechat, inCash: "是", note: `RMB原币 ¥${round2(incSum.wechat)} × ${rateNumS2}（POS微信 + 手工微信）` },
+      { label: "支付宝 (折合₽)", col: "C", val: incSum.alipay * rateNumS2, isCny: true, origCny: incSum.alipay, inCash: "是", note: `RMB原币 ¥${round2(incSum.alipay)} × ${rateNumS2}（POS支付宝 + 手工支付宝）` },
+      { label: "卢布刷卡", col: "D", val: incSum.card, isCny: false, inCash: "是", note: "银行卡 / POS 刷卡收款" },
+      { label: "卢布现金", col: "E", val: incSum.cash, isCny: false, inCash: "是", note: "门店卢布现金实收" },
+      { label: "卢布转账", col: "F", val: incSum.transfer, isCny: false, inCash: "是", note: "СБП / 银行卡转账等收款" }
     ];
 
     const chStartRow = incThRow + 1;
@@ -925,7 +927,9 @@
       s2.setCell(r, 1, ch.label, alt ? "incDateAlt" : "incDate");
       s2.mergeAndFill(r, 2, r, 3, round2(ch.val), alt ? "incNumAlt" : "incNum", {
         type: "n",
-        formula: `'月度收支总表'!${ch.col}${incTotalRow}`
+        formula: ch.isCny
+          ? `ROUND('月度收支总表'!${ch.col}${incTotalRow}*${rateNumS2},2)`
+          : `'月度收支总表'!${ch.col}${incTotalRow}`
       });
       const share = incSum.cashInTotal > 0 ? ch.val / incSum.cashInTotal : 0;
       s2.setCell(r, 4, share, alt ? "incPctAlt" : "incPct", {

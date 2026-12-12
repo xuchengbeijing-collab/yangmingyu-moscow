@@ -31,7 +31,8 @@ function copyTextToClipboard(text, btnEl, copiedLabel, origLabel, allowPrompt = 
       }
     } catch (e) {}
     if (allowPrompt) {
-      window.prompt(origLabel || copiedLabel || "复制内容", str);
+      const promptTitle = String(origLabel || copiedLabel || "复制内容").replace(/<[^>]*>/g, "").trim();
+      window.prompt(promptTitle || "复制内容", str);
     }
   };
 
@@ -114,9 +115,35 @@ function copyPayText(btnEl, text, originalLabel) {
   copyTextToClipboard(text, btnEl, t.payCopied, originalLabel, true);
 }
 
+function getMemberPayTabState(totalPrice) {
+  const t = I18N[lang];
+  const total = Math.max(0, Number(totalPrice || 0));
+  const hasMember = (typeof memberToken !== "undefined" && !!memberToken && typeof memberState !== "undefined" && !!memberState && !!memberState.member);
+  if (!hasMember) {
+    return { eligible: false, reason: "guest", balance: 0, member: null, subLabel: t.payMemberGuestTag };
+  }
+  const m = memberState.member;
+  const bal = Number(m.balance || 0);
+  if (memberState.must_change_password) {
+    return { eligible: false, reason: "pwd", balance: bal, member: m, subLabel: t.payMemberNeedPwdTag };
+  }
+  if (!m.online_pay_enabled) {
+    return { eligible: false, reason: "off", balance: bal, member: m, subLabel: t.payMemberOffTag };
+  }
+  if (bal < total) {
+    return { eligible: false, reason: "low", balance: bal, member: m, subLabel: t.payMemberLowTag(bal) };
+  }
+  return { eligible: true, reason: "ok", balance: bal, member: m, subLabel: `${bal} ₽` };
+}
+
 function setPaymentMethodTab(tab) {
+  const total = activeSuccessOrder ? (activeSuccessOrder.total_price || 0) : 0;
+  if (tab === "member") {
+    const st = getMemberPayTabState(total);
+    if (!st.eligible) return;
+  }
   activePayTab = tab;
-  renderPaymentMethodBox(activeSuccessOrder ? (activeSuccessOrder.total_price || 0) : 0);
+  renderPaymentMethodBox(total);
 }
 
 function renderPaymentMethodBox(totalPrice) {
@@ -124,6 +151,12 @@ function renderPaymentMethodBox(totalPrice) {
   const bodyEl = document.getElementById("payMethodBody");
   if (!tabsEl || !bodyEl) return;
   const t = I18N[lang];
+  const total = Math.max(0, Number(totalPrice || 0));
+  const memState = getMemberPayTabState(total);
+  if (activePayTab === "member" && !memState.eligible) {
+    activePayTab = lang === "ru" ? "bank" : "wechat";
+  }
+
   const curOrderNo = activeSuccessOrder && activeSuccessOrder.order_no ? String(activeSuccessOrder.order_no) : "";
   const buildPayOrderNoteHtml = (sideMode) => {
     if (!curOrderNo) return "";
@@ -137,19 +170,35 @@ function renderPaymentMethodBox(totalPrice) {
       </div>
     `;
   };
-  const rmbVal = toRmb(totalPrice);
+  const rmbVal = toRmb(total);
   const tabs = [
-    { id: "wechat", icon: UI_ICO.wechat, cls: "wechat", label: t.payTabWechat },
-    { id: "alipay", icon: "支", cls: "alipay", label: t.payTabAlipay },
-    { id: "bank", icon: UI_ICO.bank, cls: "bank", label: t.payTabBank }
+    { id: "wechat", icon: UI_ICO.wechat, cls: "wechat", label: t.payTabWechat, disabled: false, sub: "" },
+    { id: "alipay", icon: "支", cls: "alipay", label: t.payTabAlipay, disabled: false, sub: "" },
+    { id: "bank", icon: UI_ICO.bank, cls: "bank", label: t.payTabBank, disabled: false, sub: "" },
+    {
+      id: "member",
+      icon: UI_ICO.wallet,
+      cls: memState.eligible ? "member" : "member disabled",
+      label: t.payTabMember,
+      disabled: !memState.eligible,
+      sub: memState.subLabel
+    }
   ];
   tabsEl.className = "pay-method-tabs";
   tabsEl.innerHTML = tabs.map(tb => `
-    <button type="button" class="pay-method-tab ${activePayTab === tb.id ? 'active' : ''}" onclick="setPaymentMethodTab('${tb.id}')">
+    <button type="button" class="pay-method-tab ${activePayTab === tb.id ? 'active' : ''} ${tb.disabled ? 'disabled' : ''}" ${tb.disabled ? 'disabled aria-disabled="true"' : `onclick="setPaymentMethodTab('${tb.id}')"`} title="${escHtml(tb.sub ? `${tb.label} · ${tb.sub}` : tb.label)}">
       <span class="pay-method-icon ${tb.cls}">${tb.icon}</span>
-      <span class="pay-method-name">${tb.label}</span>
+      <span class="pay-method-tab-text">
+        <span class="pay-method-name">${tb.label}</span>
+        ${tb.sub ? `<span class="pay-method-tab-sub ${tb.disabled ? 'muted' : 'ok'}">${escHtml(tb.sub)}</span>` : ""}
+      </span>
     </button>
   `).join("");
+
+  const proofSlotEl = document.getElementById("successProofSlot");
+  if (proofSlotEl) {
+    proofSlotEl.style.display = activePayTab === "member" ? "none" : "";
+  }
 
   const buildAmtBarHtml = (displayAmt, copyVal, sideMode) => `
     <div class="pay-amt-bar ${sideMode ? "side" : ""}">
@@ -167,8 +216,34 @@ function renderPaymentMethodBox(totalPrice) {
     </div>
   `;
 
-  if (activePayTab === "wechat") {
-    const qrSrc = escHtml(wechatPayQrUrl || "pay_qr.png");
+  if (activePayTab === "member" && memState.eligible) {
+    const afterBal = Math.max(0, Number((memState.balance - total).toFixed(2)));
+    bodyEl.innerHTML = `
+      <div class="pay-member-panel">
+        <div class="pay-member-summary">
+          <div class="pay-member-row">
+            <span>${t.payMemberBalLabel}</span>
+            <b>${memState.balance} ₽</b>
+          </div>
+          <div class="pay-member-row">
+            <span>${t.payMemberOrderAmtLabel}</span>
+            <b style="color:#DC2626;">-${total} ₽</b>
+          </div>
+          <div class="pay-member-row total">
+            <span>${t.payMemberAfterLabel}</span>
+            <b style="color:#15803D;">${afterBal} ₽</b>
+          </div>
+        </div>
+        <button type="button" class="pay-member-confirm-btn" id="btnPayOrderMemberBalance" onclick="payActiveOrderWithMemberBalance(this)">
+          ${UI_ICO.wallet} <span>${t.payMemberConfirmBtn} (${total} ₽)</span>
+        </button>
+        <div class="pay-hint-line" style="margin-top:8px;">${t.payMemberHint}</div>
+      </div>
+    `;
+  } else if (activePayTab === "wechat") {
+    const rawWQr = String(wechatPayQrUrl || "").trim();
+    const safeWQr = safeHttpUrl(rawWQr) || (/^[a-z0-9_.\-/]+\.(?:png|jpe?g|webp|gif)$/i.test(rawWQr) ? rawWQr : "") || "pay_qr.png";
+    const qrSrc = escHtml(safeWQr);
     bodyEl.innerHTML = `
       ${buildQrWithSideHtml(
         `<img src="${qrSrc}" alt="微信收款码" onerror="this.style.display='none'; this.parentNode.innerHTML='<span style=font-size:11.5px;color:#92400e;padding:8px;>${escHtml(t.payQrPlaceholder)}</span>';" />`,
@@ -178,12 +253,14 @@ function renderPaymentMethodBox(totalPrice) {
       <div class="pay-hint-line">${t.payWechatHint}</div>
     `;
   } else if (activePayTab === "alipay") {
-    const hasQr = !!alipayQrUrl;
-    const hasJump = !!alipayJumpUrl;
+    const safeAlipayQr = safeHttpUrl(alipayQrUrl);
+    const safeAlipayJump = safeHttpUrl(alipayJumpUrl);
+    const hasQr = !!safeAlipayQr;
+    const hasJump = !!safeAlipayJump;
     bodyEl.innerHTML = `
-      ${hasJump ? `<a href="${escHtml(alipayJumpUrl)}" target="_blank" rel="noopener" class="pay-alipay-jump">${t.payAlipayJumpBtn}</a>` : ""}
+      ${hasJump ? `<a href="${escHtml(safeAlipayJump)}" target="_blank" rel="noopener" class="pay-alipay-jump">${t.payAlipayJumpBtn}</a>` : ""}
       ${hasQr ? buildQrWithSideHtml(
-        `<img src="${escHtml(alipayQrUrl)}" alt="支付宝收款码" onerror="this.style.display='none';" />`,
+        `<img src="${escHtml(safeAlipayQr)}" alt="支付宝收款码" onerror="this.style.display='none';" />`,
         `¥${rmbVal}`,
         rmbVal
       ) : (hasJump ? `
@@ -193,6 +270,7 @@ function renderPaymentMethodBox(totalPrice) {
       ${(hasQr || hasJump) ? `<div class="pay-hint-line">${t.payAlipayHint}</div>` : ""}
     `;
   } else {
+    const safeBankQr = safeHttpUrl(bankQrUrl);
     const phoneStr = bankPhone || shopPhone;
     const infoStr = bankTransferInfo || "";
     const bankLeftHtml = `
@@ -204,11 +282,11 @@ function renderPaymentMethodBox(totalPrice) {
       </div>
     `;
     bodyEl.innerHTML = `
-      ${bankQrUrl ? `
+      ${safeBankQr ? `
         ${buildQrWithSideHtml(
-          `<img src="${escHtml(bankQrUrl)}" alt="银行转账二维码" onerror="this.style.display='none';" />`,
-          `${totalPrice} ₽`,
-          totalPrice
+          `<img src="${escHtml(safeBankQr)}" alt="银行转账二维码" onerror="this.style.display='none';" />`,
+          `${total} ₽`,
+          total
         )}
         <div class="pay-bank-inline-strip">
           <span>${UI_ICO.phone} <b>${escHtml(phoneStr)}</b></span>
@@ -219,13 +297,97 @@ function renderPaymentMethodBox(totalPrice) {
         <div class="pay-qr-row">
           ${bankLeftHtml}
           <div class="pay-qr-side">
-            ${buildAmtBarHtml(`${totalPrice} ₽`, totalPrice, true)}
+            ${buildAmtBarHtml(`${total} ₽`, total, true)}
             ${buildPayOrderNoteHtml(true)}
           </div>
         </div>
       `}
       <div class="pay-hint-line">${t.payBankHint}</div>
     `;
+  }
+}
+
+async function payActiveOrderWithMemberBalance(btnEl) {
+  if (!activeSuccessOrder || activeSuccessOrder.is_paid) return;
+  const t = I18N[lang];
+  const total = Math.max(0, Number(activeSuccessOrder.total_price || 0));
+  const memState = getMemberPayTabState(total);
+  if (!memState.eligible || typeof memberToken === "undefined" || !memberToken) {
+    renderPaymentMethodBox(total);
+    return;
+  }
+  const origHtml = btnEl ? btnEl.innerHTML : "";
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = t.payMemberPayingBtn;
+  }
+  try {
+    const res = await fetch(`${SUPABASE_URL}/rpc/pay_order_with_member_balance`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({
+        p_member_token: memberToken,
+        p_order_no: activeSuccessOrder.order_no,
+        p_pin: activeSuccessOrder.claim_pin
+      })
+    });
+    if (res.status === 404) {
+      alert(t.payMemberSqlErr);
+      if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = origHtml; }
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data || !data.ok) {
+      const errCode = data && data.error;
+      if (errCode === "ALREADY_PAID") {
+        activeSuccessOrder.is_paid = true;
+        activeSuccessOrder.payUiMode = "paid";
+        if (typeof syncOrderDetailPayStepUi === "function") syncOrderDetailPayStepUi();
+        if (typeof syncMyOrders === "function") syncMyOrders();
+        return;
+      }
+      if (typeof mapMemberError === "function" && errCode) {
+        alert(mapMemberError(errCode, data));
+      } else {
+        alert(t.netErr);
+      }
+      if (typeof refreshMemberDashboard === "function") refreshMemberDashboard({ silent: true, includeTx: false });
+      if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = origHtml; }
+      renderPaymentMethodBox(total);
+      return;
+    }
+
+    activeSuccessOrder.is_paid = true;
+    activeSuccessOrder.payUiMode = "paid";
+    try {
+      const saved = JSON.parse(localStorage.getItem("hmj_my_orders") || "[]");
+      if (Array.isArray(saved)) {
+        const hit = saved.find(o => o && o.order_no === activeSuccessOrder.order_no);
+        if (hit) {
+          hit.is_paid = true;
+          localStorage.setItem("hmj_my_orders", JSON.stringify(saved));
+        }
+      }
+    } catch (ignored) {}
+
+    if (data.member_balance_after !== undefined && typeof applyMemberBalanceAfterOrder === "function") {
+      applyMemberBalanceAfterOrder(data.member_balance_after);
+    }
+    if (typeof refreshMemberDashboard === "function") {
+      refreshMemberDashboard({ silent: true, includeTx: true });
+    }
+    if (typeof syncOrderDetailPayStepUi === "function") {
+      syncOrderDetailPayStepUi();
+    }
+    if (typeof refreshSuccessLotteryBox === "function") {
+      refreshSuccessLotteryBox();
+    }
+    if (typeof syncMyOrders === "function") {
+      syncMyOrders();
+    }
+  } catch (e) {
+    alert(t.netErr);
+    if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = origHtml; }
   }
 }
 
@@ -263,20 +425,23 @@ function compressProofImage(file, maxWidth = 1000) {
 
 function buildProofUploadHtml(orderNo, pin, proofUrl, prefix) {
   const t = I18N[lang];
-  const statusId = `proofStatus_${prefix}_${orderNo}`;
+  const safeDomSuffix = String(orderNo || "").replace(/[^A-Za-z0-9_-]/g, "_");
+  const safePrefix = String(prefix || "ord").replace(/[^A-Za-z0-9_-]/g, "_");
+  const statusId = `proofStatus_${safePrefix}_${safeDomSuffix}`;
+  const safeProofUrl = safeHttpUrl(proofUrl);
   const proofHeading = lotteryEnabled ? t.proofTitle : t.proofTitleNoLottery;
   return `
     <div class="proof-box">
       <div style="font-size:12px;font-weight:700;color:#5C432D;margin-bottom:8px;text-align:center;">${proofHeading}</div>
       <div class="proof-row">
-        ${proofUrl ? `<a href="${escHtml(proofUrl)}" target="_blank" rel="noopener"><img src="${escHtml(proofUrl)}" class="proof-thumb" alt="proof" /></a>` : ""}
+        ${safeProofUrl ? `<a href="${escHtml(safeProofUrl)}" target="_blank" rel="noopener"><img src="${escHtml(safeProofUrl)}" class="proof-thumb" alt="proof" /></a>` : ""}
         <div style="display:flex;flex-direction:column;align-items:center;">
           <label class="btn-proof-upload">
-            <span>${proofUrl ? t.proofReuploadBtn : t.proofUploadBtn}</span>
-            <input type="file" accept="image/*" style="display:none;" onchange="handlePaymentProofUpload(this, '${escHtml(orderNo)}', '${escHtml(pin)}', '${statusId}')" />
+            <span>${safeProofUrl ? t.proofReuploadBtn : t.proofUploadBtn}</span>
+            <input type="file" accept="image/*" style="display:none;" data-order-no="${escHtml(orderNo)}" data-pin="${escHtml(pin)}" data-status-id="${escHtml(statusId)}" onchange="handlePaymentProofUpload(this, this.dataset.orderNo, this.dataset.pin, this.dataset.statusId)" />
           </label>
-          <div id="${statusId}" style="font-size:11.5px;color:${proofUrl ? '#15803d' : '#786452'};margin-top:5px;font-weight:600;text-align:center;">
-            ${proofUrl ? t.proofUploadedOk : ""}
+          <div id="${escHtml(statusId)}" style="font-size:11.5px;color:${safeProofUrl ? '#15803d' : '#786452'};margin-top:5px;font-weight:600;text-align:center;">
+            ${safeProofUrl ? t.proofUploadedOk : ""}
           </div>
         </div>
       </div>
@@ -315,8 +480,7 @@ async function handlePaymentProofUpload(inputEl, orderNo, pin, statusId) {
       method: "POST",
       headers: {
         "apikey": SUPABASE_KEY,
-        "Content-Type": mime,
-        "x-upsert": "true"
+        "Content-Type": mime
       },
       body: blob
     });
@@ -356,18 +520,21 @@ async function handlePaymentProofUpload(inputEl, orderNo, pin, statusId) {
 
 function buildCourierTrackHtml(orderNo, pin, trackUrl, arrivingAt, prefix) {
   const t = I18N[lang];
-  const inputId = `trackInput_${prefix}_${orderNo}`;
-  const msgId = `trackMsg_${prefix}_${orderNo}`;
+  const safeDomSuffix = String(orderNo || "").replace(/[^A-Za-z0-9_-]/g, "_");
+  const safePrefix = String(prefix || "ord").replace(/[^A-Za-z0-9_-]/g, "_");
+  const inputId = `trackInput_${safePrefix}_${safeDomSuffix}`;
+  const msgId = `trackMsg_${safePrefix}_${safeDomSuffix}`;
+  const safeTrack = safeHttpUrl(trackUrl);
   return `
     <div class="courier-track-box">
       <div class="courier-track-row">
-        <input id="${inputId}" value="${escHtml(trackUrl || "")}" placeholder="${escHtml(t.trackInputPh)}" />
-        <button type="button" class="btn-mini" style="padding:0 12px;" onclick="handleSaveCourierTrack('${escHtml(orderNo)}', '${escHtml(pin)}', '${inputId}', '${msgId}')">${t.trackSaveBtn}</button>
+        <input id="${escHtml(inputId)}" value="${escHtml(safeTrack)}" placeholder="${escHtml(t.trackInputPh)}" />
+        <button type="button" class="btn-mini" style="padding:0 12px;" data-order-no="${escHtml(orderNo)}" data-pin="${escHtml(pin)}" data-input-id="${escHtml(inputId)}" data-msg-id="${escHtml(msgId)}" onclick="handleSaveCourierTrack(this.dataset.orderNo, this.dataset.pin, this.dataset.inputId, this.dataset.msgId)">${t.trackSaveBtn}</button>
       </div>
-      <div id="${msgId}" style="font-size:11.5px;color:#15803d;margin-top:4px;font-weight:600;">
-        ${trackUrl ? `${t.trackSavedTag} · <a href="${escHtml(trackUrl)}" target="_blank" rel="noopener" style="color:#A6530A;">↗</a>` : ""}
+      <div id="${escHtml(msgId)}" style="font-size:11.5px;color:#15803d;margin-top:4px;font-weight:600;">
+        ${safeTrack ? `${t.trackSavedTag} · <a href="${escHtml(safeTrack)}" target="_blank" rel="noopener" style="color:#A6530A;">↗</a>` : ""}
       </div>
-      <button type="button" class="btn-arriving ${arrivingAt ? 'sent' : ''}" onclick="handleNotifyCourierArriving('${escHtml(orderNo)}', '${escHtml(pin)}', this)">
+      <button type="button" class="btn-arriving ${arrivingAt ? 'sent' : ''}" data-order-no="${escHtml(orderNo)}" data-pin="${escHtml(pin)}" onclick="handleNotifyCourierArriving(this.dataset.orderNo, this.dataset.pin, this)">
         ${arrivingAt ? t.arrivingSentBtn : t.arrivingBtn}
       </button>
     </div>
@@ -389,52 +556,65 @@ function renderSuccessCourierSlot() {
 async function handleSaveCourierTrack(orderNo, pin, inputId, msgId) {
   const t = I18N[lang];
   const val = (document.getElementById(inputId)?.value || "").trim();
+  const safeVal = safeHttpUrl(val);
   const msgEl = document.getElementById(msgId);
-  if (!/^https?:\/\//i.test(val)) {
+  if (!safeVal || /[\s<>\[\]()"`]/.test(safeVal)) {
     if (msgEl) { msgEl.style.color = "#dc2626"; msgEl.textContent = t.trackInvalidUrl; }
     return;
   }
-  const res = await callRpc("submit_courier_track", {
-    p_order_no: orderNo,
-    p_pin: pin,
-    p_track_url: val,
-    p_arriving: false
-  });
-  if (res && res.ok) {
-    if (activeSuccessOrder && activeSuccessOrder.order_no === orderNo) {
-      activeSuccessOrder.courier_track_url = val;
+  try {
+    const res = await callRpc("submit_courier_track", {
+      p_order_no: orderNo,
+      p_pin: pin,
+      p_track_url: safeVal,
+      p_arriving: false
+    });
+    if (res && res.ok) {
+      if (activeSuccessOrder && activeSuccessOrder.order_no === orderNo) {
+        activeSuccessOrder.courier_track_url = safeVal;
+      }
+      if (msgEl) {
+        msgEl.style.color = "#15803d";
+        msgEl.innerHTML = `${t.trackSavedTag} · <a href="${escHtml(safeVal)}" target="_blank" rel="noopener" style="color:#A6530A;">↗</a>`;
+      }
+      syncMyOrders();
+    } else if (msgEl) {
+      msgEl.style.color = "#dc2626";
+      msgEl.textContent = `${t.errGeneric}${res && res.error ? ` (${res.error})` : ""}`;
     }
+  } catch (e) {
     if (msgEl) {
-      msgEl.style.color = "#15803d";
-      msgEl.innerHTML = `${t.trackSavedTag} · <a href="${escHtml(val)}" target="_blank" rel="noopener" style="color:#A6530A;">↗</a>`;
+      msgEl.style.color = "#dc2626";
+      msgEl.textContent = `${t.errGeneric}${e && e.message ? ` (${e.message})` : ""}`;
     }
-    syncMyOrders();
-  } else if (msgEl) {
-    msgEl.style.color = "#dc2626";
-    msgEl.textContent = t.errGeneric;
   }
 }
 
 async function handleNotifyCourierArriving(orderNo, pin, btnEl) {
   const t = I18N[lang];
   if (btnEl) btnEl.disabled = true;
-  const res = await callRpc("submit_courier_track", {
-    p_order_no: orderNo,
-    p_pin: pin,
-    p_track_url: "",
-    p_arriving: true
-  });
-  if (btnEl) btnEl.disabled = false;
-  if (res && res.ok) {
-    if (activeSuccessOrder && activeSuccessOrder.order_no === orderNo) {
-      activeSuccessOrder.courier_arriving_at = res.courier_arriving_at || new Date().toISOString();
+  try {
+    const res = await callRpc("submit_courier_track", {
+      p_order_no: orderNo,
+      p_pin: pin,
+      p_track_url: "",
+      p_arriving: true
+    });
+    if (res && res.ok) {
+      if (activeSuccessOrder && activeSuccessOrder.order_no === orderNo) {
+        activeSuccessOrder.courier_arriving_at = res.courier_arriving_at || new Date().toISOString();
+      }
+      if (btnEl) {
+        btnEl.classList.add("sent");
+        btnEl.innerHTML = t.arrivingSentBtn;
+      }
+      syncMyOrders();
+    } else {
+      alert(`${t.errGeneric}${res && res.error ? ` (${res.error})` : ""}`);
     }
-    if (btnEl) {
-      btnEl.classList.add("sent");
-      btnEl.textContent = t.arrivingSentBtn;
-    }
-    syncMyOrders();
-  } else {
-    alert(t.errGeneric);
+  } catch (e) {
+    alert(`${t.errGeneric}${e && e.message ? ` (${e.message})` : ""}`);
+  } finally {
+    if (btnEl) btnEl.disabled = false;
   }
 }

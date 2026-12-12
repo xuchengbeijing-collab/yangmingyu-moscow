@@ -4,13 +4,25 @@ const expandedCatManageKeys = new Set();
 const expandedDishManageIds = new Set();
 let adminCategoryOrder = [];
 
+function getAdminCategoryKey(item) {
+  const zh = String((item && item.category_zh) || "").trim();
+  if (zh) return zh;
+  const ru = String((item && item.category) || "").trim();
+  return ru || "Другое";
+}
+
 function sortAdminMenuItems() {
-  const idxMap = new Map(adminCategoryOrder.map((k, idx) => [String(k), idx]));
+  const idxMap = new Map(adminCategoryOrder.map((k, idx) => [String(k || "").trim(), idx]));
+  const getCatRank = (item) => {
+    const key = getAdminCategoryKey(item);
+    if (idxMap.has(key)) return idxMap.get(key);
+    const ru = String((item && item.category) || "").trim() || "Другое";
+    if (idxMap.has(ru)) return idxMap.get(ru);
+    return 999999;
+  };
   adminMenuItems.sort((a, b) => {
-    const ka = String(a.category || "Другое");
-    const kb = String(b.category || "Другое");
-    const ia = idxMap.has(ka) ? idxMap.get(ka) : 999999;
-    const ib = idxMap.has(kb) ? idxMap.get(kb) : 999999;
+    const ia = getCatRank(a);
+    const ib = getCatRank(b);
     if (ia !== ib) return ia - ib;
     const sa = Number(a.sort_order) || Number(a.id) || 0;
     const sb = Number(b.sort_order) || Number(b.id) || 0;
@@ -210,9 +222,16 @@ function renderAdminMenuList() {
   sortAdminMenuItems();
   const groups = new Map();
   adminMenuItems.forEach(i => {
-    const key = String(i.category || "Другое");
-    const label = i.category_zh ? `${i.category_zh} / ${key}` : key;
-    if (!groups.has(key)) groups.set(key, { label, catRu: key, catZh: i.category_zh || "", items: [] });
+    const key = getAdminCategoryKey(i);
+    const ruName = String(i.category || "").trim();
+    const zhName = String(i.category_zh || "").trim();
+    if (!groups.has(key)) {
+      const label = zhName ? (ruName && ruName !== zhName ? `${zhName} / ${ruName}` : zhName) : key;
+      groups.set(key, { label, catRu: ruName || key, catZh: zhName, items: [] });
+    } else {
+      const grp = groups.get(key);
+      if (!grp.catRu && ruName) grp.catRu = ruName;
+    }
     groups.get(key).items.push(i);
   });
 
@@ -234,8 +253,6 @@ function renderAdminMenuList() {
   for (const [key, grp] of groups.entries()) {
     const isCollapsed = !expandedAdminCats.has(key);
     const isCatManageOpen = expandedCatManageKeys.has(key);
-    const safeKey = key.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-    const safeZh = (grp.catZh || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
     const includedCount = grp.items.filter(x => x.include_in_stats !== false).length;
     const allStatsOn = includedCount === grp.items.length;
     const statsLabel = allStatsOn
@@ -244,30 +261,31 @@ function renderAdminMenuList() {
     const statsBtnCls = allStatsOn ? "btn-green" : (includedCount === 0 ? "btn-gray" : "btn-amber");
     html += `
       <div class="cat-group" data-cat-key="${escHtml(key)}">
-        <div class="cat-group-head ${isCollapsed && !isCatManageOpen ? 'collapsed' : ''}" onclick="toggleAdminCategory('${safeKey}')">
+        <div class="cat-group-head ${isCollapsed && !isCatManageOpen ? 'collapsed' : ''}" data-cat-key="${escHtml(key)}" onclick="toggleAdminCategory(this.dataset.catKey)">
           <div style="display:flex;align-items:center;gap:8px;min-width:0;">
             <span class="drag-handle cat-drag-handle" title="按住拖动分类顺序" onclick="event.stopPropagation()">⋮⋮</span>
             <span style="word-break:break-word;">${isCollapsed ? '▸' : '▾'} ${escHtml(grp.label)} <span style="font-size:12px;color:#64748b;font-weight:600;">(${grp.items.length} 道)</span></span>
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;" onclick="event.stopPropagation()">
-            <button type="button" class="btn ${isCatManageOpen ? 'btn-amber' : 'btn-gray'}" style="padding:4px 10px;font-size:12px;" onclick="toggleCatManage('${safeKey}')">${pencilIcon('settings', true)} 管理 ${isCatManageOpen ? '▴' : '▾'}</button>
-            <button type="button" class="btn btn-gray" style="padding:4px 8px;font-size:12px;" onclick="toggleAdminCategory('${safeKey}')">${isCollapsed ? '展开' : '收起'}</button>
+            <button type="button" class="btn ${isCatManageOpen ? 'btn-amber' : 'btn-gray'}" style="padding:4px 10px;font-size:12px;" data-cat-key="${escHtml(key)}" onclick="toggleCatManage(this.dataset.catKey)">${pencilIcon('settings', true)} 管理 ${isCatManageOpen ? '▴' : '▾'}</button>
+            <button type="button" class="btn btn-gray" style="padding:4px 8px;font-size:12px;" data-cat-key="${escHtml(key)}" onclick="toggleAdminCategory(this.dataset.catKey)">${isCollapsed ? '展开' : '收起'}</button>
           </div>
         </div>
         <div class="cat-manage-bar ${isCatManageOpen ? 'open' : ''}" onclick="event.stopPropagation()">
-          <button type="button" class="btn ${statsBtnCls}" style="padding:5px 10px;font-size:12px;" onclick="toggleCategoryStats('${safeKey}', ${!allStatsOn})">${statsLabel}</button>
-          <button type="button" class="btn btn-amber" style="padding:5px 10px;font-size:12px;" onclick="openRenameCatModal('${safeKey}', '${safeZh}')">${pencilIcon('edit', true)} 改名</button>
+          <button type="button" class="btn ${statsBtnCls}" style="padding:5px 10px;font-size:12px;" data-cat-key="${escHtml(key)}" onclick="toggleCategoryStats(this.dataset.catKey, ${!allStatsOn})">${statsLabel}</button>
+          <button type="button" class="btn btn-amber" style="padding:5px 10px;font-size:12px;" data-cat-key="${escHtml(key)}" data-cat-zh="${escHtml(grp.catZh || '')}" data-cat-ru="${escHtml(grp.catRu || '')}" onclick="openRenameCatModal(this.dataset.catKey, this.dataset.catZh, this.dataset.catRu)">${pencilIcon('edit', true)} 改名</button>
           <button type="button" class="sort-step-btn" title="上移系列" onclick="nudgeDomItem(this.closest('.cat-group'), -1, saveCategoryOrderFromDom)">↑ 上移系列</button>
           <button type="button" class="sort-step-btn" title="下移系列" onclick="nudgeDomItem(this.closest('.cat-group'), 1, saveCategoryOrderFromDom)">↓ 下移系列</button>
         </div>
         <div class="cat-group-body ${isCollapsed ? 'collapsed' : ''}">
           ${grp.items.map(i => {
             const isDishManageOpen = expandedDishManageIds.has(i.id);
+            const safeDishImg = safeHttpUrl(i.image_url);
             return `
             <div class="menu-row" data-dish-id="${i.id}">
               <div style="display:flex;align-items:center;gap:10px;">
                 <span class="drag-handle dish-drag-handle" title="按住拖动菜品顺序">⋮⋮</span>
-                ${i.image_url ? `<img src="${escHtml(i.image_url)}" alt="" style="width:48px;height:48px;border-radius:8px;object-fit:cover;border:1px solid #E8D8C3;" onerror="this.style.display='none'" />` : ""}
+                ${safeDishImg ? `<img src="${escHtml(safeDishImg)}" alt="" style="width:48px;height:48px;border-radius:8px;object-fit:cover;border:1px solid #E8D8C3;" onerror="this.style.display='none'" />` : ""}
                 <div style="flex:1;min-width:0;">
                   <div>
                     ${i.is_hot ? `<span class="tag" style="background:#FEF2F2;color:#B91C1C;margin-right:4px;">${pencilIcon('star', true)} 招牌</span>` : ""}
@@ -324,10 +342,10 @@ function renderAdminMenuList() {
   });
 }
 
-let renamingCatRu = "";
+let renamingCatKey = "";
 
-function openRenameCatModal(catRu, catZh) {
-  renamingCatRu = catRu;
+function openRenameCatModal(catKey, catZh, catRu) {
+  renamingCatKey = catKey || "";
   document.getElementById("rcNameRu").value = catRu || "";
   document.getElementById("rcNameZh").value = catZh || "";
   const stEl = document.getElementById("rcTranslateStatus");
@@ -336,7 +354,7 @@ function openRenameCatModal(catRu, catZh) {
 }
 
 function closeRenameCatModal() {
-  renamingCatRu = "";
+  renamingCatKey = "";
   document.getElementById("renameCatModal").classList.remove("open");
 }
 
@@ -345,7 +363,7 @@ async function saveRenameCategory() {
   const newZh = document.getElementById("rcNameZh").value.trim();
   if (!newRu && !newZh) { alert("请至少填写一个分类名称"); return; }
 
-  const targetItems = adminMenuItems.filter(i => String(i.category || "Другое") === renamingCatRu);
+  const targetItems = adminMenuItems.filter(i => getAdminCategoryKey(i) === renamingCatKey);
   for (const item of targetItems) {
     await authFetch(`${SUPABASE_URL}/menu?id=eq.${item.id}`, {
       method: "PATCH",
@@ -356,15 +374,15 @@ async function saveRenameCategory() {
       })
     });
   }
-  const nextCatRu = newRu || renamingCatRu;
-  const idx = adminCategoryOrder.indexOf(renamingCatRu);
-  if (idx >= 0 && nextCatRu !== renamingCatRu) {
-    adminCategoryOrder[idx] = nextCatRu;
+  const nextCatKey = newZh || newRu || renamingCatKey;
+  const idx = adminCategoryOrder.indexOf(renamingCatKey);
+  if (idx >= 0 && nextCatKey !== renamingCatKey) {
+    adminCategoryOrder[idx] = nextCatKey;
     saveSingleSetting("category_order", JSON.stringify(adminCategoryOrder)).catch(() => {});
   }
-  if (expandedAdminCats.has(renamingCatRu)) {
-    expandedAdminCats.delete(renamingCatRu);
-    expandedAdminCats.add(nextCatRu);
+  if (expandedAdminCats.has(renamingCatKey)) {
+    expandedAdminCats.delete(renamingCatKey);
+    expandedAdminCats.add(nextCatKey);
   }
   closeRenameCatModal();
   await bumpAdminMenuVersion(false);
@@ -378,7 +396,7 @@ function toggleAdminCategory(key) {
 }
 
 function toggleAllAdminCategories() {
-  const categoryKeys = Array.from(new Set(adminMenuItems.map(i => String(i.category || "Другое"))));
+  const categoryKeys = Array.from(new Set(adminMenuItems.map(i => getAdminCategoryKey(i))));
   const allExpanded = categoryKeys.length > 0 && categoryKeys.every(key => expandedAdminCats.has(key));
   expandedAdminCats.clear();
   if (!allExpanded) {
@@ -534,8 +552,12 @@ async function toggleMenuField(id, field, val) {
   fetchAdminMenu();
 }
 
-async function toggleCategoryStats(catRu, includeVal) {
-  const res = await authFetch(`${SUPABASE_URL}/menu?category=eq.${encodeURIComponent(catRu)}`, {
+async function toggleCategoryStats(catKey, includeVal) {
+  const targetIds = adminMenuItems
+    .filter(i => getAdminCategoryKey(i) === catKey && Number(i.id) > 0)
+    .map(i => Number(i.id));
+  if (!targetIds.length) return;
+  const res = await authFetch(`${SUPABASE_URL}/menu?id=in.(${targetIds.join(",")})`, {
     method: "PATCH",
     headers: HEADERS,
     body: JSON.stringify({ include_in_stats: !!includeVal })
@@ -1046,12 +1068,13 @@ function getExistingCategoriesForPrompt() {
   (adminMenuItems || []).forEach(item => {
     const ru = String(item.category || "").trim();
     const zh = String(item.category_zh || "").trim();
-    const sig = `${zh}|${ru}`;
-    if (!zh && !ru) return;
+    const sig = zh || ru;
+    if (!sig) return;
     if (!bySig.has(sig)) {
       bySig.set(sig, { category_zh: zh, category_ru: ru, sample_dishes: [] });
     }
     const bucket = bySig.get(sig);
+    if (!bucket.category_ru && ru) bucket.category_ru = ru;
     const dishName = String(item.name_zh || item.name || "").trim();
     if (dishName && bucket.sample_dishes.length < 4 && !bucket.sample_dishes.includes(dishName)) {
       bucket.sample_dishes.push(dishName);
@@ -1537,8 +1560,9 @@ async function addMenuItem() {
   if (!name) { alert("请至少填写俄文菜名（或勾选自动生成俄文）"); return; }
   const category = catInput || "Тушёные блюда";
 
+  const catKey = category_zh || category;
   const maxSort = adminMenuItems
-    .filter(i => String(i.category || "Другое") === category)
+    .filter(i => getAdminCategoryKey(i) === catKey)
     .reduce((m, i) => Math.max(m, Number(i.sort_order) || Number(i.id) || 0), 0);
   const basePayload = { name, name_zh, category, category_zh, price, description, description_zh, image_url, is_hot, is_addon, has_spice, available: true };
   let res = await authFetch(`${SUPABASE_URL}/menu`, {
@@ -1662,12 +1686,23 @@ async function stopQrScanner() {
 
 function parseQrPayload(rawText) {
   const text = String(rawText || "").trim();
+  if (!text) return { code: "", qrMeta: null };
   if (text.startsWith("{")) {
     try {
       const obj = JSON.parse(text);
       const code = String(obj.c || obj.code || "").trim().toUpperCase();
       if (code) return { code, qrMeta: obj };
     } catch (e) {}
+  }
+  if (/^https?:\/\//i.test(text) || text.includes("redeem_coupon=")) {
+    try {
+      const u = new URL(text, window.location.href);
+      const paramCode = u.searchParams.get("redeem_coupon") || u.searchParams.get("coupon") || u.searchParams.get("code") || "";
+      if (paramCode.trim()) return { code: paramCode.trim().toUpperCase(), qrMeta: null };
+    } catch (e) {
+      const m = text.match(/[?&](?:redeem_coupon|coupon|code)=([^&#]+)/i);
+      if (m && m[1]) return { code: decodeURIComponent(m[1]).trim().toUpperCase(), qrMeta: null };
+    }
   }
   return { code: text.toUpperCase(), qrMeta: null };
 }
@@ -1694,7 +1729,7 @@ async function inspectCouponRaw(rawText) {
 
     const qrInfoHtml = qrMeta ? `
       <div style="font-size:12px;color:#475569;margin-bottom:8px;padding:6px 8px;background:#fff;border-radius:6px;border:1px solid #e2e8f0;">
-        二维码内嵌信息：奖项 <b>${qrMeta.p || '-'}</b> · 原订单 ${qrMeta.o || '-'} · 有效期 ${qrMeta.vf || '-'} ~ ${qrMeta.ex || '-'}
+        二维码内嵌信息：奖项 <b>${escHtml(qrMeta.p || '-')}</b> · 原订单 ${escHtml(qrMeta.o || '-')} · 有效期 ${escHtml(qrMeta.vf || '-')} ~ ${escHtml(qrMeta.ex || '-')}
       </div>
     ` : "";
 
@@ -1708,7 +1743,7 @@ async function inspectCouponRaw(rawText) {
           原因：真伪：${pencilIcon('x-circle', true)} 假码 / 数据库无此码 ｜ 核销状态：- ｜ 有效期：-
         </div>
         ${qrInfoHtml}
-        <p style="word-break:break-all;">数据库中不存在编码 <b>${code}</b>，请勿核销。</p>
+        <p style="word-break:break-all;">数据库中不存在编码 <b>${escHtml(code)}</b>，请勿核销。</p>
       `;
       return;
     }
@@ -1718,18 +1753,18 @@ async function inspectCouponRaw(rawText) {
     const vfMs = c.valid_from ? new Date(c.valid_from).getTime() : 0;
     const exMs = c.expires_at ? new Date(c.expires_at).getTime() : Infinity;
 
-    let verdictText = `${pencilIcon('check-circle')} 可以抵用！（${c.prize_name_zh}）`;
+    let verdictText = `${pencilIcon('check-circle')} 可以抵用！（${escHtml(c.prize_name_zh)}）`;
     let verdictBg = "#16a34a";
     let verdictColor = "#fff";
 
-    let authText = `${pencilIcon('check-circle', true)} 真码（订单 ${c.order_no || '-'}）`;
+    let authText = `${pencilIcon('check-circle', true)} 真码（${c.order_no ? `订单 ${escHtml(c.order_no)}` : (c.member_id ? "会员赠券" : "已发放")}）`;
     let redeemText = `${pencilIcon('check-circle', true)} 未被核销`;
     let validText = `${pencilIcon('check-circle', true)} 在有效期内`;
 
     let cls = "valid";
     let summaryBg = "#dcfce7";
     let summaryColor = "#15803d";
-    let actionHtml = `<button class="btn btn-green" style="width:100%;padding:12px;font-size:16px;margin-top:10px;" onclick="confirmRedeemCoupon('${c.code}')">✓ 确认核销此优惠券（每次限用一张）</button>`;
+    let actionHtml = `<button class="btn btn-green" style="width:100%;padding:12px;font-size:16px;margin-top:10px;" data-code="${escHtml(c.code)}" onclick="confirmRedeemCoupon(this.dataset.code)">✓ 确认核销此优惠券（每次限用一张）</button>`;
 
     if (c.status === "pool") {
       verdictText = `${pencilIcon('x-circle')} 不可抵用（未抽出的奖池码）`;
@@ -1784,11 +1819,11 @@ async function inspectCouponRaw(rawText) {
       </div>
       ${qrInfoHtml}
       <div style="font-size:14px;line-height:1.8;">
-        <div style="word-break:break-all;"><b>券码：</b><span style="font-family:monospace;font-size:14px;">${c.code}</span></div>
-        <div><b>中奖内容（数据库）：</b>${c.prize_name_zh} / ${c.prize_name_ru}</div>
-        <div><b>来源订单号：</b>${c.order_no || '-'}</div>
-        <div><b>生效时间：</b>${formatMoscowDT(c.valid_from)} (莫斯科时间)</div>
-        <div><b>失效时间：</b>${formatMoscowDT(c.expires_at)} (莫斯科时间)</div>
+        <div style="word-break:break-all;"><b>券码：</b><span style="font-family:monospace;font-size:14px;">${escHtml(c.code)}</span></div>
+        <div><b>中奖内容（数据库）：</b>${escHtml(c.prize_name_zh)} / ${escHtml(c.prize_name_ru)}</div>
+        <div><b>来源：</b>${c.order_no ? escHtml(c.order_no) : (c.member_id ? "会员赠券" : "-")}</div>
+        <div><b>生效时间：</b>${escHtml(formatMoscowDT(c.valid_from))} (莫斯科时间)</div>
+        <div><b>失效时间：</b>${escHtml(formatMoscowDT(c.expires_at))} (莫斯科时间)</div>
       </div>
       ${actionHtml}
     `;
@@ -1814,151 +1849,456 @@ async function confirmRedeemCoupon(code) {
     }
     speakText("核销成功");
     inspectCouponRaw(code);
-    if (currentTab === "promo" || currentTab === "lottery") loadLotteryAdmin();
+    if (currentTab === "crm" || currentTab === "promo" || currentTab === "lottery") loadLotteryAdmin();
   } catch (e) {
     alert("核销请求失败，请检查网络");
   }
 }
 
-// ================= 抽奖管理界面 =================
+// ================= 抽奖管理界面（三渠道独立控制 + 弹窗收纳） =================
+const LOTTERY_CHANNELS = [
+  {
+    key: "order",
+    title: "线上下单抽奖",
+    desc: "顾客线上下单并确认收款后自动弹出转盘",
+    themeLabel: "黄焖鸡色系",
+    enabledKey: "lottery_enabled",
+    minKey: "lottery_min_amount",
+    defaultMin: 1000,
+    isVip: false
+  },
+  {
+    key: "member_recharge",
+    title: "会员充值抽奖",
+    desc: "会员充值到账确认后在会员中心弹出抽奖",
+    themeLabel: "黑金 VIP 配色",
+    enabledKey: "lottery_recharge_enabled",
+    minKey: "lottery_recharge_min_amount",
+    defaultMin: 0,
+    isVip: true
+  },
+  {
+    key: "new_customer",
+    title: "线上新客抽奖",
+    desc: "新手机首次打开点餐页面时自动弹出一次",
+    themeLabel: "黄焖鸡色系",
+    enabledKey: "lottery_new_customer_enabled",
+    minKey: null,
+    defaultMin: 0,
+    isVip: false
+  }
+];
+
+let lotteryChannelConfig = {
+  order: { enabled: true, minAmount: 1000 },
+  member_recharge: { enabled: true, minAmount: 0 },
+  new_customer: { enabled: true, minAmount: 0 }
+};
 let lotteryEnabled = true;
 let prizeList = [];
 let allCoupons = [];
 let couponFilter = "all";
+let activeLotteryModal = { type: "", channel: "order" };
+
+function getChannelMeta(chKey) {
+  return LOTTERY_CHANNELS.find(c => c.key === chKey) || LOTTERY_CHANNELS[0];
+}
+
+function getChannelPrizes(chKey) {
+  return prizeList.filter(p => (p.lottery_type || "order") === chKey);
+}
+
+function getChannelCoupons(chKey) {
+  const chPrizeIds = new Set(getChannelPrizes(chKey).map(p => Number(p.id)));
+  return allCoupons.filter(c => {
+    if (c.lottery_type) return c.lottery_type === chKey;
+    return chPrizeIds.has(Number(c.prize_id));
+  });
+}
 
 async function loadLotteryAdmin() {
   try {
     const [setRes, prizeRes, couponRes] = await Promise.all([
       authFetch(`${SUPABASE_URL}/settings?select=key,value`, { headers: HEADERS }),
       authFetch(`${SUPABASE_URL}/lottery_prizes?select=*&order=id.asc`, { headers: HEADERS }),
-      authFetch(`${SUPABASE_URL}/coupons?select=*&order=id.desc&limit=500`, { headers: HEADERS })
+      authFetch(`${SUPABASE_URL}/coupons?select=*&order=id.desc&limit=800`, { headers: HEADERS })
     ]);
     if (setRes.ok) {
       const rows = await setRes.json();
-      const enRow = rows.find(r => r.key === "lottery_enabled");
-      lotteryEnabled = !enRow ? true : enRow.value === "true";
-      const minRow = rows.find(r => r.key === "lottery_min_amount");
-      adminLotteryMinAmount = (minRow && minRow.value !== "" && !isNaN(Number(minRow.value))) ? Math.max(0, Number(minRow.value)) : 1000;
-      document.getElementById("lotteryMinAmountInput").value = adminLotteryMinAmount;
+      const getSetting = (k, fb) => {
+        const r = rows.find(x => x.key === k);
+        return r ? r.value : fb;
+      };
+      lotteryEnabled = getSetting("lottery_enabled", "true") === "true";
+      const minOrder = Number(getSetting("lottery_min_amount", "1000"));
+      adminLotteryMinAmount = (!isNaN(minOrder) && minOrder >= 0) ? minOrder : 1000;
+      const minRecharge = Number(getSetting("lottery_recharge_min_amount", "0"));
+
+      lotteryChannelConfig = {
+        order: {
+          enabled: lotteryEnabled,
+          minAmount: adminLotteryMinAmount
+        },
+        member_recharge: {
+          enabled: getSetting("lottery_recharge_enabled", "true") === "true",
+          minAmount: (!isNaN(minRecharge) && minRecharge >= 0) ? minRecharge : 0
+        },
+        new_customer: {
+          enabled: getSetting("lottery_new_customer_enabled", "true") === "true",
+          minAmount: 0
+        }
+      };
     }
     prizeList = prizeRes.ok ? await prizeRes.json() : [];
     allCoupons = couponRes.ok ? await couponRes.json() : [];
 
-    renderLotteryToggle();
-    renderPrizeList();
-    renderCouponsTable();
+    renderLotteryChannelsGrid();
+    if (activeLotteryModal.type) {
+      renderLotteryAdminModalContent();
+    }
   } catch (e) {}
 }
 
-async function saveShopPromoSettings() {
-  const rawMin = document.getElementById("lotteryMinAmountInput").value.trim();
-  const minAmt = rawMin === "" || isNaN(Number(rawMin)) ? 1000 : Math.max(0, Number(rawMin));
+function renderLotteryChannelsGrid() {
+  const grid = document.getElementById("lotteryChannelsGrid");
+  if (!grid) return;
+
+  grid.innerHTML = LOTTERY_CHANNELS.map(ch => {
+    const cfg = lotteryChannelConfig[ch.key] || { enabled: true, minAmount: ch.defaultMin };
+    const chPrizes = getChannelPrizes(ch.key);
+    const activePrizes = chPrizes.filter(p => p.active);
+    const probSum = activePrizes.reduce((acc, p) => acc + parseFloat(p.probability || 0), 0);
+    const chCoupons = getChannelCoupons(ch.key);
+    const poolCount = chCoupons.filter(c => c.status === "pool").length;
+    const claimedCount = chCoupons.filter(c => c.status === "claimed").length;
+    const usedCount = chCoupons.filter(c => c.status === "used").length;
+
+    const minBadge = ch.minKey
+      ? (cfg.minAmount > 0 ? `门槛：满 ${cfg.minAmount} ₽` : "门槛：不限金额")
+      : "触发：新设备首次打开首页";
+
+    return `
+      <div class="lottery-channel-card ${ch.isVip ? "is-vip" : ""}">
+        <div class="lottery-ch-head">
+          <div>
+            <div class="lottery-ch-title">
+              <span>${escHtml(ch.title)}</span>
+              <span class="lottery-ch-theme-pill">${escHtml(ch.themeLabel)}</span>
+            </div>
+            <div class="lottery-ch-desc">${escHtml(ch.desc)}</div>
+          </div>
+          <button type="button" class="btn ${cfg.enabled ? "btn-green" : "btn-gray"}" style="padding:6px 12px;font-size:12px;flex-shrink:0;" onclick="toggleChannelEnabled('${ch.key}')">
+            ${cfg.enabled ? `${pencilIcon('check-circle', true)} 开启中` : `${pencilIcon('pause', true)} 已关闭`}
+          </button>
+        </div>
+
+        <div style="font-size:12px;font-weight:700;opacity:0.88;">${escHtml(minBadge)}</div>
+
+        <div class="lottery-ch-kpis">
+          <div class="lottery-ch-kpi">
+            <div class="lottery-ch-kpi-val">${activePrizes.length}</div>
+            <div class="lottery-ch-kpi-lbl">启用奖项</div>
+          </div>
+          <div class="lottery-ch-kpi">
+            <div class="lottery-ch-kpi-val">${probSum.toFixed(0)}%</div>
+            <div class="lottery-ch-kpi-lbl">总中奖率</div>
+          </div>
+          <div class="lottery-ch-kpi">
+            <div class="lottery-ch-kpi-val">${poolCount}</div>
+            <div class="lottery-ch-kpi-lbl">奖池余量</div>
+          </div>
+          <div class="lottery-ch-kpi">
+            <div class="lottery-ch-kpi-val">${claimedCount}/${usedCount}</div>
+            <div class="lottery-ch-kpi-lbl">待核/已核</div>
+          </div>
+        </div>
+
+        <div class="lottery-ch-actions">
+          <button type="button" class="btn btn-gray" onclick="openLotteryAdminModal('settings', '${ch.key}')">${pencilIcon('sliders', true)} 规则设置</button>
+          <button type="button" class="btn btn-blue" onclick="openLotteryAdminModal('prizes', '${ch.key}')">${pencilIcon('target', true)} 奖项与概率</button>
+          <button type="button" class="btn btn-amber" onclick="openLotteryAdminModal('generate', '${ch.key}')">${pencilIcon('ticket', true)} 生成奖券</button>
+          <button type="button" class="btn btn-gray" onclick="openLotteryAdminModal('coupons', '${ch.key}')">${pencilIcon('list', true)} 奖池明细</button>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+async function toggleChannelEnabled(chKey) {
+  const ch = getChannelMeta(chKey);
+  const cur = (lotteryChannelConfig[chKey] && lotteryChannelConfig[chKey].enabled);
+  const nextVal = !cur;
   const res = await authFetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
     method: "POST",
     headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
-    body: JSON.stringify([
-      { key: "lottery_min_amount", value: String(minAmt) }
-    ])
+    body: JSON.stringify({ key: ch.enabledKey, value: String(nextVal) })
   });
-  const msg = document.getElementById("promoSaveMsg");
   if (res.ok) {
-    adminLotteryMinAmount = minAmt;
-    msg.textContent = "已保存 ✓";
-    setTimeout(() => msg.textContent = "", 2500);
-    fetchOrders();
+    lotteryChannelConfig[chKey].enabled = nextVal;
+    if (chKey === "order") lotteryEnabled = nextVal;
+    renderLotteryChannelsGrid();
+  } else {
+    alert("切换开关失败，请检查权限或网络");
+  }
+}
+
+function openLotteryAdminModal(type, chKey) {
+  activeLotteryModal = { type, channel: chKey };
+  couponFilter = "all";
+  renderLotteryAdminModalContent();
+  const modal = document.getElementById("lotteryAdminModal");
+  if (modal) modal.classList.add("open");
+}
+
+function closeLotteryAdminModal() {
+  activeLotteryModal.type = "";
+  const modal = document.getElementById("lotteryAdminModal");
+  if (modal) modal.classList.remove("open");
+}
+
+function renderLotteryAdminModalContent() {
+  const box = document.getElementById("lotteryAdminModalBox");
+  if (!box) return;
+  const { type, channel } = activeLotteryModal;
+  const ch = getChannelMeta(channel);
+  const cfg = lotteryChannelConfig[channel] || { enabled: true, minAmount: ch.defaultMin };
+
+  if (type === "settings") {
+    box.innerHTML = `
+      <div class="lottery-modal-head">
+        <h3>${escHtml(ch.title)} · 规则设置</h3>
+        <button type="button" class="btn btn-gray" style="padding:5px 10px;font-size:12px;" onclick="closeLotteryAdminModal()">✕</button>
+      </div>
+      <div style="font-size:13px;color:#64748b;margin-bottom:14px;">${escHtml(ch.desc)}（前端弹窗配色：<b>${escHtml(ch.themeLabel)}</b>）</div>
+      ${ch.minKey ? `
+        <div class="edit-field">
+          <label for="modalChannelMinAmount">最低触发金额 (₽，填 0 表示不限金额)</label>
+          <input id="modalChannelMinAmount" type="number" min="0" step="50" value="${Number(cfg.minAmount || 0)}" />
+        </div>
+      ` : `
+        <div style="background:#FFF8EB;border:1px solid #F3D9B1;border-radius:10px;padding:12px;font-size:13px;color:#78350F;margin-bottom:12px;">
+          新设备首次打开点餐页面时自动弹出抽奖转盘（每台设备服务端限抽 1 次）。只需确保上方开关开启，并在「奖项与概率」中配置好奖项且「生成奖券」放入奖池即可生效。
+        </div>
+      `}
+      <div id="modalChannelSettingsMsg" style="font-size:12.5px;min-height:18px;color:#16a34a;margin-top:6px;"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-gray" onclick="closeLotteryAdminModal()">关闭</button>
+        ${ch.minKey ? `<button type="button" class="btn btn-blue" onclick="saveChannelSettings('${ch.key}')">保存设置</button>` : ""}
+      </div>
+    `;
+    return;
+  }
+
+  if (type === "prizes") {
+    const chPrizes = getChannelPrizes(channel);
+    const counts = {};
+    allCoupons.forEach(c => {
+      if (!counts[c.prize_id]) counts[c.prize_id] = { pool: 0, claimed: 0, used: 0 };
+      if (counts[c.prize_id][c.status] !== undefined) counts[c.prize_id][c.status] += 1;
+    });
+    const activeProbSum = chPrizes.filter(p => p.active).reduce((acc, p) => acc + parseFloat(p.probability || 0), 0);
+    const loseProb = Math.max(0, 100 - activeProbSum).toFixed(1);
+
+    const listHtml = chPrizes.length === 0
+      ? "<p style='color:#64748b;font-size:13px;'>该渠道暂无奖项，请在下方添加。</p>"
+      : chPrizes.map(p => {
+          const st = counts[p.id] || { pool: 0, claimed: 0, used: 0 };
+          const pid = Number(p.id) || 0;
+          const probVal = Number(p.probability) || 0;
+          return `
+            <div class="prize-row">
+              <div>
+                <div style="font-weight:700;font-size:14.5px;">${escHtml(p.name_zh)} <span style="color:#64748b;font-weight:500;">/ ${escHtml(p.name_ru)}</span></div>
+                <div style="font-size:12px;color:#475569;margin-top:4px;">
+                  类型: ${escHtml(p.prize_type)} · 面值/折扣: <b>${escHtml(p.prize_value || "-")}</b> ·
+                  奖池: <b style="color:#2563eb;">${st.pool}</b> ·
+                  待核: <b style="color:#d97706;">${st.claimed}</b> ·
+                  已核: <b style="color:#16a34a;">${st.used}</b>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span style="font-size:12px;">概率</span>
+                <input type="number" step="0.1" min="0" max="100" id="prob_${pid}" value="${probVal}" />
+                <span style="font-size:12px;">%</span>
+                <button class="btn btn-blue" style="padding:5px 10px;font-size:12px;" onclick="savePrizeProb(${pid})">保存</button>
+                <button class="btn ${p.active ? "btn-green" : "btn-gray"}" style="padding:5px 10px;font-size:12px;" onclick="togglePrizeActive(${pid}, ${!p.active})">${p.active ? "启用中" : "已停用"}</button>
+                <button class="btn btn-red" style="padding:5px 10px;font-size:12px;" onclick="deletePrizeTier(${pid})">删除</button>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+    box.innerHTML = `
+      <div class="lottery-modal-head">
+        <h3>${escHtml(ch.title)} · 奖项与概率</h3>
+        <button type="button" class="btn btn-gray" style="padding:5px 10px;font-size:12px;" onclick="closeLotteryAdminModal()">✕</button>
+      </div>
+      <div style="font-size:13px;font-weight:700;color:#2563eb;margin-bottom:10px;">
+        当前启用奖项合计中奖率：${activeProbSum.toFixed(1)}%（谢谢参与：${loseProb}%）
+      </div>
+      <div>${listHtml}</div>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid #e2e8f0;">
+        <div style="font-size:13px;font-weight:700;margin-bottom:6px;color:#334155;">+ 新增奖项（可点击快捷模板）</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+          <button type="button" class="pill-btn" onclick="fillPresetPrize('免费加米饭（保底奖）', 'Бесплатный рис', 'item', '米饭1份', 40)">+ 免费加米饭</button>
+          <button type="button" class="pill-btn" onclick="fillPresetPrize('免费加卤蛋（保底奖）', 'Яйцо в подарок', 'item', '卤蛋1个', 30)">+ 免费加卤蛋</button>
+          <button type="button" class="pill-btn" onclick="fillPresetPrize('100卢布代金券', 'Купон 100 ₽', 'cash', '100', 15)">+ 100₽ 代金券</button>
+          <button type="button" class="pill-btn" onclick="fillPresetPrize('满800减50₽', 'Скидка 50 ₽', 'cash', '50', 25)">+ 50₽ 代金券</button>
+        </div>
+        <div class="form-grid">
+          <input id="pNameZh" placeholder="中文名称 (如: 100卢布代金券)" />
+          <input id="pNameRu" placeholder="俄文名称 (如: Купон 100 ₽)" />
+          <select id="pType">
+            <option value="cash">面值立减 (cash)</option>
+            <option value="discount">折扣券 (discount)</option>
+            <option value="item">赠品券 (item)</option>
+          </select>
+          <input id="pValue" placeholder="面值/折扣 (如: 100 或 95%)" />
+          <input id="pProb" type="number" step="0.1" min="0" max="100" placeholder="中奖概率 %" />
+          <button class="btn btn-blue" onclick="addPrizeTier('${ch.key}')">+ 添加到本奖池</button>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-gray" onclick="closeLotteryAdminModal()">完成关闭</button>
+      </div>
+    `;
+    return;
+  }
+
+  if (type === "generate") {
+    const chPrizes = getChannelPrizes(channel);
+    const optionsHtml = chPrizes.length === 0
+      ? "<option value=''>请先在「奖项与概率」中添加奖项</option>"
+      : chPrizes.map(p => `<option value="${Number(p.id) || 0}">${escHtml(p.name_zh)} (${escHtml(p.prize_value || p.prize_type)})</option>`).join("");
+    box.innerHTML = `
+      <div class="lottery-modal-head">
+        <h3>${escHtml(ch.title)} · 预生成奖券放入奖池</h3>
+        <button type="button" class="btn btn-gray" style="padding:5px 10px;font-size:12px;" onclick="closeLotteryAdminModal()">✕</button>
+      </div>
+      <div style="font-size:13px;color:#64748b;margin-bottom:12px;">提前生成指定数量的唯一编码存入「${escHtml(ch.title)}」奖池，抽一张少一张，发完自动停止发放，杜绝超发。</div>
+      <div class="form-grid">
+        <select id="genPrizeSelect">${optionsHtml}</select>
+        <input id="genCountInput" type="number" min="1" max="500" value="20" placeholder="生成张数" />
+        <button class="btn btn-amber" onclick="generateCouponBatch('${ch.key}')">+ 生成奖券加入奖池</button>
+      </div>
+      <div id="genMsg" style="font-size:13px;margin-top:10px;min-height:18px;"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-gray" onclick="closeLotteryAdminModal()">关闭</button>
+      </div>
+    `;
+    return;
+  }
+
+  if (type === "coupons") {
+    const chCoupons = getChannelCoupons(channel);
+    const filtered = (couponFilter === "all" ? chCoupons : chCoupons.filter(c => c.status === couponFilter)).slice(0, 200);
+    const statusText = {
+      pool: "<span class='tag badge-wait'>奖池待抽</span>",
+      claimed: "<span class='tag badge-won'>已中奖待核销</span>",
+      used: "<span class='tag badge-paid'>已核销</span>"
+    };
+    const rowsHtml = filtered.length === 0
+      ? "<tr><td colspan='7' style='color:#64748b;text-align:center;'>暂无优惠券记录</td></tr>"
+      : filtered.map(c => {
+          const cid = Number(c.id) || 0;
+          const srcLabel = c.order_no ? escHtml(c.order_no) : (c.member_id ? "会员赠券" : (c.device_token ? "新客抽奖" : "-"));
+          return `
+            <tr>
+              <td style="font-family:monospace;font-weight:700;font-size:12px;word-break:break-all;max-width:170px;">${escHtml(c.code)}</td>
+              <td>${escHtml(c.prize_name_zh)}</td>
+              <td>${statusText[c.status] || escHtml(c.status)}</td>
+              <td>${srcLabel}</td>
+              <td>${escHtml(formatMoscowDT(c.valid_from))}</td>
+              <td>${escHtml(formatMoscowDT(c.expires_at))}</td>
+              <td>
+                ${c.status === "claimed" ? `<button class="btn btn-green" style="padding:4px 10px;font-size:12px;" data-code="${escHtml(c.code)}" onclick="closeLotteryAdminModal(); switchTab('scan'); inspectCouponRaw(this.dataset.code)">去核销</button>` : ""}
+                ${c.status === "pool" ? `<button class="btn btn-gray" style="padding:4px 10px;font-size:12px;" onclick="deletePoolCoupon(${cid})">移除</button>` : ""}
+                ${c.status === "used" ? `<span style="font-size:12px;color:#64748b;">${escHtml(formatMoscowDT(c.used_at))}</span>` : ""}
+              </td>
+            </tr>
+          `;
+        }).join("");
+
+    box.innerHTML = `
+      <div class="lottery-modal-head">
+        <h3>${escHtml(ch.title)} · 奖池与核销明细</h3>
+        <button type="button" class="btn btn-gray" style="padding:5px 10px;font-size:12px;" onclick="closeLotteryAdminModal()">✕</button>
+      </div>
+      <div class="filter-pills" style="margin-bottom:10px;">
+        <button class="pill-btn ${couponFilter === "all" ? "active" : ""}" onclick="setCouponFilter('all')">全部 (${chCoupons.length})</button>
+        <button class="pill-btn ${couponFilter === "pool" ? "active" : ""}" onclick="setCouponFilter('pool')">奖池待抽</button>
+        <button class="pill-btn ${couponFilter === "claimed" ? "active" : ""}" onclick="setCouponFilter('claimed')">已中奖待核销</button>
+        <button class="pill-btn ${couponFilter === "used" ? "active" : ""}" onclick="setCouponFilter('used')">已核销</button>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="stats-table">
+          <thead>
+            <tr>
+              <th>编码</th>
+              <th>奖项</th>
+              <th>状态</th>
+              <th>来源</th>
+              <th>生效期 (MSK)</th>
+              <th>失效期 (MSK)</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-gray" onclick="closeLotteryAdminModal()">关闭</button>
+      </div>
+    `;
+  }
+}
+
+async function saveChannelSettings(chKey) {
+  const ch = getChannelMeta(chKey);
+  if (!ch.minKey) return;
+  const input = document.getElementById("modalChannelMinAmount");
+  const rawMin = input ? input.value.trim() : "";
+  const minAmt = rawMin === "" || isNaN(Number(rawMin)) ? ch.defaultMin : Math.max(0, Number(rawMin));
+  const res = await authFetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
+    method: "POST",
+    headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
+    body: JSON.stringify([{ key: ch.minKey, value: String(minAmt) }])
+  });
+  const msg = document.getElementById("modalChannelSettingsMsg");
+  if (res.ok) {
+    lotteryChannelConfig[chKey].minAmount = minAmt;
+    if (chKey === "order") {
+      adminLotteryMinAmount = minAmt;
+      if (typeof fetchOrders === "function") fetchOrders();
+    }
+    if (msg) {
+      msg.textContent = "已保存 ✓";
+      setTimeout(() => { if (msg) msg.textContent = ""; }, 2200);
+    }
+    renderLotteryChannelsGrid();
   } else {
     alert("保存失败");
   }
 }
 
 function fillPresetPrize(zh, ru, type, val, prob) {
-  document.getElementById("pNameZh").value = zh;
-  document.getElementById("pNameRu").value = ru;
-  document.getElementById("pType").value = type;
-  document.getElementById("pValue").value = val;
-  document.getElementById("pProb").value = prob;
-}
-
-function renderLotteryToggle() {
-  const btn = document.getElementById("btnToggleLotteryEnabled");
-  btn.innerHTML = lotteryEnabled
-    ? `${pencilIcon('check-circle', true)} 抽奖活动进行中（点击暂停）`
-    : `${pencilIcon('pause', true)} 已暂停抽奖（点击开启）`;
-  btn.className = `btn ${lotteryEnabled ? 'btn-green' : 'btn-gray'}`;
-}
-
-async function toggleLotteryEnabled() {
-  const nextVal = !lotteryEnabled;
-  const res = await authFetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
-    method: "POST",
-    headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
-    body: JSON.stringify({ key: "lottery_enabled", value: String(nextVal) })
-  });
-  if (res.ok) {
-    lotteryEnabled = nextVal;
-    renderLotteryToggle();
-  }
-}
-
-function renderPrizeList() {
-  const counts = {};
-  allCoupons.forEach(c => {
-    if (!counts[c.prize_id]) counts[c.prize_id] = { pool: 0, claimed: 0, used: 0 };
-    if (counts[c.prize_id][c.status] !== undefined) counts[c.prize_id][c.status] += 1;
-  });
-
-  const activeProbSum = prizeList
-    .filter(p => p.active)
-    .reduce((acc, p) => acc + parseFloat(p.probability || 0), 0);
-  const loseProb = Math.max(0, 100 - activeProbSum).toFixed(1);
-  document.getElementById("probSummary").textContent =
-    `当前启用奖项合计中奖率：${activeProbSum.toFixed(1)}%（谢谢参与：${loseProb}%）`;
-
-  const listEl = document.getElementById("prizeList");
-  if (prizeList.length === 0) {
-    listEl.innerHTML = "<p style='color:#64748b;font-size:13px;'>暂无奖项，请在下方添加</p>";
-  } else {
-    listEl.innerHTML = prizeList.map(p => {
-      const st = counts[p.id] || { pool: 0, claimed: 0, used: 0 };
-      return `
-        <div class="prize-row">
-          <div>
-            <div style="font-weight:700;font-size:15px;">${p.name_zh} <span style="color:#64748b;font-weight:500;">/ ${p.name_ru}</span></div>
-            <div style="font-size:12px;color:#475569;margin-top:4px;">
-              类型: ${p.prize_type} · 面值/折扣: <b>${p.prize_value || '-'}</b> ·
-              奖池余量: <b style="color:#2563eb;">${st.pool} 张</b> ·
-              待核销: <b style="color:#d97706;">${st.claimed} 张</b> ·
-              已核销: <b style="color:#16a34a;">${st.used} 张</b>
-            </div>
-          </div>
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span style="font-size:13px;">概率</span>
-            <input type="number" step="0.1" min="0" max="100" id="prob_${p.id}" value="${p.probability}" />
-            <span style="font-size:13px;">%</span>
-            <button class="btn btn-blue" style="padding:6px 10px;font-size:13px;" onclick="savePrizeProb(${p.id})">保存概率</button>
-            <button class="btn ${p.active ? 'btn-green' : 'btn-gray'}" style="padding:6px 10px;font-size:13px;" onclick="togglePrizeActive(${p.id}, ${!p.active})">
-              ${p.active ? '启用中' : '已停用'}
-            </button>
-            <button class="btn btn-red" style="padding:6px 10px;font-size:13px;" onclick="deletePrizeTier(${p.id})">删除</button>
-          </div>
-        </div>
-      `;
-    }).join("");
-  }
-
-  const sel = document.getElementById("genPrizeSelect");
-  sel.innerHTML = prizeList.map(p => `<option value="${p.id}">${p.name_zh} (${p.prize_value || p.prize_type})</option>`).join("");
+  if (document.getElementById("pNameZh")) document.getElementById("pNameZh").value = zh;
+  if (document.getElementById("pNameRu")) document.getElementById("pNameRu").value = ru;
+  if (document.getElementById("pType")) document.getElementById("pType").value = type;
+  if (document.getElementById("pValue")) document.getElementById("pValue").value = val;
+  if (document.getElementById("pProb")) document.getElementById("pProb").value = prob;
 }
 
 async function savePrizeProb(id) {
   const prob = parseFloat(document.getElementById(`prob_${id}`).value);
   if (isNaN(prob) || prob < 0 || prob > 100) { alert("请输入 0 ~ 100 的有效概率"); return; }
-  const otherSum = prizeList
+  const target = prizeList.find(p => p.id === id);
+  const chKey = target ? (target.lottery_type || "order") : "order";
+  const otherSum = getChannelPrizes(chKey)
     .filter(p => p.id !== id && p.active)
     .reduce((acc, p) => acc + parseFloat(p.probability || 0), 0);
-  const target = prizeList.find(p => p.id === id);
   if (target && target.active && otherSum + prob > 100) {
-    alert(`所有启用奖项的总概率不能超过 100%（其余奖项已占 ${otherSum.toFixed(1)}%）`);
+    alert(`该渠道启用奖项的总概率不能超过 100%（其余奖项已占 ${otherSum.toFixed(1)}%）`);
     return;
   }
   await authFetch(`${SUPABASE_URL}/lottery_prizes?id=eq.${id}`, {
@@ -1966,15 +2306,16 @@ async function savePrizeProb(id) {
     headers: HEADERS,
     body: JSON.stringify({ probability: prob })
   });
-  loadLotteryAdmin();
+  await loadLotteryAdmin();
 }
 
 async function togglePrizeActive(id, active) {
-  if (active) {
-    const target = prizeList.find(p => p.id === id);
-    const currentSum = prizeList.filter(p => p.active).reduce((acc, p) => acc + parseFloat(p.probability || 0), 0);
-    if (target && currentSum + parseFloat(target.probability || 0) > 100) {
-      alert("启用后总概率将超过 100%，请先调低概率");
+  const target = prizeList.find(p => p.id === id);
+  const chKey = target ? (target.lottery_type || "order") : "order";
+  if (active && target) {
+    const currentSum = getChannelPrizes(chKey).filter(p => p.active).reduce((acc, p) => acc + parseFloat(p.probability || 0), 0);
+    if (currentSum + parseFloat(target.probability || 0) > 100) {
+      alert("启用后该渠道总概率将超过 100%，请先调低概率");
       return;
     }
   }
@@ -1983,10 +2324,11 @@ async function togglePrizeActive(id, active) {
     headers: HEADERS,
     body: JSON.stringify({ active })
   });
-  loadLotteryAdmin();
+  await loadLotteryAdmin();
 }
 
-async function addPrizeTier() {
+async function addPrizeTier(chKey) {
+  const channel = chKey || activeLotteryModal.channel || "order";
   const name_zh = document.getElementById("pNameZh").value.trim();
   const name_ru = document.getElementById("pNameRu").value.trim() || name_zh;
   const prize_type = document.getElementById("pType").value;
@@ -1996,18 +2338,21 @@ async function addPrizeTier() {
     alert("请填写奖项名称与有效概率（0-100）");
     return;
   }
-  const currentSum = prizeList.filter(p => p.active).reduce((acc, p) => acc + parseFloat(p.probability || 0), 0);
+  const currentSum = getChannelPrizes(channel).filter(p => p.active).reduce((acc, p) => acc + parseFloat(p.probability || 0), 0);
   if (currentSum + probability > 100) {
-    alert(`启用奖项总概率不能超过 100%（当前已占 ${currentSum.toFixed(1)}%）`);
+    alert(`该渠道启用奖项总概率不能超过 100%（当前已占 ${currentSum.toFixed(1)}%）`);
     return;
   }
-  await authFetch(`${SUPABASE_URL}/lottery_prizes`, {
+  const res = await authFetch(`${SUPABASE_URL}/lottery_prizes`, {
     method: "POST",
     headers: HEADERS,
-    body: JSON.stringify({ name_zh, name_ru, prize_type, prize_value, probability, active: true })
+    body: JSON.stringify({ lottery_type: channel, name_zh, name_ru, prize_type, prize_value, probability, active: true })
   });
-  ["pNameZh", "pNameRu", "pValue", "pProb"].forEach(id => document.getElementById(id).value = "");
-  loadLotteryAdmin();
+  if (!res.ok) {
+    alert("添加奖项失败，请确认已执行 v41 升级脚本");
+    return;
+  }
+  await loadLotteryAdmin();
 }
 
 async function deletePrizeTier(id) {
@@ -2018,7 +2363,7 @@ async function deletePrizeTier(id) {
     method: "DELETE",
     headers: HEADERS
   });
-  loadLotteryAdmin();
+  await loadLotteryAdmin();
 }
 
 function randomCouponCode() {
@@ -2035,7 +2380,8 @@ function randomCouponCode() {
   return out;
 }
 
-async function generateCouponBatch() {
+async function generateCouponBatch(chKey) {
+  const channel = chKey || activeLotteryModal.channel || "order";
   const prizeId = parseInt(document.getElementById("genPrizeSelect").value, 10);
   const count = parseInt(document.getElementById("genCountInput").value, 10);
   const prize = prizeList.find(p => p.id === prizeId);
@@ -2051,6 +2397,7 @@ async function generateCouponBatch() {
     existingSet.add(code);
     rows.push({
       code,
+      lottery_type: channel,
       prize_id: prize.id,
       prize_name_zh: prize.name_zh,
       prize_name_ru: prize.name_ru,
@@ -2066,51 +2413,23 @@ async function generateCouponBatch() {
     body: JSON.stringify(rows)
   });
   if (!res.ok) {
-    msgEl.style.color = "#dc2626";
-    msgEl.textContent = "生成失败，请检查 coupons 表是否已创建";
+    if (msgEl) {
+      msgEl.style.color = "#dc2626";
+      msgEl.textContent = "生成失败，请检查数据库是否已执行 v41 升级脚本";
+    }
     return;
   }
-  msgEl.style.color = "#16a34a";
-  msgEl.textContent = `✓ 已成功生成 ${count} 张「${prize.name_zh}」放入奖池`;
   await loadLotteryAdmin();
+  const updatedMsg = document.getElementById("genMsg");
+  if (updatedMsg) {
+    updatedMsg.style.color = "#16a34a";
+    updatedMsg.textContent = `✓ 已成功生成 ${count} 张「${prize.name_zh}」放入奖池`;
+  }
 }
 
 function setCouponFilter(f) {
   couponFilter = f;
-  const map = { all: "fAll", pool: "fPool", claimed: "fClaimed", used: "fUsed" };
-  Object.entries(map).forEach(([k, id]) => {
-    document.getElementById(id).classList.toggle("active", k === f);
-  });
-  renderCouponsTable();
-}
-
-function renderCouponsTable() {
-  const tbody = document.getElementById("couponsTableBody");
-  const filtered = (couponFilter === "all" ? allCoupons : allCoupons.filter(c => c.status === couponFilter)).slice(0, 200);
-  if (filtered.length === 0) {
-    tbody.innerHTML = "<tr><td colspan='7' style='color:#64748b;text-align:center;'>暂无优惠券记录</td></tr>";
-    return;
-  }
-  const statusText = {
-    pool: "<span class='tag badge-wait'>奖池待抽</span>",
-    claimed: "<span class='tag badge-won'>已中奖待核销</span>",
-    used: "<span class='tag badge-paid'>已核销</span>"
-  };
-  tbody.innerHTML = filtered.map(c => `
-    <tr>
-      <td style="font-family:monospace;font-weight:700;font-size:12px;word-break:break-all;max-width:190px;">${c.code}</td>
-      <td>${c.prize_name_zh}</td>
-      <td>${statusText[c.status] || c.status}</td>
-      <td>${c.order_no || "-"}</td>
-      <td>${formatMoscowDT(c.valid_from)}</td>
-      <td>${formatMoscowDT(c.expires_at)}</td>
-      <td>
-        ${c.status === "claimed" ? `<button class="btn btn-green" style="padding:4px 10px;font-size:12px;" onclick="switchTab('scan'); inspectCouponRaw('${c.code}')">去核销</button>` : ""}
-        ${c.status === "pool" ? `<button class="btn btn-gray" style="padding:4px 10px;font-size:12px;" onclick="deletePoolCoupon(${c.id})">移除</button>` : ""}
-        ${c.status === "used" ? `<span style="font-size:12px;color:#64748b;">${formatMoscowDT(c.used_at)}</span>` : ""}
-      </td>
-    </tr>
-  `).join("");
+  renderLotteryAdminModalContent();
 }
 
 async function deletePoolCoupon(id) {
@@ -2119,7 +2438,7 @@ async function deletePoolCoupon(id) {
     method: "DELETE",
     headers: HEADERS
   });
-  loadLotteryAdmin();
+  await loadLotteryAdmin();
 }
 
 // 录入新菜品：输入中文失焦或停顿后自动默默翻译成俄文填入（手动改过俄文框则不覆盖）

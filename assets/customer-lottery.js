@@ -41,8 +41,8 @@ function renderPoolShowcase() {
   }
   inner.innerHTML = `<span class="pool-label">${t.poolTitleWithMin(lotteryMinAmount)}</span>` + availablePrizes.map(p => {
     const name = lang === "zh" ? (p.name_zh || p.name_ru) : (p.name_ru || p.name_zh);
-    const rem = p.remaining_count !== null ? ` <b>(${t.poolLeft(p.remaining_count)})</b>` : "";
-    return `<span class="pool-pill">${name}${rem}</span>`;
+    const rem = p.remaining_count !== null ? ` <b>(${escHtml(t.poolLeft(p.remaining_count))})</b>` : "";
+    return `<span class="pool-pill">${escHtml(name)}${rem}</span>`;
   }).join("");
   box.classList.add("show");
 }
@@ -93,8 +93,11 @@ async function callRpc(fnName, params) {
     headers: HEADERS,
     body: JSON.stringify(params)
   });
-  if (!res.ok) throw new Error("RPC failed");
-  return await res.json();
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error((data && (data.error || data.message)) || `RPC failed (HTTP ${res.status})`);
+  }
+  return data;
 }
 
 const _couponCache = {};
@@ -119,7 +122,7 @@ function buildQrImgHtml(payloadStr) {
 
 function getCouponState(coupon) {
   if (!coupon) return "missing";
-  if (coupon.status === "used") return "used";
+  if (coupon.status === "used" || coupon.used_at) return "used";
   const now = Date.now();
   if (coupon.valid_from && now < new Date(coupon.valid_from).getTime()) return "not_yet";
   if (coupon.expires_at && now > new Date(coupon.expires_at).getTime()) return "expired";
@@ -151,21 +154,22 @@ function renderCouponCardHtml(coupon) {
 
   return `
     <div class="coupon-card ${state === 'used' || state === 'expired' ? state : ''}">
-      <div class="coupon-prize">${UI_ICO.ticket} ${prizeLabel}</div>
+      <div class="coupon-prize">${UI_ICO.ticket} ${escHtml(prizeLabel)}</div>
       ${qrImg ? `<div class="coupon-qr-box">${qrImg}</div>` : ""}
-      <div class="coupon-code-pill">${coupon.code}</div>
+      <div class="coupon-code-pill">${escHtml(coupon.code)}</div>
       <div class="coupon-dates">
-        <div>${t.orderNoLabel} ${coupon.order_no}</div>
-        <div>${t.validFromLabel}: <b>${formatMoscowDateTime(coupon.valid_from)}</b> (MSK)</div>
-        <div>${t.expiresLabel}: <b>${formatMoscowDateTime(coupon.expires_at)}</b> (MSK)</div>
+        <div>${t.orderNoLabel} ${escHtml(coupon.order_no)}</div>
+        <div>${t.validFromLabel}: <b>${escHtml(formatMoscowDateTime(coupon.valid_from))}</b> (MSK)</div>
+        <div>${t.expiresLabel}: <b>${escHtml(formatMoscowDateTime(coupon.expires_at))}</b> (MSK)</div>
+        ${coupon.used_order_no ? `<div>${escHtml(t.memCouponUsedOrderLabel || (lang === "zh" ? "核销订单" : "Заказ оплаты"))}: <b>${escHtml(coupon.used_order_no)}</b></div>` : ""}
       </div>
       <div class="coupon-rule">${t.couponRule}</div>
       <div>${statusBadge}</div>
       ${showSaveActions ? `
         <div class="coupon-save-tip">${t.saveCouponTip}</div>
         <div class="coupon-actions">
-          <button type="button" class="btn-save-coupon" onclick="saveCouponCardImage('${coupon.code}', this)">${t.saveCouponBtn}</button>
-          <button type="button" class="btn-copy-coupon" onclick="copyCouponCode('${coupon.code}', this)">${t.copyCodeBtn}</button>
+          <button type="button" class="btn-save-coupon" data-code="${escHtml(coupon.code)}" onclick="saveCouponCardImage(this.dataset.code, this)">${t.saveCouponBtn}</button>
+          <button type="button" class="btn-copy-coupon" data-code="${escHtml(coupon.code)}" onclick="copyCouponCode(this.dataset.code, this)">${t.copyCodeBtn}</button>
         </div>
         <div class="coupon-preview-slot"></div>
       ` : ""}
@@ -534,7 +538,7 @@ async function saveCouponCardImage(code, btnEl) {
   const slot = cardEl && cardEl.querySelector(".coupon-preview-slot");
   if (slot) {
     slot.innerHTML = `
-      <img src="${dataUrl}" alt="${coupon.code}" />
+      <img src="${dataUrl}" alt="${escHtml(coupon.code)}" />
       <div style="font-size:12px;color:#15803D;font-weight:700;margin-top:6px;">${t.savedPreviewHint}</div>
     `;
   }
@@ -577,10 +581,16 @@ async function refreshSuccessLotteryBox() {
       if (successPollTimer) { clearInterval(successPollTimer); successPollTimer = null; }
       return;
     }
-    if (ord.lottery_status === "won" && res.coupon) {
+    if (ord.lottery_status === "won") {
       if (successPollTimer) { clearInterval(successPollTimer); successPollTimer = null; }
       box.style.display = "block";
-      box.innerHTML = `<div style="font-weight:700;color:#16a34a;margin-bottom:8px;">${t.wonTitle}</div>` + renderCouponCardHtml(res.coupon);
+      if (res.coupon) {
+        box.innerHTML = `<div style="font-weight:700;color:#16a34a;margin-bottom:8px;">${t.wonTitle}</div>` + renderCouponCardHtml(res.coupon);
+      } else {
+        const prizePart = ord.lottery_prize ? ` · ${escHtml(ord.lottery_prize)}` : "";
+        const codePart = ord.lottery_code ? ` (${escHtml(ord.lottery_code)})` : "";
+        box.innerHTML = `<div style="font-weight:700;color:#15803d;">✓ ${escHtml(t.wonCouponUsedTitle || t.wonTitle)}${prizePart}${codePart}</div>`;
+      }
       return;
     }
     if (ord.lottery_status === "lost") {
@@ -606,8 +616,11 @@ async function refreshSuccessLotteryBox() {
         <div class="step-head" style="justify-content:center;">
           <span>${t.readyDrawText}</span>
         </div>
-        <button type="button" class="btn-draw" style="width:100%;margin-top:6px;" onclick="triggerDraw('${ord.order_no}', '${activeSuccessOrder.claim_pin}', this, true)">${t.drawBtn}</button>
+        <button type="button" class="btn-draw" style="width:100%;margin-top:6px;" data-order-no="${escHtml(ord.order_no)}" data-pin="${escHtml(activeSuccessOrder.claim_pin)}" onclick="triggerDraw(this.dataset.orderNo, this.dataset.pin, this, true)">${t.drawBtn}</button>
       `;
+      if (typeof maybeAutoPopOrderWheel === "function") {
+        maybeAutoPopOrderWheel(ord.order_no, activeSuccessOrder.claim_pin);
+      }
     } else {
       box.style.display = "none";
       box.innerHTML = "";
@@ -789,6 +802,9 @@ function openActiveOrderShortcut() {
 
 function openOrdersModal() {
   document.getElementById("ordersRecoveryMsg").textContent = "";
+  if (typeof renderGuestMemberLoginBanner === "function") {
+    renderGuestMemberLoginBanner();
+  }
   document.getElementById("ordersModal").classList.add("open");
   renderOrdersModalList();
   syncMyOrders();
@@ -939,25 +955,49 @@ function closeLotteryModal() {
 function renderMyOrdersList() {
   const t = I18N[lang];
   const listEl = document.getElementById("myOrdersList");
+  let newCustHtml = "";
+  try {
+    const rawNc = localStorage.getItem("hmj_new_cust_coupon");
+    if (rawNc) {
+      const nc = JSON.parse(rawNc);
+      if (nc && nc.code) {
+        newCustHtml = `<div style="font-size:12px;font-weight:800;color:#B45309;margin:4px 0 6px;">${lang === "zh" ? "新客见面礼优惠券" : "Купон нового гостя"}</div>` + renderCouponCardHtml(nc);
+      }
+    }
+  } catch (e) {}
+
   if (syncedOrders.length === 0) {
-    listEl.innerHTML = `<p style="color:#64748b;font-size:13px;text-align:center;padding:10px 0;">${t.noLocalOrders}</p>`;
+    listEl.innerHTML = newCustHtml || `<p style="color:#64748b;font-size:13px;text-align:center;padding:10px 0;">${t.noLocalOrders}</p>`;
     return;
   }
-  listEl.innerHTML = syncedOrders.map(item => {
+  listEl.innerHTML = newCustHtml + syncedOrders.map(item => {
     const ord = item.remote.order;
     const coupon = item.remote.coupon;
     const minAmt = (item.remote.lottery_min_amount !== undefined && item.remote.lottery_min_amount !== null)
       ? Number(item.remote.lottery_min_amount)
       : lotteryMinAmount;
-    if (ord.lottery_status === "won" && coupon) {
-      return renderCouponCardHtml(coupon);
+    if (ord.lottery_status === "won") {
+      if (coupon) {
+        return renderCouponCardHtml(coupon);
+      }
+      const prizeLabel = ord.lottery_prize ? ` · ${escHtml(ord.lottery_prize)}` : "";
+      const codeLabel = ord.lottery_code ? ` (${escHtml(ord.lottery_code)})` : "";
+      return `
+        <div class="order-mini-card">
+          <div style="display:flex;justify-content:space-between;font-weight:700;">
+            <span>${t.orderNoLabel} ${escHtml(ord.order_no)} (${escHtml(ord.nickname)})</span>
+            <span>${escHtml(ord.total_price)} ₽</span>
+          </div>
+          <span class="status-pill won">✓ ${escHtml(t.wonCouponUsedTitle || t.wonTitle)}${prizeLabel}${codeLabel}</span>
+        </div>
+      `;
     }
     if (ord.status === "cancelled") {
       return `
         <div class="order-mini-card">
           <div style="display:flex;justify-content:space-between;font-weight:700;">
-            <span>${t.orderNoLabel} ${ord.order_no} (${ord.nickname})</span>
-            <span>${ord.total_price} ₽</span>
+            <span>${t.orderNoLabel} ${escHtml(ord.order_no)} (${escHtml(ord.nickname)})</span>
+            <span>${escHtml(ord.total_price)} ₽</span>
           </div>
           <span class="status-pill lost">${t.statusCancelled}</span>
         </div>
@@ -967,8 +1007,8 @@ function renderMyOrdersList() {
       return `
         <div class="order-mini-card">
           <div style="display:flex;justify-content:space-between;font-weight:700;">
-            <span>${t.orderNoLabel} ${ord.order_no} (${ord.nickname})</span>
-            <span>${ord.total_price} ₽</span>
+            <span>${t.orderNoLabel} ${escHtml(ord.order_no)} (${escHtml(ord.nickname)})</span>
+            <span>${escHtml(ord.total_price)} ₽</span>
           </div>
           <span class="status-pill lost">${t.lostTitle}</span>
         </div>
@@ -979,12 +1019,12 @@ function renderMyOrdersList() {
       return `
         <div class="order-mini-card" style="${canDraw ? 'background:#FDF7EC;border-color:#C86D14;' : ''}">
           <div style="display:flex;justify-content:space-between;font-weight:700;margin-bottom:6px;">
-            <span>${t.orderNoLabel} ${ord.order_no} (${ord.nickname})</span>
-            <span>${ord.total_price} ₽</span>
+            <span>${t.orderNoLabel} ${escHtml(ord.order_no)} (${escHtml(ord.nickname)})</span>
+            <span>${escHtml(ord.total_price)} ₽</span>
           </div>
           ${canDraw ? `
             <div style="font-size:13px;color:#A6530A;margin-bottom:8px;">${t.readyDrawText}</div>
-            <button type="button" class="btn-draw" style="width:100%;" onclick="triggerDraw('${ord.order_no}', '${item.claim_pin}', this, false)">${t.drawBtn}</button>
+            <button type="button" class="btn-draw" style="width:100%;" data-order-no="${escHtml(ord.order_no)}" data-pin="${escHtml(item.claim_pin)}" onclick="triggerDraw(this.dataset.orderNo, this.dataset.pin, this, false)">${t.drawBtn}</button>
           ` : (lotteryEnabled ? `
             <span class="status-pill ready" style="background:#f1f5f9;color:#475569;border-color:#cbd5e1;">${t.belowThresholdText(minAmt)}</span>
           ` : `
@@ -996,10 +1036,10 @@ function renderMyOrdersList() {
     return `
       <div class="order-mini-card">
         <div style="display:flex;justify-content:space-between;font-weight:700;">
-          <span>${t.orderNoLabel} ${ord.order_no} (${ord.nickname})</span>
-          <span>${ord.total_price} ₽</span>
+          <span>${t.orderNoLabel} ${escHtml(ord.order_no)} (${escHtml(ord.nickname)})</span>
+          <span>${escHtml(ord.total_price)} ₽</span>
         </div>
-        <div style="font-size:12px;color:#475569;margin-top:4px;">${t.pinLabel}: <b style="font-family:monospace;">${item.claim_pin}</b></div>
+        <div style="font-size:12px;color:#475569;margin-top:4px;">${t.pinLabel}: <b style="font-family:monospace;">${escHtml(item.claim_pin)}</b></div>
         <span class="status-pill waiting">${t.statusWaitingPay}</span>
         ${buildProofUploadHtml(ord.order_no, item.claim_pin, ord.payment_proof_url, "modal")}
       </div>
@@ -1007,12 +1047,71 @@ function renderMyOrdersList() {
   }).join("");
 }
 
-function buildWheelSlices() {
+// ================= 幸运大转盘全屏弹窗（三渠道统一 UI + 双色系主题） =================
+const DEVICE_TOKEN_KEY = "hmj_device_token";
+const NEW_CUST_DRAWN_KEY = "hmj_new_cust_drawn";
+const NEW_CUST_COUPON_KEY = "hmj_new_cust_coupon";
+const _autoPoppedOrderWheel = new Set();
+let _activeWheelCtx = null; // { channel, orderNo, pin, txId, slices, pool, lastResult }
+let _wheelAnimRaf = null;
+let _wheelCurRot = 0;
+
+function getOrCreateDeviceToken() {
+  try {
+    let tok = localStorage.getItem(DEVICE_TOKEN_KEY);
+    if (tok && tok.length >= 12) return tok;
+    const arr = new Uint8Array(16);
+    if (window.crypto && window.crypto.getRandomValues) {
+      window.crypto.getRandomValues(arr);
+    } else {
+      for (let i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 256);
+    }
+    tok = "dev_" + Array.from(arr, b => b.toString(16).padStart(2, "0")).join("");
+    localStorage.setItem(DEVICE_TOKEN_KEY, tok);
+    return tok;
+  } catch (e) {
+    return "dev_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+  }
+}
+
+function maybeAutoPopOrderWheel(orderNo, pin) {
+  if (!orderNo || !pin || _autoPoppedOrderWheel.has(orderNo)) return;
+  _autoPoppedOrderWheel.add(orderNo);
+  const modal = document.getElementById("wheelLotteryModal");
+  if (modal && modal.classList.contains("open")) return;
+  openWheelLotteryModal({ channel: "order", orderNo, pin });
+}
+
+async function maybeAutoTriggerNewCustomerLottery() {
+  try {
+    if (!lotteryNewCustEnabled) return;
+    if (localStorage.getItem(NEW_CUST_DRAWN_KEY)) return;
+    if (sessionStorage.getItem("hmj_new_cust_dismissed")) return;
+    // 若当前已有其他重要弹窗打开，不打断用户
+    const busyIds = ["memberDeductConfirmModal", "memberRechargeNoticeModal", "cartModal", "wheelLotteryModal"];
+    if (busyIds.some(id => document.getElementById(id)?.classList.contains("open"))) return;
+
+    const devToken = getOrCreateDeviceToken();
+    const res = await callRpc("check_new_customer_lottery", { p_device_token: devToken });
+    if (!res || !res.ok) return;
+    if (res.already_drawn) {
+      localStorage.setItem(NEW_CUST_DRAWN_KEY, "1");
+      return;
+    }
+    if (res.enabled && res.has_pool) {
+      openWheelLotteryModal({ channel: "new_customer" });
+    }
+  } catch (e) {}
+}
+
+function buildWheelSlicesForPool(pool, isVip) {
   const t = I18N[lang];
-  const colors = ["#FFFDF8", "#F9DFB3", "#FCE4D6", "#F7E6C4"];
+  const colors = isVip
+    ? ["#231F1B", "#F5E9CE", "#2D2722", "#EAD49B"]
+    : ["#FFFDF8", "#FDE6C4", "#FCE4D6", "#F7E2B8"];
   const raw = [];
   let probSum = 0;
-  (poolSummary || []).forEach(p => {
+  (pool || []).forEach(p => {
     const prob = parseFloat(p.probability || 0);
     if (prob > 0) probSum += prob;
     raw.push({
@@ -1028,16 +1127,18 @@ function buildWheelSlices() {
   }
   let slices = [];
   if (raw.length < 4) {
-    while (slices.length < 6) {
-      slices = slices.concat(raw);
-    }
+    while (slices.length < 6) slices = slices.concat(raw);
   } else {
     slices = raw;
   }
-  return slices.map((s, idx) => ({ ...s, color: colors[idx % colors.length] }));
+  return slices.map((s, idx) => ({
+    ...s,
+    color: colors[idx % colors.length],
+    textColor: isVip ? (idx % 2 === 0 ? "#F5D06F" : "#241B10") : "#3E2718"
+  }));
 }
 
-function drawWheelCanvas(canvas, slices, rotRad) {
+function drawNewWheelCanvas(canvas, slices, rotRad, isVip) {
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
   const size = canvas.width;
@@ -1057,78 +1158,312 @@ function drawWheelCanvas(canvas, slices, rotRad) {
     ctx.closePath();
     ctx.fillStyle = slices[i].color;
     ctx.fill();
-    ctx.strokeStyle = "#FFFFFF";
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = isVip ? "rgba(212,175,55,0.45)" : "#FFFFFF";
+    ctx.lineWidth = 2;
     ctx.stroke();
 
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(a0 + step / 2);
     ctx.textAlign = "right";
-    ctx.fillStyle = "#3E2718";
-    ctx.font = n >= 8 ? "bold 12px sans-serif" : "bold 14px sans-serif";
-    const lbl = slices[i].label.length > 12 ? slices[i].label.slice(0, 11) + "…" : slices[i].label;
-    ctx.fillText(lbl, r - 14, 5, r - 42);
+    ctx.fillStyle = slices[i].textColor || "#3E2718";
+    ctx.font = n >= 8 ? "bold 11.5px sans-serif" : "bold 13px sans-serif";
+    const lbl = slices[i].label.length > 11 ? slices[i].label.slice(0, 10) + "…" : slices[i].label;
+    ctx.fillText(lbl, r - 12, 4, r - 38);
     ctx.restore();
   }
 
-  // 中心圆钮
+  // 中心装饰星徽
   ctx.beginPath();
-  ctx.arc(cx, cy, 24, 0, Math.PI * 2);
-  ctx.fillStyle = "#B91C1C";
+  ctx.arc(cx, cy, 22, 0, Math.PI * 2);
+  ctx.fillStyle = isVip ? "#D4AF37" : "#D9531E";
   ctx.fill();
   ctx.lineWidth = 3;
-  ctx.strokeStyle = "#FDF3E1";
+  ctx.strokeStyle = isVip ? "#FFF3C4" : "#FFF8E7";
   ctx.stroke();
-  ctx.fillStyle = "#FFFFFF";
-  ctx.font = "bold 13px sans-serif";
+  ctx.fillStyle = isVip ? "#14110C" : "#FFFFFF";
+  ctx.font = "bold 14px sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText("GO", cx, cy + 5);
+  ctx.fillText("★", cx, cy + 5);
 }
 
-async function triggerDraw(orderNo, pin, btnEl, inSuccessBox) {
+async function openWheelLotteryModal(opts) {
+  const modal = document.getElementById("wheelLotteryModal");
+  const stage = document.getElementById("wheelLotteryStage");
+  if (!modal || !stage) return;
+
+  const channel = (opts && opts.channel) || "order";
+  const isVip = channel === "member_recharge";
+  let pool = [];
+  try {
+    const res = await callRpc("get_lottery_pool_summary", { p_lottery_type: channel });
+    if (Array.isArray(res)) pool = res;
+  } catch (e) {}
+
+  const slices = buildWheelSlicesForPool(pool, isVip);
+  _wheelCurRot = 0;
+  // 剩余抽奖次数：会员充值按服务端 chances（v42）计算，旧版 SQL 回退为 1；下单/新客每次资格均为 1 次
+  let chances = Number(opts && opts.chances);
+  if (!Number.isFinite(chances) || chances <= 0) {
+    chances = (channel === "member_recharge" && typeof getMemberRechargeLotteryChances === "function")
+      ? (getMemberRechargeLotteryChances() || 1)
+      : 1;
+  }
+  _activeWheelCtx = {
+    channel,
+    isVip,
+    orderNo: opts?.orderNo || "",
+    pin: opts?.pin || "",
+    txId: opts?.txId || 0,
+    chances: Math.floor(chances),
+    usedTxIds: [],
+    pool,
+    slices,
+    lastResult: null
+  };
+
+  const tagMap = {
+    order: lang === "zh" ? "下单消费礼遇" : "Бонус за заказ",
+    member_recharge: lang === "zh" ? "VIP 会员充值专享" : "VIP Бонус за пополнение",
+    new_customer: lang === "zh" ? "新客见面礼" : "Приветственный подарок"
+  };
+  const titleText = lang === "zh" ? "幸运大转盘" : "Колесо удачи";
+  const goText = "GO";
+  const rulesLabel = lang === "zh" ? "规则" : "Правила";
+  const myPrizeLabel = lang === "zh" ? "我的奖品" : "Призы";
+
+  const bulbsHtml = Array.from({ length: 16 }, (_, i) => {
+    const deg = i * 22.5;
+    return `<span class="wheel-bulb" style="transform:rotate(${deg}deg) translateY(-136px);"></span>`;
+  }).join("");
+
+  const rulesIcon = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`;
+  const giftIcon = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg>`;
+  const pointerColor = isVip ? "#F5D06F" : "#DC2626";
+  const pointerStroke = isVip ? "#14110C" : "#FFFDF8";
+
+  stage.className = `wheel-stage ${isVip ? "theme-vip" : "theme-hmj"}`;
+  stage.innerHTML = `
+    <button type="button" class="wheel-close-x" onclick="closeWheelLotteryModal()" aria-label="关闭">✕</button>
+    <div class="wheel-header">
+      <div class="wheel-channel-tag">${escHtml(tagMap[channel] || tagMap.order)}</div>
+      <div class="wheel-title">${escHtml(titleText)}</div>
+      <div class="wheel-chance-pill" id="wheelChancePill"></div>
+    </div>
+
+    <div class="wheel-bezel-wrap">
+      <div class="wheel-bulbs">${bulbsHtml}</div>
+      <svg class="wheel-top-pointer" viewBox="0 0 32 38">
+        <path d="M16 36 L4 10 A12 12 0 1 1 28 10 Z" fill="${pointerColor}" stroke="${pointerStroke}" stroke-width="2.5"/>
+        <circle cx="16" cy="12" r="4" fill="${pointerStroke}"/>
+      </svg>
+      <canvas id="wheelCanvasNew" class="wheel-canvas-new" width="260" height="260"></canvas>
+    </div>
+    <div class="wheel-pedestal"></div>
+    <button type="button" class="wheel-go-btn" id="wheelGoBtn" onclick="spinActiveWheel()">${goText}</button>
+
+    <div class="wheel-bottom-bar">
+      <button type="button" class="wheel-dock-btn" onclick="showWheelRulesOverlay()">
+        <span class="wheel-dock-ico">${rulesIcon}</span>
+        <span>${escHtml(rulesLabel)}</span>
+      </button>
+      <button type="button" class="wheel-dock-btn" onclick="openMyPrizesFromWheel()">
+        <span class="wheel-dock-ico">${giftIcon}</span>
+        <span>${escHtml(myPrizeLabel)}</span>
+      </button>
+    </div>
+    <div id="wheelOverlaySlot"></div>
+  `;
+
+  modal.classList.add("open");
+  const canvas = document.getElementById("wheelCanvasNew");
+  drawNewWheelCanvas(canvas, slices, 0, isVip);
+  renderWheelChances();
+}
+
+function renderWheelChances() {
+  const ctx = _activeWheelCtx;
+  const pill = document.getElementById("wheelChancePill");
+  const goBtn = document.getElementById("wheelGoBtn");
+  if (!ctx) return;
+  const n = Math.max(0, Number(ctx.chances || 0));
+  if (pill) {
+    const ticketSvg = `<svg class="wheel-chance-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9a3 3 0 0 0 0 6v3a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-3a3 3 0 0 0 0-6V6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1z"/><line x1="13" y1="5" x2="13" y2="19" stroke-dasharray="2 2"/></svg>`;
+    const txt = n > 0
+      ? (lang === "zh" ? `剩余 <b>${n}</b> 次抽奖机会` : `Осталось вращений: <b>${n}</b>`)
+      : (lang === "zh" ? "抽奖机会已用完" : "Вращения закончились");
+    pill.innerHTML = `${ticketSvg}<span>${txt}</span>`;
+    pill.classList.toggle("is-empty", n <= 0);
+  }
+  if (goBtn && !isDrawing) {
+    goBtn.disabled = n <= 0;
+    goBtn.classList.toggle("is-empty", n <= 0);
+  }
+}
+
+function closeWheelLotteryModal() {
   if (isDrawing) return;
+  if (_wheelAnimRaf) {
+    cancelAnimationFrame(_wheelAnimRaf);
+    _wheelAnimRaf = null;
+  }
+  if (_activeWheelCtx && _activeWheelCtx.channel === "new_customer") {
+    try { sessionStorage.setItem("hmj_new_cust_dismissed", "1"); } catch (e) {}
+  }
+  const modal = document.getElementById("wheelLotteryModal");
+  if (modal) modal.classList.remove("open");
+}
+
+function showWheelRulesOverlay() {
+  const slot = document.getElementById("wheelOverlaySlot");
+  if (!slot || !_activeWheelCtx) return;
+  const ch = _activeWheelCtx.channel;
+  let chRule = lang === "zh"
+    ? "点击下方 GO 按钮即可参与抽奖，中奖券自次日起 1 个月内有效。"
+    : "Нажмите GO для участия. Купон действует 1 месяц со следующего дня.";
+  if (ch === "new_customer") {
+    chRule = lang === "zh"
+      ? "新手机首次打开点餐页可免费抽取 1 次，点击 GO 立即赢取优惠券。"
+      : "Новый гость может крутить колесо 1 раз бесплатно при первом визите.";
+  } else if (ch === "member_recharge") {
+    chRule = lang === "zh"
+      ? "VIP 会员充值到账即可获得 1 次专属黑金转盘抽奖机会。"
+      : "За пополнение баланса VIP-участник получает 1 вращение чёрно-золотого колеса.";
+  }
+  const title = lang === "zh" ? "规则说明" : "Правила акции";
+  const r2 = lang === "zh" ? "中奖优惠券可在「我的奖品 / 会员中心」随时查看核销码。" : "Выигранный купон всегда доступен в разделе «Мои призы».";
+  const r3 = lang === "zh" ? "本活动最终解释权归门店所有。" : "Организатор оставляет за собой право уточнять условия.";
+  const btnTxt = lang === "zh" ? "我已知晓" : "Понятно";
+
+  slot.innerHTML = `
+    <div class="wheel-overlay-backdrop" onclick="if(event.target===this) closeWheelOverlay()">
+      <div class="wheel-overlay-card">
+        <div class="wheel-overlay-title">${escHtml(title)}</div>
+        <ul class="wheel-rules-list">
+          <li>${escHtml(chRule)}</li>
+          <li>${escHtml(r2)}</li>
+          <li>${escHtml(r3)}</li>
+        </ul>
+        <button type="button" class="wheel-overlay-cta" onclick="closeWheelOverlay()">${escHtml(btnTxt)}</button>
+      </div>
+    </div>
+  `;
+}
+
+function closeWheelOverlay() {
+  const slot = document.getElementById("wheelOverlaySlot");
+  if (slot) slot.innerHTML = "";
+}
+
+function openMyPrizesFromWheel() {
+  if (isDrawing) return;
+  const ctx = _activeWheelCtx;
+  closeWheelLotteryModal();
+  if (ctx && ctx.channel === "member_recharge" && typeof openMemberCouponsModal === "function") {
+    openMemberCouponsModal();
+  } else {
+    openLotteryModal();
+  }
+}
+
+function showWheelResultOverlay(res) {
+  const slot = document.getElementById("wheelOverlaySlot");
+  if (!slot || !_activeWheelCtx) return;
+  _activeWheelCtx.lastResult = res;
+  const won = res && res.lottery_status === "won" && res.coupon;
+  const prizeName = won
+    ? (lang === "zh" ? (res.coupon.prize_name_zh || res.coupon.prize_name_ru) : (res.coupon.prize_name_ru || res.coupon.prize_name_zh))
+    : (lang === "zh" ? "谢谢参与，下次好运！" : "Удачи в следующий раз!");
+  const headTxt = won
+    ? (lang === "zh" ? "★ 恭喜获得 ★" : "★ Поздравляем! ★")
+    : (lang === "zh" ? "差一点就中了" : "Почти получилось!");
+  const ctaTxt = won
+    ? (lang === "zh" ? "显示核销码" : "Показать купон")
+    : (lang === "zh" ? "我知道了" : "Закрыть");
+  const remain = Math.max(0, Number(_activeWheelCtx.chances || 0));
+  const remainHtml = remain > 0
+    ? `<div class="wheel-overlay-remain">${lang === "zh" ? `还有 <b>${remain}</b> 次抽奖机会` : `Осталось вращений: <b>${remain}</b>`}</div>
+       <button type="button" class="wheel-overlay-again" onclick="closeWheelOverlay()">${escHtml(lang === "zh" ? "再抽一次" : "Крутить ещё")}</button>`
+    : "";
+
+  const giftSvg = won
+    ? `<svg width="58" height="58" viewBox="0 0 24 24" fill="none" stroke="${_activeWheelCtx.isVip ? "#F5D06F" : "#EA580C"}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="margin:6px auto 10px;display:block;"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg>`
+    : `<svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="margin:6px auto 10px;display:block;"><circle cx="12" cy="12" r="10"/><path d="M8 15s1.5-2 4-2 4 2 4 2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>`;
+
+  slot.innerHTML = `
+    <div class="wheel-overlay-backdrop">
+      <div class="wheel-overlay-card">
+        <div class="wheel-overlay-title">${escHtml(headTxt)}</div>
+        ${giftSvg}
+        <div style="font-size:17px;font-weight:900;margin-bottom:16px;line-height:1.35;">${escHtml(prizeName)}</div>
+        <button type="button" class="wheel-overlay-cta" onclick="${won ? "showWonCouponFromWheel()" : "closeWheelOverlay(); closeWheelLotteryModal();"}">${escHtml(ctaTxt)}</button>
+        ${remainHtml}
+      </div>
+      <button type="button" class="wheel-overlay-close-circle" onclick="closeWheelOverlay(); closeWheelLotteryModal();" aria-label="关闭">✕</button>
+    </div>
+  `;
+}
+
+function showWonCouponFromWheel() {
+  const ctx = _activeWheelCtx;
+  closeWheelOverlay();
+  closeWheelLotteryModal();
+  if (ctx && ctx.channel === "member_recharge" && typeof openMemberCouponsModal === "function") {
+    openMemberCouponsModal();
+    return;
+  }
+  openLotteryModal();
+}
+
+async function spinActiveWheel() {
+  if (isDrawing || !_activeWheelCtx) return;
+  if (Number(_activeWheelCtx.chances || 0) <= 0) {
+    renderWheelChances();
+    return;
+  }
   isDrawing = true;
   const t = I18N[lang];
-  const parentBox = btnEl ? btnEl.parentElement : null;
-  const slices = buildWheelSlices();
-
-  if (parentBox) {
-    parentBox.innerHTML = `
-      <div class="spin-box">
-        <div style="font-size:14px;font-weight:800;color:#B45309;margin-bottom:4px;">${t.spinTitle}</div>
-        <div class="wheel-wrap">
-          <div class="wheel-pointer"></div>
-          <canvas id="activeWheelCanvas" class="wheel-canvas" width="276" height="276"></canvas>
-        </div>
-      </div>
-    `;
-  } else if (btnEl) {
-    btnEl.disabled = true;
-    btnEl.textContent = t.drawing;
+  const ctx = _activeWheelCtx;
+  // 会员充值多次机会：已抽过的流水不可再用，切换到服务端返回的下一条待抽流水
+  if (ctx.channel === "member_recharge" && ctx.usedTxIds.includes(Number(ctx.txId))) {
+    const nextId = Number((typeof memberState !== "undefined" && memberState?.pending_recharge_lottery?.id) || 0);
+    if (nextId && !ctx.usedTxIds.includes(nextId)) ctx.txId = nextId;
+  }
+  const goBtn = document.getElementById("wheelGoBtn");
+  if (goBtn) {
+    goBtn.disabled = true;
+    goBtn.textContent = "...";
   }
 
-  const canvas = document.getElementById("activeWheelCanvas");
-  let curRot = 0;
-  let animRaf = null;
+  const canvas = document.getElementById("wheelCanvasNew");
   let spinningFree = true;
-
   const freeLoop = () => {
     if (!spinningFree) return;
-    curRot += 0.24;
-    drawWheelCanvas(canvas, slices, curRot);
-    animRaf = requestAnimationFrame(freeLoop);
+    _wheelCurRot += 0.25;
+    drawNewWheelCanvas(canvas, ctx.slices, _wheelCurRot, ctx.isVip);
+    _wheelAnimRaf = requestAnimationFrame(freeLoop);
   };
   if (canvas) freeLoop();
 
   try {
+    let rpcCall;
+    if (ctx.channel === "member_recharge") {
+      const tok = typeof memberToken !== "undefined" ? memberToken : "";
+      rpcCall = callRpc("draw_member_recharge_lottery", { p_token: tok, p_tx_id: Number(ctx.txId) });
+    } else if (ctx.channel === "new_customer") {
+      const tok = typeof memberToken !== "undefined" ? (memberToken || "") : "";
+      rpcCall = callRpc("draw_new_customer_lottery", { p_device_token: getOrCreateDeviceToken(), p_member_token: tok });
+    } else {
+      rpcCall = callRpc("draw_lottery", { p_order_no: ctx.orderNo, p_pin: ctx.pin });
+    }
+
     const [res] = await Promise.all([
-      callRpc("draw_lottery", { p_order_no: orderNo, p_pin: pin }),
-      new Promise(r => setTimeout(r, 900))
+      rpcCall,
+      new Promise(r => setTimeout(r, 950))
     ]);
 
     spinningFree = false;
-    if (animRaf) cancelAnimationFrame(animRaf);
+    if (_wheelAnimRaf) cancelAnimationFrame(_wheelAnimRaf);
 
     if (!res || !res.ok) {
       let msg = t.errGeneric;
@@ -1138,51 +1473,87 @@ async function triggerDraw(orderNo, pin, btnEl, inSuccessBox) {
       if (res && res.error === "BELOW_THRESHOLD") msg = t.errBelowThreshold(res.min_amount || lotteryMinAmount);
       alert(msg);
       isDrawing = false;
-      await syncMyOrders();
-      if (inSuccessBox) await refreshSuccessLotteryBox();
+      if (goBtn) { goBtn.disabled = false; goBtn.textContent = "GO"; }
       return;
+    }
+
+    if (ctx.channel === "new_customer") {
+      try {
+        localStorage.setItem(NEW_CUST_DRAWN_KEY, "1");
+        if (res.lottery_status === "won" && res.coupon) {
+          localStorage.setItem(NEW_CUST_COUPON_KEY, JSON.stringify(res.coupon));
+        }
+      } catch (e) {}
     }
 
     if (canvas) {
       const targetKey = (res.lottery_status === "won" && res.coupon) ? res.coupon.prize_name_zh : "__LOSE__";
-      let targetIdx = slices.findIndex(s => s.key === targetKey);
+      let targetIdx = ctx.slices.findIndex(s => s.key === targetKey);
       if (targetIdx < 0) targetIdx = 0;
 
-      const step = (Math.PI * 2) / slices.length;
+      const step = (Math.PI * 2) / ctx.slices.length;
       const targetBase = -Math.PI / 2 - (targetIdx + 0.5) * step;
-      const delta = ((targetBase - curRot) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+      const delta = ((targetBase - _wheelCurRot) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
       const jitter = (Math.random() - 0.5) * step * 0.45;
-      const startRot = curRot;
+      const startRot = _wheelCurRot;
       const endRot = startRot + Math.PI * 2 * 4 + delta + jitter;
 
       await new Promise(resolve => {
         const startTs = performance.now();
-        const dur = 2400;
+        const dur = 2500;
         const stepFn = (now) => {
           const p = Math.min(1, (now - startTs) / dur);
           const ease = 1 - Math.pow(1 - p, 3);
-          drawWheelCanvas(canvas, slices, startRot + (endRot - startRot) * ease);
+          _wheelCurRot = startRot + (endRot - startRot) * ease;
+          drawNewWheelCanvas(canvas, ctx.slices, _wheelCurRot, ctx.isVip);
           if (p < 1) requestAnimationFrame(stepFn);
           else resolve();
         };
         requestAnimationFrame(stepFn);
       });
-      await new Promise(r => setTimeout(r, 550));
+      await new Promise(r => setTimeout(r, 380));
     }
 
     isDrawing = false;
-    await Promise.all([syncMyOrders(), loadPoolShowcase()]);
-    if (inSuccessBox) {
-      await refreshSuccessLotteryBox();
+    if (goBtn) { goBtn.disabled = false; goBtn.textContent = "GO"; }
+
+    // 抽奖成功：先本地扣减 1 次，会员充值再以服务端最新 chances 校准
+    ctx.chances = Math.max(0, Number(ctx.chances || 0) - 1);
+    if (ctx.channel === "member_recharge") {
+      ctx.usedTxIds.push(Number(ctx.txId));
+      if (typeof refreshMemberDashboard === "function") {
+        try {
+          await refreshMemberDashboard({ silent: true, includeTx: true });
+        } catch (e) {
+          console.warn("refreshMemberDashboard after draw failed:", (e && (e.error || e.message)) || e);
+        }
+        const prl = (typeof memberState !== "undefined" && memberState) ? memberState.pending_recharge_lottery : null;
+        if (prl && prl.id && !ctx.usedTxIds.includes(Number(prl.id))) {
+          ctx.txId = Number(prl.id);
+          if (typeof getMemberRechargeLotteryChances === "function") ctx.chances = getMemberRechargeLotteryChances();
+        } else if (!prl || !prl.id) {
+          ctx.chances = 0;
+        }
+      }
+    }
+    renderWheelChances();
+    showWheelResultOverlay(res);
+
+    if (ctx.channel !== "member_recharge") {
+      await Promise.all([syncMyOrders(), loadPoolShowcase()]);
+      if (typeof refreshSuccessLotteryBox === "function") refreshSuccessLotteryBox();
     }
   } catch (e) {
     spinningFree = false;
-    if (animRaf) cancelAnimationFrame(animRaf);
+    if (_wheelAnimRaf) cancelAnimationFrame(_wheelAnimRaf);
     isDrawing = false;
+    if (goBtn) { goBtn.disabled = false; goBtn.textContent = "GO"; }
     alert(t.netErr);
-    await syncMyOrders();
-    if (inSuccessBox) await refreshSuccessLotteryBox();
   }
+}
+
+async function triggerDraw(orderNo, pin) {
+  return openWheelLotteryModal({ channel: "order", orderNo, pin });
 }
 
 async function recoverOrderByInputs(orderInputId, pinInputId, msgElId) {

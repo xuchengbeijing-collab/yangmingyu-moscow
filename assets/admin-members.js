@@ -6,12 +6,17 @@ let activeAdjustTxType = "recharge"; // recharge | consume | refund | adjust
 let editingMemberId = null;
 
 function generateDefaultMemberNo() {
-  const now = new Date();
-  const y = String(now.getFullYear()).slice(-2);
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  const rnd = String(Math.floor(1000 + Math.random() * 9000));
-  return `VIP${y}${m}${d}-${rnd}`;
+  let maxSeq = 0;
+  if (Array.isArray(adminMembersList)) {
+    for (const m of adminMembersList) {
+      const match = /^VIP88(\d+)$/i.exec(String(m?.member_no || "").trim());
+      if (match) {
+        const n = parseInt(match[1], 10);
+        if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+      }
+    }
+  }
+  return `VIP88${String(maxSeq + 1).padStart(2, "0")}`;
 }
 
 function setMemberFilter(mode) {
@@ -158,15 +163,40 @@ function renderMembersList() {
 
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <button type="button" class="btn btn-green" style="padding:6px 12px;font-size:12.5px;" onclick="openMemberAdjustModal(${m.id}, 'recharge')">${pencilIcon("wallet", true)} 充值</button>
+          <button type="button" class="btn btn-amber" style="padding:6px 12px;font-size:12.5px;" onclick="openMemberCouponModal(${m.id})" ${isFrozen ? "disabled" : ""}>${pencilIcon("ticket", true)} 赠送奖券</button>
           <button type="button" class="btn btn-gray" style="padding:6px 12px;font-size:12.5px;" onclick="openMemberTxModal(${m.id})">${pencilIcon("calendar", true)} 消费记录</button>
-          <button type="button" class="btn btn-amber" style="padding:6px 11px;font-size:12px;" onclick="openMemberFirstLoginWindow(${m.id})" ${isFrozen ? "disabled" : ""}>${isActivated ? "重置密码(10分)" : "开启10分钟首登"}</button>
-          <button type="button" class="btn ${onlinePayOn ? 'btn-gray' : 'btn-blue'}" style="padding:6px 11px;font-size:12px;" onclick="toggleMemberOnlinePay(${m.id}, ${!onlinePayOn})" ${(!onlinePayOn && !isActivated) || isFrozen ? 'disabled title="顾客须先完成首登并修改默认密码后才可开启线上消费"' : ""}>${onlinePayOn ? "关闭线上消费" : "开启线上消费"}</button>
-          <button type="button" class="btn btn-blue" style="padding:6px 12px;font-size:12.5px;" onclick="openEditMemberModal(${m.id})">${pencilIcon("edit", true)} 编辑</button>
-          <button type="button" class="btn btn-red" style="padding:6px 12px;font-size:12.5px;" onclick="deleteMember(${m.id})">${pencilIcon("trash", true)} 删除</button>
+          <div class="member-more-wrap">
+            <button type="button" class="btn btn-gray" style="padding:6px 12px;font-size:12.5px;" onclick="toggleMemberActionMenu(${m.id}, event)">${pencilIcon("settings", true)} 管理 ▾</button>
+            <div class="member-more-menu" id="memberMoreMenu_${m.id}" onclick="event.stopPropagation()">
+              <button type="button" class="member-more-item" onclick="closeAllMemberActionMenus();openMemberFirstLoginWindow(${m.id})" ${isFrozen ? "disabled" : ""}>${pencilIcon("key", true)} ${isActivated ? "重置密码 (10分)" : "开启10分钟首登"}</button>
+              <button type="button" class="member-more-item" onclick="closeAllMemberActionMenus();toggleMemberOnlinePay(${m.id}, ${!onlinePayOn})" ${(!onlinePayOn && !isActivated) || isFrozen ? 'disabled title="顾客须先完成首登并修改默认密码后才可开启线上消费"' : ""}>${pencilIcon("shield", true)} ${onlinePayOn ? "关闭线上消费" : "开启线上消费"}</button>
+              <button type="button" class="member-more-item" onclick="closeAllMemberActionMenus();openEditMemberModal(${m.id})">${pencilIcon("edit", true)} 编辑信息</button>
+              ${typeof isOwner === "function" && isOwner() ? `<button type="button" class="member-more-item" onclick="closeAllMemberActionMenus();openMemberAdjustModal(${m.id}, 'adjust')">${pencilIcon("wallet", true)} 期初/店主调账</button>` : ""}
+              <button type="button" class="member-more-item danger" onclick="closeAllMemberActionMenus();deleteMember(${m.id})">${pencilIcon("trash", true)} 删除会员</button>
+            </div>
+          </div>
         </div>
       </div>
     `;
   }).join("");
+}
+
+function closeAllMemberActionMenus() {
+  document.querySelectorAll(".member-more-menu.open").forEach(el => el.classList.remove("open"));
+}
+
+function toggleMemberActionMenu(memberId, event) {
+  if (event) event.stopPropagation();
+  const menu = document.getElementById(`memberMoreMenu_${memberId}`);
+  if (!menu) return;
+  const wasOpen = menu.classList.contains("open");
+  closeAllMemberActionMenus();
+  if (!wasOpen) menu.classList.add("open");
+}
+
+if (typeof document !== "undefined" && !window.__memberMoreMenuBound) {
+  window.__memberMoreMenuBound = true;
+  document.addEventListener("click", () => closeAllMemberActionMenus());
 }
 
 function openAddMemberModal() {
@@ -179,18 +209,40 @@ function openAddMemberModal() {
   document.getElementById("mFormDiscount").value = "100";
   document.getElementById("mFormStatus").value = "active";
 
-  // 开卡首充：没有充值 / 赠送权限的运营看不到对应输入框
+  // 开卡首充：没有充值 / 赠送权限的运营看不到对应输入框；店主可切换为“期初余额导入（不计入营收）”
+  const ownerFlag = typeof isOwner === "function" && isOwner();
   const canRecharge = typeof hasPerm !== "function" || hasPerm("members_recharge");
   const canGift = typeof hasPerm !== "function" || hasPerm("members_gift");
   const initWrap = document.getElementById("mFormInitRechargeWrap");
-  if (initWrap) initWrap.style.display = (canRecharge || canGift) ? "block" : "none";
+  if (initWrap) initWrap.style.display = (ownerFlag || canRecharge || canGift) ? "block" : "none";
+  const modeWrap = document.getElementById("mFormInitModeWrap");
+  const modeSel = document.getElementById("mFormInitMode");
+  if (modeWrap) modeWrap.style.display = ownerFlag ? "block" : "none";
+  if (modeSel) modeSel.value = "recharge";
   const initAmtEl = document.getElementById("mFormInitAmount");
   const initGiftEl = document.getElementById("mFormInitGift");
   initAmtEl.value = "";
   initGiftEl.value = "";
-  if (initAmtEl.parentElement) initAmtEl.parentElement.style.display = canRecharge ? "" : "none";
-  if (initGiftEl.parentElement) initGiftEl.parentElement.style.display = canGift ? "" : "none";
+  onMemberFormInitModeChange();
   document.getElementById("memberFormModal").classList.add("open");
+}
+
+function onMemberFormInitModeChange() {
+  const modeSel = document.getElementById("mFormInitMode");
+  const isInitMode = modeSel && modeSel.value === "init" && typeof isOwner === "function" && isOwner();
+  const canRecharge = typeof hasPerm !== "function" || hasPerm("members_recharge");
+  const canGift = typeof hasPerm !== "function" || hasPerm("members_gift");
+  const lbl = document.getElementById("mFormInitAmountLabel");
+  const initAmtEl = document.getElementById("mFormInitAmount");
+  const initGiftEl = document.getElementById("mFormInitGift");
+  if (lbl) lbl.textContent = isInitMode ? "期初导入余额 (₽)（不计营收）" : "充值金额 (₽)";
+  if (initAmtEl && initAmtEl.parentElement) {
+    initAmtEl.parentElement.style.display = (isInitMode || canRecharge) ? "" : "none";
+  }
+  if (initGiftEl && initGiftEl.parentElement) {
+    initGiftEl.parentElement.style.display = (!isInitMode && canGift) ? "" : "none";
+    if (isInitMode) initGiftEl.value = "";
+  }
 }
 
 function openEditMemberModal(memberId) {
@@ -256,8 +308,24 @@ async function saveMemberForm() {
 
   const initAmt = Number(document.getElementById("mFormInitAmount").value || 0);
   const initGift = Number(document.getElementById("mFormInitGift").value || 0);
+  const initMode = document.getElementById("mFormInitMode")?.value === "init" ? "init" : "recharge";
 
-  if (newMember && newMember.id && (initAmt > 0 || initGift > 0)) {
+  if (newMember && newMember.id && initMode === "init" && initAmt > 0) {
+    const initRes = await authFetch(`${SUPABASE_URL}/rpc/owner_init_member_balance`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({
+        p_member_id: newMember.id,
+        p_amount: Math.max(0, initAmt),
+        p_mode: "set",
+        p_note: "老系统期初余额导入（不计入营收）"
+      })
+    });
+    const initData = await initRes.json().catch(() => ({}));
+    if (!initRes.ok || !initData.ok) {
+      alert(`会员已创建，但期初余额初始化失败：${initData.error || initData.message || initRes.status}`);
+    }
+  } else if (newMember && newMember.id && (initAmt > 0 || initGift > 0)) {
     const adjRes = await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {
       method: "POST",
       headers: HEADERS,
@@ -269,12 +337,13 @@ async function saveMemberForm() {
         p_payment_method: "",
         p_order_no: "",
         p_note: "开卡首充",
-        p_operator_email: (authSession && authSession.email) || ""
+        p_operator_email: (authSession && authSession.email) || "",
+        p_is_test: typeof isAdminDebugMode === "function" && isAdminDebugMode()
       })
     });
     const adjData = await adjRes.json().catch(() => ({}));
     if (!adjRes.ok || !adjData.ok) {
-      alert(`会员已创建，但首充入账失败：${adjData.error || adjRes.status}`);
+      alert(`会员已创建，但首充入账失败：${adjData.error || adjData.message || adjRes.status}`);
     }
   }
 
@@ -282,35 +351,140 @@ async function saveMemberForm() {
   await loadMembersAdmin();
 }
 
+function toggleMemberOwnerTools(forceOpen) {
+  if (typeof isOwner === "function" && !isOwner()) {
+    return alert("没有权限：仅店主可使用会员期初初始化工具。");
+  }
+  const drawer = document.getElementById("memberOwnerToolsDrawer");
+  if (!drawer) return;
+  const open = forceOpen !== undefined ? Boolean(forceOpen) : (drawer.style.display === "none");
+  drawer.style.display = open ? "block" : "none";
+}
+
+function parseBatchMemberInitLines(rawText) {
+  const lines = String(rawText || "").split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  const rows = [];
+  const invalid = [];
+  lines.forEach((line, idx) => {
+    const parts = line.split(/[\t,，;；]+/).map(s => s.trim());
+    if (parts.length < 3) {
+      invalid.push(`第 ${idx + 1} 行列数不足（需至少：姓名,手机号,余额）`);
+      return;
+    }
+    const [name, phone, balRaw, discRaw = "", ...noteParts] = parts;
+    const balance = Number(String(balRaw || "").replace(/[^\d.-]/g, ""));
+    const discountRate = discRaw ? Number(discRaw) : 100;
+    const phoneDigits = String(phone || "").replace(/\D/g, "");
+    if (!name || phoneDigits.length < 6 || !Number.isFinite(balance) || balance < 0) {
+      invalid.push(`第 ${idx + 1} 行格式无效（姓名/手机号>=6位/余额>=0）`);
+      return;
+    }
+    rows.push({
+      name,
+      phone,
+      balance,
+      discount_rate: Number.isFinite(discountRate) && discountRate >= 10 && discountRate <= 100 ? discountRate : 100,
+      note: noteParts.join(" ").trim()
+    });
+  });
+  return { rows, invalid };
+}
+
+async function submitBatchMemberInit() {
+  if (typeof isOwner === "function" && !isOwner()) {
+    return alert("没有权限：仅店主可批量初始化会员期初余额。");
+  }
+  const raw = document.getElementById("batchInitMemberLines")?.value || "";
+  const mode = document.getElementById("batchInitMemberMode")?.value === "add" ? "add" : "set";
+  const note = String(document.getElementById("batchInitMemberNote")?.value || "").trim() || "老系统期初余额导入（不计入营收）";
+  const stEl = document.getElementById("batchInitMemberStatus");
+  const { rows, invalid } = parseBatchMemberInitLines(raw);
+  if (invalid.length) {
+    return alert(`发现无效行：\n${invalid.slice(0, 6).join("\n")}`);
+  }
+  if (!rows.length) {
+    return alert("请先粘贴至少一条会员期初数据（姓名, 手机号, 余额）。");
+  }
+  if (!confirm(`确定导入 ${rows.length} 条会员期初余额吗？\n\n本次仅更新会员余额并记录“期初余额导入”，绝不计入营业额与利润。`)) return;
+  if (stEl) stEl.textContent = "正在写入期初余额...";
+  try {
+    const res = await authFetch(`${SUPABASE_URL}/rpc/owner_batch_init_members`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({ p_rows: rows, p_mode: mode, p_note: note })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      const msg = data.error || data.message || `HTTP ${res.status}`;
+      if (stEl) stEl.textContent = `导入失败：${msg}`;
+      return alert(`批量导入失败：${msg}`);
+    }
+    const summary = `完成：新建 ${data.created_count || 0} 人，更新 ${data.updated_count || 0} 人，跳过 ${data.skipped_count || 0} 人（未计入营收）`;
+    if (stEl) stEl.textContent = summary;
+    document.getElementById("batchInitMemberLines").value = "";
+    alert(summary);
+    await loadMembersAdmin(true);
+  } catch (e) {
+    if (stEl) stEl.textContent = "网络异常，导入失败";
+    alert("网络异常，批量导入失败");
+  }
+}
+
+function onMemberAdjustModeChange() {
+  if (activeAdjustTxType !== "adjust") return;
+  const mode = document.getElementById("adjInitModeSelect")?.value === "add" ? "add" : "set";
+  const lbl = document.getElementById("adjAmountLabel");
+  const inp = document.getElementById("adjAmountInput");
+  if (lbl) lbl.textContent = mode === "set" ? "目标期初余额 (₽)（不计入营收）" : "增减调整金额 (₽)（正加负减，不计营收）";
+  if (inp) {
+    if (mode === "set") inp.setAttribute("min", "0");
+    else inp.removeAttribute("min");
+  }
+}
+
 function openMemberAdjustModal(memberId, txType) {
   const m = adminMembersList.find(x => x.id === memberId);
   if (!m) return;
+  if (txType === "adjust" && typeof isOwner === "function" && !isOwner()) {
+    return alert("没有权限：会员期初余额与调账仅限店主操作。");
+  }
   activeAdjustMemberId = memberId;
   activeAdjustTxType = txType;
 
   const isRecharge = txType === "recharge";
+  const isAdjust = txType === "adjust";
   document.getElementById("adjustModalTitle").textContent = isRecharge
     ? `会员充值 · ${m.name}`
-    : `消费扣款 · ${m.name}`;
+    : (isAdjust ? `期初余额 / 店主调账 · ${m.name}` : `消费扣款 · ${m.name}`);
   document.getElementById("adjustMemberSummary").textContent = `卡号 ${m.member_no || `#${m.id}`} · 当前剩余：${Number(m.balance || 0)} ₽${Number(m.discount_rate || 100) < 100 ? ` · 专享 ${(Number(m.discount_rate) / 10).toFixed(Number(m.discount_rate) % 10 === 0 ? 0 : 1)} 折` : ""}`;
 
   const canRecharge = typeof hasPerm !== "function" || hasPerm("members_recharge");
   const canGift = typeof hasPerm !== "function" || hasPerm("members_gift");
-  document.getElementById("adjAmountLabel").textContent = isRecharge
-    ? (canRecharge ? "实收充值金额 (₽)" : "实收充值金额 (₽)（无充值权限，仅可赠送）")
-    : "本次扣款金额 (₽)";
+  const initModeWrap = document.getElementById("adjInitModeWrap");
+  if (initModeWrap) initModeWrap.style.display = isAdjust ? "block" : "none";
+  const initModeSel = document.getElementById("adjInitModeSelect");
+  if (initModeSel) initModeSel.value = "set";
+
   const adjAmountEl = document.getElementById("adjAmountInput");
-  adjAmountEl.value = "";
+  adjAmountEl.value = isAdjust ? String(Number(m.balance || 0)) : "";
   adjAmountEl.disabled = isRecharge && !canRecharge;
+  if (isAdjust) {
+    onMemberAdjustModeChange();
+  } else {
+    adjAmountEl.setAttribute("min", "0");
+    document.getElementById("adjAmountLabel").textContent = isRecharge
+      ? (canRecharge ? "实收充值金额 (₽)" : "实收充值金额 (₽)（无充值权限，仅可赠送）")
+      : "本次扣款金额 (₽)";
+  }
   document.getElementById("adjGiftWrap").style.display = (isRecharge && canGift) ? "block" : "none";
   document.getElementById("adjGiftInput").value = "";
-  document.getElementById("adjOrderNoWrap").style.display = isRecharge ? "none" : "block";
+  document.getElementById("adjOrderNoWrap").style.display = (!isRecharge && !isAdjust) ? "block" : "none";
   document.getElementById("adjOrderNoInput").value = "";
-  document.getElementById("adjNoteInput").value = "";
+  document.getElementById("adjNoteInput").value = isAdjust ? "老系统期初余额导入（不计入营收）" : "";
 
   const origWrap = document.getElementById("adjOrigPriceWrap");
   if (origWrap) {
-    origWrap.style.display = !isRecharge && Number(m.discount_rate || 100) < 100 ? "block" : "none";
+    origWrap.style.display = (!isRecharge && !isAdjust && Number(m.discount_rate || 100) < 100) ? "block" : "none";
     document.getElementById("adjOrigPriceInput").value = "";
   }
 
@@ -480,8 +654,8 @@ async function openMemberFirstLoginWindow(memberId) {
   if (!m) return;
   const isActivated = m.must_change_password === false;
   const msg = isActivated
-    ? `确定为会员「${m.name}」重置密码并开启 10 分钟首次登录窗口？\n（原密码与旧登录状态将失效，顾客需用手机号后 6 位登录并重新设置个人密码，同时线上消费将自动关闭直到改密后重开）`
-    : `确定为会员「${m.name}」开启 10 分钟首次登录窗口？\n（顾客将在 10 分钟内使用手机号 + 手机号后 6 位登录并修改个人密码）`;
+    ? `确定为会员「${m.name}」重置密码并开启 10 分钟首次登录窗口？\n（原密码与旧登录状态将失效，顾客需用手机号后 6 位登录并重新设置个人密码，改密完成后将自动重新开启线上消费）`
+    : `确定为会员「${m.name}」开启 10 分钟首次登录窗口？\n（顾客将在 10 分钟内使用手机号 + 手机号后 6 位登录并修改个人密码，改密完成后自动开启线上消费）`;
   if (!confirm(msg)) return;
 
   const res = await authFetch(`${SUPABASE_URL}/rpc/staff_open_member_first_login`, {
@@ -579,6 +753,36 @@ async function submitMemberAdjust() {
     return;
   }
 
+  if (activeAdjustTxType === "adjust") {
+    if (typeof isOwner === "function" && !isOwner()) {
+      return alert("没有权限：仅店主可初始化/调整会员期初余额");
+    }
+    const mode = document.getElementById("adjInitModeSelect")?.value === "add" ? "add" : "set";
+    if (!Number.isFinite(amount) || (mode === "set" && amount < 0) || (mode === "add" && amount === 0)) {
+      return alert(mode === "set" ? "请输入有效的非负期初目标余额" : "请输入非 0 的调账金额");
+    }
+    const res = await authFetch(`${SUPABASE_URL}/rpc/owner_init_member_balance`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({
+        p_member_id: activeAdjustMemberId,
+        p_amount: amount,
+        p_mode: mode,
+        p_note: note || "老系统期初余额导入（不计入营收）"
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      return alert(`操作失败：${data.error || data.message || res.status}`);
+    }
+    closeMemberAdjustModal();
+    await loadMembersAdmin(true);
+    return;
+  }
+
+  const isDbg = typeof isAdminDebugMode === "function" && isAdminDebugMode();
+  const finalNote = note || (isDbg ? "调试充值" : "");
+
   const res = await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {
     method: "POST",
     headers: HEADERS,
@@ -589,8 +793,9 @@ async function submitMemberAdjust() {
       p_gift_amount: gift,
       p_payment_method: payMethod,
       p_order_no: orderNo,
-      p_note: note,
-      p_operator_email: (authSession && authSession.email) || ""
+      p_note: finalNote,
+      p_operator_email: (authSession && authSession.email) || "",
+      p_is_test: isDbg
     })
   });
   const data = await res.json().catch(() => ({}));
@@ -610,7 +815,9 @@ async function openMemberTxModal(memberId) {
   document.getElementById("memberTxModal").classList.add("open");
 
   try {
-    const res = await authFetch(`${SUPABASE_URL}/member_transactions?member_id=eq.${memberId}&select=*&order=created_at.desc&limit=100`, { headers: HEADERS });
+    const oneYearAgo = new Date();
+    oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
+    const res = await authFetch(`${SUPABASE_URL}/member_transactions?member_id=eq.${memberId}&created_at=gte.${encodeURIComponent(oneYearAgo.toISOString())}&select=*&order=created_at.desc&limit=100`, { headers: HEADERS });
     const rows = await res.json();
     if (!Array.isArray(rows) || rows.length === 0) {
       tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:16px;">暂无充值或消费记录</td></tr>`;
@@ -625,8 +832,11 @@ async function openMemberTxModal(memberId) {
     tbody.innerHTML = rows.map(tx => {
       const amt = Number(tx.amount || 0);
       const gift = Number(tx.gift_amount || 0);
-      const sign = tx.tx_type === "consume" ? "-" : "+";
-      const amtColor = tx.tx_type === "consume" ? "#B91C1C" : "#15803D";
+      const sign = tx.tx_type === "consume" ? "-" : (amt < 0 ? "" : "+");
+      const amtColor = (tx.tx_type === "consume" || amt < 0) ? "#B91C1C" : "#15803D";
+      const badgeHtml = (tx.tx_type === "adjust" && tx.payment_method === "期初余额导入")
+        ? `<span class="tag" style="background:#EFF6FF;color:#1D4ED8;">期初导入</span>`
+        : (typeLabel[tx.tx_type] || escHtml(tx.tx_type));
       const detailParts = [];
       if (tx.payment_method) detailParts.push(tx.payment_method);
       if (tx.order_no) detailParts.push(`单号 ${tx.order_no}`);
@@ -634,7 +844,7 @@ async function openMemberTxModal(memberId) {
       return `
         <tr>
           <td style="white-space:nowrap;">${formatMoscowDT(tx.created_at)}</td>
-          <td style="white-space:nowrap;">${typeLabel[tx.tx_type] || escHtml(tx.tx_type)}</td>
+          <td style="white-space:nowrap;">${badgeHtml}</td>
           <td style="font-weight:800;color:${amtColor};white-space:nowrap;">
             <div>${sign}${amt} ₽</div>
             ${gift > 0 ? `<div style="font-size:11px;font-weight:600;color:#B45309;">赠 ${gift} ₽</div>` : ""}
@@ -667,4 +877,268 @@ async function deleteMember(memberId) {
     return alert("删除失败，请检查权限或网络");
   }
   await loadMembersAdmin();
+}
+
+// ================= 会员管理：从共享抽奖池赠送优惠券 =================
+let activeCouponMemberId = null;
+let memberCouponPoolPrizes = [];
+let memberCouponOwnedList = [];
+let memberCouponGrantBusy = false;
+
+function formatPrizeTypeBadge(prizeType, prizeValue) {
+  const val = String(prizeValue || "").trim();
+  if (prizeType === "cash") return val ? `直减 ${val} ₽` : "现金抵扣券";
+  if (prizeType === "discount") {
+    const pct = parseFloat(val.replace("%", ""));
+    if (!isNaN(pct) && pct > 0 && pct < 100) {
+      const zhe = Number((pct / 10).toFixed(1));
+      return `${Number.isInteger(zhe) ? zhe : zhe} 折券`;
+    }
+    return val ? `折扣 ${val}` : "折扣券";
+  }
+  if (prizeType === "item") return val ? `赠品：${val}` : "赠品券";
+  return val || prizeType || "优惠券";
+}
+
+async function openMemberCouponModal(memberId) {
+  const m = adminMembersList.find(x => x.id === memberId);
+  if (!m) return;
+  activeCouponMemberId = memberId;
+  const titleEl = document.getElementById("memberCouponModalTitle");
+  const sumEl = document.getElementById("memberCouponSummary");
+  if (titleEl) {
+    titleEl.innerHTML = `${pencilIcon("ticket")} 赠送优惠券 · ${escHtml(m.name)}`;
+  }
+  if (sumEl) {
+    sumEl.textContent = `会员 ${m.name}（${m.member_no || `#${m.id}`} · ${m.phone || "无手机号"}）｜与抽奖池共享同一券池，赠送后立即生效（有效期 30 天），线上点餐自动选用核销（每次限用 1 张），也可线下扫码核销。`;
+  }
+  document.getElementById("memberCouponModal")?.classList.add("open");
+  await loadMemberCouponModalData();
+}
+
+function closeMemberCouponModal() {
+  document.getElementById("memberCouponModal")?.classList.remove("open");
+  activeCouponMemberId = null;
+}
+
+async function loadMemberCouponModalData() {
+  if (!activeCouponMemberId) return;
+  const bodyEl = document.getElementById("memberCouponModalBody");
+  if (bodyEl) {
+    bodyEl.innerHTML = `<div style="text-align:center;color:#64748b;padding:24px 12px;">正在读取共享券池库存与会员持券...</div>`;
+  }
+  try {
+    let prizes = [];
+    let owned = [];
+
+    const poolRpcRes = await authFetch(`${SUPABASE_URL}/rpc/staff_get_coupon_pool_summary`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({})
+    });
+    if (poolRpcRes.ok) {
+      const poolData = await poolRpcRes.json().catch(() => ({}));
+      if (poolData && poolData.ok && Array.isArray(poolData.prizes)) {
+        prizes = poolData.prizes;
+      }
+    } else if (poolRpcRes.status === 404) {
+      // 兼容尚未执行 v30 SQL：回退直接查询 lottery_prizes + coupons(pool)
+      const [pRes, cRes] = await Promise.all([
+        authFetch(`${SUPABASE_URL}/lottery_prizes?select=*&order=active.desc,id.asc`, { headers: HEADERS }),
+        authFetch(`${SUPABASE_URL}/coupons?select=prize_id,status&status=eq.pool&limit=2000`, { headers: HEADERS })
+      ]);
+      const pRows = pRes.ok ? await pRes.json().catch(() => []) : [];
+      const cRows = cRes.ok ? await cRes.json().catch(() => []) : [];
+      const poolMap = {};
+      if (Array.isArray(cRows)) {
+        cRows.forEach(c => {
+          poolMap[c.prize_id] = (poolMap[c.prize_id] || 0) + 1;
+        });
+      }
+      prizes = (Array.isArray(pRows) ? pRows : []).map(p => ({
+        ...p,
+        pool_count: poolMap[p.id] || 0
+      }));
+    }
+
+    const memRpcRes = await authFetch(`${SUPABASE_URL}/rpc/staff_get_member_coupons`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({ p_member_id: activeCouponMemberId })
+    });
+    if (memRpcRes.ok) {
+      const memData = await memRpcRes.json().catch(() => ({}));
+      if (memData && memData.ok && Array.isArray(memData.coupons)) {
+        owned = memData.coupons;
+      }
+    } else if (memRpcRes.status === 404) {
+      const cRes = await authFetch(`${SUPABASE_URL}/coupons?member_id=eq.${activeCouponMemberId}&status=in.(claimed,used)&select=*&order=id.desc&limit=50`, { headers: HEADERS });
+      const rows = cRes.ok ? await cRes.json().catch(() => []) : [];
+      owned = Array.isArray(rows) ? rows : [];
+    }
+
+    memberCouponPoolPrizes = prizes;
+    memberCouponOwnedList = owned;
+    renderMemberCouponModalBody();
+  } catch (e) {
+    if (bodyEl) {
+      bodyEl.innerHTML = `<div style="text-align:center;color:#B91C1C;padding:24px 12px;">读取券池失败，请检查网络后重试。</div>`;
+    }
+  }
+}
+
+function renderMemberCouponModalBody() {
+  const bodyEl = document.getElementById("memberCouponModalBody");
+  if (!bodyEl) return;
+
+  const poolHtml = memberCouponPoolPrizes.length === 0
+    ? `<div style="padding:18px;text-align:center;color:#64748b;background:#F8FAFC;border:1px dashed #CBD5E1;border-radius:10px;">
+         当前抽奖/优惠券池暂无奖项，请先在「会员与活动 → 抽奖管理」添加奖项并生成券码。
+       </div>`
+    : memberCouponPoolPrizes.map(p => {
+        const poolCount = Number(p.pool_count || 0);
+        const maxGrant = Math.min(5, poolCount);
+        const typeBadge = formatPrizeTypeBadge(p.prize_type, p.prize_value);
+        const qtyOptions = maxGrant > 0
+          ? Array.from({ length: maxGrant }, (_, idx) => `<option value="${idx + 1}">${idx + 1} 张</option>`).join("")
+          : `<option value="0">0 张</option>`;
+        return `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid ${poolCount > 0 ? '#E8D8C3' : '#E2E8F0'};background:${poolCount > 0 ? '#FFFDF9' : '#F8FAFC'};border-radius:10px;margin-bottom:8px;${poolCount <= 0 ? 'opacity:0.72;' : ''}">
+            <div style="min-width:180px;flex:1;">
+              <div style="font-weight:800;font-size:14px;color:#2C1E14;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <span>${escHtml(p.name_zh || p.name_ru || `奖项 #${p.id}`)}</span>
+                <span class="tag" style="background:#FEF3C7;color:#92400E;">${escHtml(typeBadge)}</span>
+                ${p.active === false ? `<span class="tag" style="background:#F1F5F9;color:#64748B;">抽奖已停用</span>` : ""}
+              </div>
+              <div style="font-size:12px;color:#64748B;margin-top:4px;">
+                共享券池余量：<b style="color:${poolCount > 0 ? '#15803D' : '#DC2626'};">${poolCount} 张</b>
+                ${p.name_ru && p.name_ru !== p.name_zh ? ` · ${escHtml(p.name_ru)}` : ""}
+              </div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+              <select id="grantCouponQty_${p.id}" style="padding:5px 8px;border:1px solid #DECBB4;border-radius:7px;font-size:12.5px;background:#fff;" ${poolCount <= 0 || memberCouponGrantBusy ? "disabled" : ""}>
+                ${qtyOptions}
+              </select>
+              <button type="button" class="btn ${poolCount > 0 ? 'btn-amber' : 'btn-gray'}" style="padding:6px 12px;font-size:12.5px;" ${poolCount <= 0 || memberCouponGrantBusy ? "disabled" : ""} onclick="grantCouponToMember(${p.id})">
+                ${poolCount > 0 ? `${pencilIcon("gift", true)} 赠送` : "池内无余券"}
+              </button>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+  const nowMs = Date.now();
+  const ownedHtml = memberCouponOwnedList.length === 0
+    ? `<div style="font-size:12.5px;color:#64748B;padding:12px 0;text-align:center;">该会员名下暂无优惠券</div>`
+    : memberCouponOwnedList.slice(0, 30).map(c => {
+        const st = c.effective_status || (
+          (c.status === "used" || c.used_at) ? "used"
+            : (c.expires_at && new Date(c.expires_at).getTime() < nowMs ? "expired"
+              : (c.valid_from && new Date(c.valid_from).getTime() > nowMs ? "pending" : "available"))
+        );
+        const stBadge = st === "available"
+          ? `<span class="tag" style="background:#DCFCE7;color:#15803D;">可使用</span>`
+          : (st === "pending"
+            ? `<span class="tag" style="background:#FEF3C7;color:#B45309;">待生效</span>`
+            : (st === "used"
+              ? `<span class="tag" style="background:#E2E8F0;color:#475569;">已核销</span>`
+              : `<span class="tag" style="background:#FEE2E2;color:#B91C1C;">已过期</span>`));
+        return `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border-bottom:1px dashed #EFE6DA;font-size:12.5px;">
+            <div style="min-width:0;flex:1;">
+              <div style="font-weight:700;color:#2C1E14;">${escHtml(c.prize_name_zh || c.prize_name_ru || c.code)} ${stBadge}</div>
+              <div style="font-size:11.5px;color:#64748B;margin-top:2px;font-family:monospace;word-break:break-all;">
+                ${escHtml(c.code)} · ${c.order_no ? `订单 ${escHtml(c.order_no)}` : "会员赠券"} · 有效期至 ${escHtml(formatMoscowDT(c.expires_at))}
+              </div>
+            </div>
+            ${st === "available" ? `<button type="button" class="btn btn-green" style="padding:4px 9px;font-size:11.5px;" onclick="closeMemberCouponModal();switchTab('scan');inspectCouponRaw('${escHtml(c.code)}')">去核销</button>` : ""}
+          </div>
+        `;
+      }).join("");
+
+  const availCount = memberCouponOwnedList.filter(c => {
+    const st = c.effective_status || (c.status === "used" || c.used_at ? "used" : (c.expires_at && new Date(c.expires_at).getTime() < nowMs ? "expired" : "available"));
+    return st === "available";
+  }).length;
+
+  bodyEl.innerHTML = `
+    <div style="font-size:13px;font-weight:800;color:#2C1E14;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">
+      <span>共享抽奖券池（从池中直接发放）</span>
+      <button type="button" class="btn btn-gray" style="padding:4px 9px;font-size:11.5px;" onclick="closeMemberCouponModal();switchTab('lottery')">去抽奖池补券</button>
+    </div>
+    ${poolHtml}
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid #EFE6DA;">
+      <div style="font-size:13px;font-weight:800;color:#2C1E14;margin-bottom:6px;">
+        该会员当前持券（可用 ${availCount} 张 / 共 ${memberCouponOwnedList.length} 张）
+      </div>
+      <div style="background:#FFFBF5;border:1px solid #EFE6DA;border-radius:10px;padding:2px 8px;">
+        ${ownedHtml}
+      </div>
+    </div>
+  `;
+}
+
+async function grantCouponToMember(prizeId) {
+  if (!activeCouponMemberId || memberCouponGrantBusy) return;
+  const m = adminMembersList.find(x => x.id === activeCouponMemberId);
+  const prize = memberCouponPoolPrizes.find(p => Number(p.id) === Number(prizeId));
+  const qtyEl = document.getElementById(`grantCouponQty_${prizeId}`);
+  const count = Math.max(1, Math.min(5, Number(qtyEl ? qtyEl.value : 1) || 1));
+  if (!prize || Number(prize.pool_count || 0) < count) {
+    return alert("共享券池余量不足，请先在「抽奖管理」中预生成奖券放入券池。");
+  }
+  const tip = `确定从共享券池向会员「${m ? m.name : activeCouponMemberId}」赠送 ${count} 张「${prize.name_zh || prize.name_ru}」吗？\n（赠送后立即生效，有效期 30 天，奖池余量将同步扣减）`;
+  if (!confirm(tip)) return;
+
+  memberCouponGrantBusy = true;
+  renderMemberCouponModalBody();
+  try {
+    let res = await authFetch(`${SUPABASE_URL}/rpc/staff_grant_member_coupon`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({
+        p_member_id: activeCouponMemberId,
+        p_prize_id: Number(prizeId),
+        p_count: count
+      })
+    });
+    // 兼容旧版 v18 的 2 参数签名（仅当 count === 1 时自动回退）
+    if (res.status === 404 && count === 1) {
+      res = await authFetch(`${SUPABASE_URL}/rpc/staff_grant_member_coupon`, {
+        method: "POST",
+        headers: HEADERS,
+        body: JSON.stringify({
+          p_member_id: activeCouponMemberId,
+          p_prize_id: Number(prizeId)
+        })
+      });
+    }
+    if (res.status === 404) {
+      alert("请先在 Supabase SQL Editor 执行 supabase_upgrade_v30_member_coupon_gift_qr.sql");
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data || !data.ok) {
+      const errMap = {
+        POOL_EMPTY: `共享券池余量不足（当前仅剩 ${data?.available ?? 0} 张），请先去抽奖池生成券码。`,
+        FORBIDDEN: "当前账号没有赠送会员优惠券的权限，请联系店主开通。",
+        MEMBER_NOT_FOUND: "未找到该会员记录。",
+        PRIZE_NOT_FOUND: "未找到该奖项。"
+      };
+      alert(`赠送失败：${errMap[data?.error] || data?.error || data?.message || res.status}`);
+      return;
+    }
+    const grantedCount = Number(data.count || 1);
+    const firstCode = data.coupon?.code || "";
+    alert(`已成功向「${m ? m.name : activeCouponMemberId}」赠送 ${grantedCount} 张「${prize.name_zh || prize.name_ru}」${firstCode ? `（券码 ${firstCode}${grantedCount > 1 ? " 等" : ""}）` : ""}！`);
+    await loadMemberCouponModalData();
+    if (typeof loadLotteryAdmin === "function" && typeof prizeList !== "undefined" && prizeList.length > 0) {
+      loadLotteryAdmin();
+    }
+  } catch (e) {
+    alert("网络异常，赠送失败，请重试。");
+  } finally {
+    memberCouponGrantBusy = false;
+    if (activeCouponMemberId) renderMemberCouponModalBody();
+  }
 }

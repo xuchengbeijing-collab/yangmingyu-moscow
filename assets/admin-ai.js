@@ -305,7 +305,7 @@ async function discoverModelsInModal() {
     }
     if (msgEl) { msgEl.style.color = "#15803D"; msgEl.textContent = `✅ 找到 ${data.models.length} 个可用模型，点击即可填入（或保持 auto）`; }
     box.innerHTML = data.models.map(m =>
-      `<button type="button" class="ai-model-pick-btn" onclick="pickDiscoveredModel('${escHtml(m)}')">${escHtml(m)}</button>`
+      `<button type="button" class="ai-model-pick-btn" data-model="${escHtml(m)}" onclick="pickDiscoveredModel(this.dataset.model)">${escHtml(m)}</button>`
     ).join("");
     box.style.display = "flex";
   } catch (e) {

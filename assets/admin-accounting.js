@@ -38,6 +38,7 @@ const EXPENSE_CATEGORIES = [
 ];
 
 const INCOME_CATEGORIES = [
+  "会员会费/充值",
   "堂食补充/包桌",
   "外卖平台结算",
   "团餐/对公转账",
@@ -2193,7 +2194,8 @@ function getAccExpiredSignature(status) {
 }
 
 function csvEscapeCell(val) {
-  const s = String(val ?? "");
+  let s = String(val ?? "");
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   if (/[",\r\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
   return s;
 }
@@ -2643,32 +2645,38 @@ function renderAccountingLedger() {
   const kwVal = (document.getElementById("ledgerSearchInput")?.value || "").trim();
   const showArchCard = Boolean(accCurrentLedgerArchive && typeVal !== "income" && testFilterVal !== "test");
 
-  let expRub = 0, incRub = 0, cnyExpOrig = 0;
+  let expRubOrig = 0, expCnyOrig = 0, incRubOrig = 0, incCnyOrig = 0;
   rows.forEach(r => {
-    if (r.entry_type === "income") incRub += Number(r.amount_rub || 0);
-    else {
-      expRub += Number(r.amount_rub || 0);
-      if (r.currency === "CNY") cnyExpOrig += Number(r.original_amount || 0);
+    const isCny = String(r.currency || "RUB").toUpperCase() === "CNY";
+    const origAmt = Number(r.original_amount !== undefined && r.original_amount !== null ? r.original_amount : r.amount_rub || 0);
+    if (r.entry_type === "income") {
+      if (isCny) incCnyOrig += origAmt;
+      else incRubOrig += origAmt;
+    } else {
+      if (isCny) expCnyOrig += origAmt;
+      else expRubOrig += origAmt;
     }
   });
   if (showArchCard && !kwVal && curVal === "all") {
     if (catFilterVal === "all") {
-      expRub += Number(accCurrentLedgerArchive.total_expense_rub || 0);
-      cnyExpOrig += Number(accCurrentLedgerArchive.expense_cny_orig || 0);
+      expRubOrig += Number(accCurrentLedgerArchive.expense_rub_orig || 0);
+      expCnyOrig += Number(accCurrentLedgerArchive.expense_cny_orig || 0);
     } else {
       const hit = (accCurrentLedgerArchive.category_breakdown || []).find(c => c.category === catFilterVal);
       if (hit) {
-        expRub += Number(hit.amount_rub || 0);
-        cnyExpOrig += Number(hit.cny_orig || 0);
+        expRubOrig += Number(hit.rub_orig || 0);
+        expCnyOrig += Number(hit.cny_orig || 0);
       }
     }
   }
-  const elExp = document.getElementById("ledgerKpiExp");
-  const elInc = document.getElementById("ledgerKpiInc");
-  const elCny = document.getElementById("ledgerKpiCny");
-  if (elExp) elExp.textContent = fmtRub(expRub);
-  if (elInc) elInc.textContent = fmtRub(incRub);
-  if (elCny) elCny.textContent = `${fmtMoney(cnyExpOrig)} ¥`;
+  const elExpRub = document.getElementById("ledgerKpiExpRub");
+  const elExpCny = document.getElementById("ledgerKpiExpCny");
+  const elIncRub = document.getElementById("ledgerKpiIncRub");
+  const elIncCny = document.getElementById("ledgerKpiIncCny");
+  if (elExpRub) elExpRub.textContent = fmtRub(expRubOrig);
+  if (elExpCny) elExpCny.textContent = `¥ ${Number(expCnyOrig).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (elIncRub) elIncRub.textContent = fmtRub(incRubOrig);
+  if (elIncCny) elIncCny.textContent = `¥ ${Number(incCnyOrig).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const listEl = document.getElementById("accLedgerList");
   if (!listEl) return;
@@ -2703,8 +2711,19 @@ function renderAccountingLedger() {
 
   const renderSingleLedgerRowHtml = r => {
     const isInc = r.entry_type === "income";
-    const origBadge = r.currency === "CNY"
-      ? `<span style="font-size:12px;color:#786452;">(${fmtMoney(r.original_amount)} ¥ × ${r.fx_rate})</span>`
+    const isCny = String(r.currency || "RUB").toUpperCase() === "CNY";
+    const origAmt = Number(r.original_amount !== undefined && r.original_amount !== null ? r.original_amount : r.amount_rub || 0);
+    const primaryAmtStr = isCny
+      ? `${isInc ? "+" : "-"}¥ ${origAmt.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+      : `${isInc ? "+" : "-"}${fmtRub(origAmt)}`;
+    const primaryColor = isCny
+      ? (isInc ? "#0F766E" : "#9F1239")
+      : (isInc ? "#15803D" : "#B91C1C");
+    const curPill = isCny
+      ? `<span class="ai-sketch-chip" style="background:#ECFDF5;color:#0F766E;border-color:#99F6E4;font-weight:700;">RMB</span>`
+      : `<span class="ai-sketch-chip" style="background:#FFFBEB;color:#92400E;border-color:#FDE68A;font-weight:700;">RUB</span>`;
+    const rateNote = isCny && Number(r.fx_rate || 0) > 0
+      ? `<span style="font-size:11.5px;color:#786452;">记账汇率 1¥=${r.fx_rate}₽</span>`
       : "";
     const qtyVal = normalizeAccQuantity(r.quantity);
     const unitStr = String(r.unit || "").trim();
@@ -2718,6 +2737,7 @@ function renderAccountingLedger() {
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             ${r.is_test ? `<span class="debug-inline-badge">${accIco("flask", "ui-ico sm")} 调试</span>` : ""}
             <span class="acc-type-pill ${isInc ? "inc" : "exp"}">${isInc ? "收入" : "支出"}</span>
+            ${curPill}
             <strong style="font-size:14.5px;color:#2C1E14;">${escHtml(r.title || r.category)}</strong>
             ${qtyChip}
             ${upStr ? `<span class="acc-unit-price">(${escHtml(upStr)})</span>` : ""}
@@ -2732,8 +2752,8 @@ function renderAccountingLedger() {
         <div class="acc-ledger-right">
           ${r.proof_url ? `<img src="${escHtml(safeHttpUrl(r.proof_url))}" onclick="openAccImagePreview('${escHtml(safeHttpUrl(r.proof_url))}')" style="height:40px;width:40px;object-fit:cover;border-radius:6px;border:1px solid #DECBB4;cursor:zoom-in;" title="点击看原图" />` : ""}
           <div style="text-align:right;">
-            <div style="font-size:16px;font-weight:800;color:${isInc ? "#15803D" : "#B91C1C"};">${isInc ? "+" : "-"}${fmtRub(r.amount_rub)}</div>
-            ${origBadge}
+            <div style="font-size:16px;font-weight:800;color:${primaryColor};">${primaryAmtStr}</div>
+            ${rateNote}
           </div>
           ${canEdit ? `
             <div style="display:flex;gap:5px;">
@@ -2759,19 +2779,31 @@ function renderAccountingLedger() {
     });
     const first = g.rows[0];
     const isExpanded = accExpandedLedgerBatches.has(g.groupKey);
-    let bExp = 0, bInc = 0;
+    let bExpRub = 0, bExpCny = 0, bIncRub = 0, bIncCny = 0;
     g.rows.forEach(r => {
-      if (r.entry_type === "income") bInc += Number(r.amount_rub || 0);
-      else bExp += Number(r.amount_rub || 0);
+      const isCny = String(r.currency || "RUB").toUpperCase() === "CNY";
+      const origAmt = Number(r.original_amount !== undefined && r.original_amount !== null ? r.original_amount : r.amount_rub || 0);
+      if (r.entry_type === "income") {
+        if (isCny) bIncCny += origAmt;
+        else bIncRub += origAmt;
+      } else {
+        if (isCny) bExpCny += origAmt;
+        else bExpRub += origAmt;
+      }
     });
+    const bExp = bExpRub + bExpCny;
+    const bInc = bIncRub + bIncCny;
     const handlers = Array.from(new Set(g.rows.map(r => String(r.handler || "").trim()).filter(Boolean)));
     const channels = Array.from(new Set(g.rows.map(r => r.payment_channel).filter(Boolean)));
     const anyTest = g.rows.some(r => r.is_test === true);
     const preview = g.rows.slice(0, 4).map(r => r.title || r.category).filter(Boolean).join("、") + (g.rows.length > 4 ? ` 等 ${g.rows.length} 项` : "");
     const proofUrl = g.rows.find(r => r.proof_url)?.proof_url || "";
+    const fmtCnyBatch = v => `¥ ${Number(v).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     const totalHtml = [
-      bExp > 0 ? `<span style="color:#B91C1C;">-${fmtRub(bExp)}</span>` : "",
-      bInc > 0 ? `<span style="color:#15803D;">+${fmtRub(bInc)}</span>` : ""
+      bExpRub > 0 ? `<span style="color:#B91C1C;">-${fmtRub(bExpRub)}</span>` : "",
+      bExpCny > 0 ? `<span style="color:#9F1239;">-${fmtCnyBatch(bExpCny)}</span>` : "",
+      bIncRub > 0 ? `<span style="color:#15803D;">+${fmtRub(bIncRub)}</span>` : "",
+      bIncCny > 0 ? `<span style="color:#0F766E;">+${fmtCnyBatch(bIncCny)}</span>` : ""
     ].filter(Boolean).join(" / ") || fmtRub(0);
 
     return `
@@ -2872,7 +2904,8 @@ async function deleteAccountingBatch(token) {
     if (meta.groupKey) accExpandedLedgerBatches.delete(meta.groupKey);
     loadAccountingLedger();
   } else {
-    alert("批量删除失败");
+    const err = await res.json().catch(() => null);
+    alert(`批量删除失败：${(err && (err.error || err.message)) || `HTTP ${res.status}`}`);
   }
 }
 
@@ -2958,7 +2991,11 @@ async function saveEditAccountingModal() {
       });
     }
   }
-  if (!res.ok) { alert("保存失败"); return; }
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    alert(`保存失败：${(err && (err.error || err.message)) || `HTTP ${res.status}`}`);
+    return;
+  }
   closeEditAccountingModal();
   loadAccountingLedger();
 }
@@ -2971,7 +3008,10 @@ async function deleteAccountingEntry(id) {
     headers: HEADERS
   });
   if (res.ok) loadAccountingLedger();
-  else alert("删除失败");
+  else {
+    const err = await res.json().catch(() => null);
+    alert(`删除失败：${(err && (err.error || err.message)) || `HTTP ${res.status}`}`);
+  }
 }
 
 function classifyPosIncomeChannel(rawMethod) {
@@ -3003,28 +3043,54 @@ function classifyLedgerExpenseBucket(row) {
   return "rub_cash";
 }
 
-function accumulateOrderIncomeByChannel(dayBucket, order) {
+function resolveOrderRmbAmount(order, rubFallback, dateStr) {
+  const explicitCny = Number(order?.paid_amount_cny || 0);
+  if (explicitCny > 0) return Number(explicitCny.toFixed(2));
+  const rawPay = String(order?.payment_method || "");
+  const mPayCny = rawPay.match(/([0-9]+(?:\.[0-9]+)?)\s*[¥￥]/);
+  if (mPayCny && Number(mPayCny[1]) > 0) return Number(Number(mPayCny[1]).toFixed(2));
+  const rawNote = String(order?.note || "");
+  const mNoteCny = rawNote.match(/[¥￥]\s*([0-9]+(?:\.[0-9]+)?)/);
+  if (mNoteCny && Number(mNoteCny[1]) > 0) return Number(Number(mNoteCny[1]).toFixed(2));
+  const fx = Number(order?.fx_rate || 0) > 0 ? Number(order.fx_rate) : getRateForDate(dateStr);
+  return fx > 0 ? Number((Number(rubFallback || 0) / fx).toFixed(2)) : 0;
+}
+
+function accumulateOrderIncomeByChannel(dayBucket, order, dateStr) {
   const total = Number(order?.total_price || 0);
   if (total <= 0) return;
   const raw = String(order?.payment_method || "").trim();
 
-  // 兼容组合支付: "组合支付 (会员卡余额 200.0 ₽ + 卢布现金 150.0 ₽)" 或旧版 "组合支付 (会员扣 200.0 ₽ + 现金 150.0 ₽)"
+  // 兼容组合支付: "组合支付 (会员卡余额 200.0 ₽ + 微信 12.50 ¥)" 或 "组合支付 (会员卡余额 200.0 ₽ + 卢布现金 150.0 ₽)"
   if (/组合支付/.test(raw)) {
     const mMem = raw.match(/(?:会员卡余额|会员余额|会员扣)\s*([0-9]+(?:\.[0-9]+)?)/);
-    const mSub = raw.match(/\+\s*([^\d₽\s]+)\s*([0-9]+(?:\.[0-9]+)?)/);
+    const mSub = raw.match(/\+\s*([^\d₽¥￥\s]+)\s*([0-9]+(?:\.[0-9]+)?)\s*([₽¥￥])?/);
     const memAmt = mMem ? Number(mMem[1] || 0) : 0;
-    const subAmt = mSub ? Number(mSub[2] || 0) : Math.max(0, total - memAmt);
+    const subAmtRaw = mSub ? Number(mSub[2] || 0) : Math.max(0, total - memAmt);
+    const subUnit = mSub ? String(mSub[3] || "") : "";
     const subKey = classifyPosIncomeChannel(mSub ? mSub[1] : "");
     if (memAmt > 0) dayBucket.member += memAmt;
-    if (subAmt > 0) {
-      if (subKey === "member") dayBucket.member += subAmt;
-      else dayBucket[subKey] += subAmt;
+    if (subAmtRaw > 0) {
+      if (subKey === "member") {
+        dayBucket.member += subAmtRaw;
+      } else if (subKey === "wechat" || subKey === "alipay") {
+        const cnyAmt = (subUnit === "¥" || subUnit === "￥")
+          ? subAmtRaw
+          : resolveOrderRmbAmount(order, Math.max(0, total - memAmt), dateStr);
+        dayBucket[subKey] += cnyAmt;
+      } else {
+        dayBucket[subKey] += subAmtRaw;
+      }
     }
     return;
   }
 
   const key = classifyPosIncomeChannel(raw);
-  dayBucket[key] += total;
+  if (key === "wechat" || key === "alipay") {
+    dayBucket[key] += resolveOrderRmbAmount(order, total, dateStr);
+  } else {
+    dayBucket[key] += total;
+  }
 }
 
 async function exportAccountingCsv() {
@@ -3033,23 +3099,26 @@ async function exportAccountingCsv() {
   const testFilter = document.getElementById("ledgerTestFilter")?.value || "all";
   const isMonthMode = /^\d{4}-\d{2}$/.test(monthVal);
 
-  // 拉取同月份 POS / 系统订单以按天拆分收入（微信 / 支付宝 / 卢布刷卡 / 卢布现金 / 卢布转账 / 会员卡余额）
+  // 拉取同月份 POS / 系统订单以按天拆分收入（微信¥ / 支付宝¥ / 卢布刷卡₽ / 卢布现金₽ / 卢布转账₽ / 会员卡余额₽）
   let posOrders = [];
   let posFetchError = false;
   try {
-    let orderUrl = `${SUPABASE_URL}/orders?select=id,created_at,total_price,payment_method,status,is_test,note&order=created_at.asc&limit=5000`;
+    let orderQueryTail = `&order=created_at.asc&limit=5000`;
     if (isMonthMode) {
       const [y, m] = monthVal.split("-").map(Number);
       const startIso = new Date(Date.UTC(y, m - 1, 1, -3, 0, 0)).toISOString();
       const nextIso = new Date(Date.UTC(y, m, 1, -3, 0, 0)).toISOString();
-      orderUrl += `&created_at=gte.${encodeURIComponent(startIso)}&created_at=lt.${encodeURIComponent(nextIso)}`;
+      orderQueryTail += `&created_at=gte.${encodeURIComponent(startIso)}&created_at=lt.${encodeURIComponent(nextIso)}`;
     }
-    const res = await authFetch(orderUrl, { headers: HEADERS });
+    let res = await authFetch(`${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,pay_currency,paid_amount_cny,fx_rate,status,is_test,note${orderQueryTail}`, { headers: HEADERS });
+    if (res.status === 400) {
+      res = await authFetch(`${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,status,is_test,note${orderQueryTail}`, { headers: HEADERS });
+    }
     if (res.ok) {
       const rawOrders = await res.json();
       posOrders = (Array.isArray(rawOrders) ? rawOrders : []).filter(o => {
         if (String(o.status || "new") === "cancelled") return false;
-        const isDbg = o.is_test === true || String(o.note || "").includes("[DEBUG]");
+        const isDbg = o.is_test === true || /^DBG/i.test(String(o.order_no || "").trim());
         if (testFilter === "prod" && isDbg) return false;
         if (testFilter === "test" && !isDbg) return false;
         return Number(o.total_price || 0) > 0;
@@ -3061,7 +3130,7 @@ async function exportAccountingCsv() {
     posFetchError = true;
   }
 
-  // 按天汇总收入（POS 实收 + 记账台手工收入）
+  // 按天汇总收入（POS 实收 + 记账台手工收入，微信/支付宝记为 RMB 原币，其余记为 RUB）
   const dailyIncomeMap = new Map();
   const ensureDay = dateStr => {
     if (!dailyIncomeMap.has(dateStr)) {
@@ -3082,7 +3151,7 @@ async function exportAccountingCsv() {
     if (!o.created_at) return;
     const mskDate = new Date(new Date(o.created_at).getTime() + 3 * 3600 * 1000).toISOString().slice(0, 10);
     if (isMonthMode && !mskDate.startsWith(monthVal)) return;
-    accumulateOrderIncomeByChannel(ensureDay(mskDate), o);
+    accumulateOrderIncomeByChannel(ensureDay(mskDate), o, mskDate);
   });
 
   const expenseRows = [];
@@ -3090,10 +3159,17 @@ async function exportAccountingCsv() {
     if (r.entry_type === "income") {
       const dStr = String(r.occurred_date || "").trim();
       if (!dStr) return;
-      const amtRub = Number(r.amount_rub || 0);
-      if (amtRub <= 0) return;
+      const isCny = String(r.currency || "RUB").toUpperCase() === "CNY";
       const chKey = classifyLedgerIncomeChannel(r.payment_channel);
-      ensureDay(dStr)[chKey] += amtRub;
+      if (chKey === "wechat" || chKey === "alipay") {
+        const cnyAmt = isCny
+          ? Number(r.original_amount || 0)
+          : (getRateForDate(dStr) > 0 ? Number((Number(r.amount_rub || 0) / getRateForDate(dStr)).toFixed(2)) : 0);
+        if (cnyAmt > 0) ensureDay(dStr)[chKey] += cnyAmt;
+      } else {
+        const amtRub = Number(r.amount_rub || 0);
+        if (amtRub > 0) ensureDay(dStr)[chKey] += amtRub;
+      }
     } else {
       expenseRows.push(r);
     }
@@ -3107,7 +3183,8 @@ async function exportAccountingCsv() {
     return;
   }
 
-  // 汇总统计
+  // 汇总统计（微信/支付宝为 RMB 原币，cashInTotal 折合卢布供经营结余计算）
+  const refRateForExport = isMonthMode ? getRateForDate(`${monthVal}-01`) : (financeGlobalRate > 0 ? financeGlobalRate : 12);
   const incSum = { wechat: 0, alipay: 0, card: 0, cash: 0, transfer: 0, member: 0, cashInTotal: 0 };
   sortedIncomeDays.forEach(d => {
     incSum.wechat += d.wechat;
@@ -3116,7 +3193,7 @@ async function exportAccountingCsv() {
     incSum.cash += d.cash;
     incSum.transfer += d.transfer;
     incSum.member += d.member;
-    incSum.cashInTotal += (d.wechat + d.alipay + d.card + d.cash + d.transfer);
+    incSum.cashInTotal += ((d.wechat + d.alipay) * refRateForExport + d.card + d.cash + d.transfer);
   });
 
   const expSum = { publicRub: 0, rubCash: 0, cnyOrig: 0, totalRub: 0 };
@@ -3194,7 +3271,7 @@ async function exportAccountingCsv() {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-// ---------------- 2.5 每日营业额（收入） ----------------
+// ---------------- 2.5 每日营业额 ----------------
 function getMoscowMonthKey(offsetMonths = 0) {
   const mskMs = Date.now() + 3 * 3600 * 1000;
   const d = new Date(mskMs);
@@ -3242,8 +3319,10 @@ async function loadFinanceDailyIncome(monthOverride) {
 
     const includeDebug = typeof isAdminDebugMode === "function" && isAdminDebugMode();
     let statsUrl = `${SUPABASE_URL}/daily_stats?select=*&order=stat_date.desc&limit=1000`;
-    let orderUrl = `${SUPABASE_URL}/orders?select=id,created_at,total_price,payment_method,status,is_test,note&order=created_at.desc&limit=5000`;
-    let incUrl = `${SUPABASE_URL}/accounting_entries?select=occurred_date,amount_rub,payment_channel,is_test,entry_type&entry_type=eq.income&order=occurred_date.desc&limit=2000`;
+    let orderQueryTail = `&order=created_at.desc&limit=5000`;
+    let incUrl = `${SUPABASE_URL}/accounting_entries?select=occurred_date,currency,original_amount,amount_rub,payment_channel,is_test,entry_type,note&entry_type=eq.income&order=occurred_date.desc&limit=2000`;
+    let mtxUrl = `${SUPABASE_URL}/member_transactions?select=id,created_at,amount,is_test,order_no,note&tx_type=eq.recharge&amount=gt.0&order=created_at.desc&limit=5000`;
+    let mtxFallbackUrl = `${SUPABASE_URL}/member_transactions?select=id,created_at,amount,order_no,note&tx_type=eq.recharge&amount=gt.0&order=created_at.desc&limit=5000`;
 
     if (isMonthMode) {
       const [y, m] = monthVal.split("-").map(Number);
@@ -3253,19 +3332,33 @@ async function loadFinanceDailyIncome(monthOverride) {
       const nextIso = new Date(Date.UTC(y, m, 1, -3, 0, 0)).toISOString();
 
       statsUrl += `&stat_date=gte.${monthVal}-01&stat_date=lt.${nextMonthStr}`;
-      orderUrl += `&created_at=gte.${encodeURIComponent(startIso)}&created_at=lt.${encodeURIComponent(nextIso)}`;
+      orderQueryTail += `&created_at=gte.${encodeURIComponent(startIso)}&created_at=lt.${encodeURIComponent(nextIso)}`;
       incUrl += `&occurred_date=gte.${monthVal}-01&occurred_date=lt.${nextMonthStr}`;
+      const mtxRange = `&created_at=gte.${encodeURIComponent(startIso)}&created_at=lt.${encodeURIComponent(nextIso)}`;
+      mtxUrl += mtxRange;
+      mtxFallbackUrl += mtxRange;
     }
 
-    const [statsRes, orderRes, incRes] = await Promise.all([
+    const orderUrlPrimary = `${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,pay_currency,paid_amount_cny,fx_rate,status,is_test,note${orderQueryTail}`;
+    const orderUrlFallback = `${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,status,is_test,note${orderQueryTail}`;
+
+    let [statsRes, orderRes, incRes, mtxRes] = await Promise.all([
       authFetch(statsUrl, { headers: HEADERS }),
-      authFetch(orderUrl, { headers: HEADERS }),
-      authFetch(incUrl, { headers: HEADERS })
+      authFetch(orderUrlPrimary, { headers: HEADERS }),
+      authFetch(incUrl, { headers: HEADERS }),
+      authFetch(mtxUrl, { headers: HEADERS }).catch(() => null)
     ]);
+    if (orderRes && orderRes.status === 400) {
+      orderRes = await authFetch(orderUrlFallback, { headers: HEADERS });
+    }
+    if (mtxRes && mtxRes.status === 400) {
+      mtxRes = await authFetch(mtxFallbackUrl, { headers: HEADERS }).catch(() => null);
+    }
 
     const dailyStatsRows = statsRes.ok ? (await statsRes.json().catch(() => [])) : [];
     const rawOrders = orderRes.ok ? (await orderRes.json().catch(() => [])) : [];
     const rawExtraInc = incRes.ok ? (await incRes.json().catch(() => [])) : [];
+    const rawMemberRecharges = (mtxRes && mtxRes.ok) ? (await mtxRes.json().catch(() => [])) : [];
 
     const dayMap = new Map();
     const ensureDay = dateStr => {
@@ -3273,13 +3366,14 @@ async function loadFinanceDailyIncome(monthOverride) {
         dayMap.set(dateStr, {
           date: dateStr,
           orderCount: 0,
-          wechat: 0,
-          alipay: 0,
-          card: 0,
-          cash: 0,
-          transfer: 0,
-          member: 0,
-          extraIncome: 0,
+          wechat: 0, // RMB (¥)
+          alipay: 0, // RMB (¥)
+          card: 0, // RUB (₽)
+          cash: 0, // RUB (₽)
+          transfer: 0, // RUB (₽)
+          member: 0, // RUB (₽)
+          extraIncomeRub: 0,
+          extraIncomeCny: 0,
           hasLiveOrders: false,
           archivedOrders: 0,
           archivedTotal: 0
@@ -3288,53 +3382,81 @@ async function loadFinanceDailyIncome(monthOverride) {
       return dayMap.get(dateStr);
     };
 
-    // 1. 实时订单（精确拆分 6 种支付渠道）
+    // 1. 实时订单（精确拆分 6 种支付渠道：微信/支付宝记 RMB，刷卡/现金/转账/会员记 RUB）
     (Array.isArray(rawOrders) ? rawOrders : []).forEach(o => {
       if (!o || !o.created_at) return;
       if (String(o.status || "new") === "cancelled") return;
-      const isDbg = o.is_test === true || String(o.note || "").includes("[DEBUG]");
+      const isDbg = o.is_test === true || /^DBG/i.test(String(o.order_no || "").trim());
       if (!includeDebug && isDbg) return;
       const mskDate = new Date(new Date(o.created_at).getTime() + 3 * 3600 * 1000).toISOString().slice(0, 10);
       if (isMonthMode && !mskDate.startsWith(monthVal)) return;
       const bucket = ensureDay(mskDate);
       bucket.hasLiveOrders = true;
       bucket.orderCount += 1;
-      accumulateOrderIncomeByChannel(bucket, o);
+      accumulateOrderIncomeByChannel(bucket, o, mskDate);
     });
 
-    // 2. 历史归档 daily_stats（30 天前订单归档后由此补齐）
+    // 2. 历史归档 daily_stats（30 天前订单归档后由此补齐，按充值现金流口径优先读取 cash_total_amount）
     (Array.isArray(dailyStatsRows) ? dailyStatsRows : []).forEach(r => {
       const dStr = String(r.stat_date || "").trim();
       if (!dStr) return;
       if (isMonthMode && !dStr.startsWith(monthVal)) return;
       const bucket = ensureDay(dStr);
       bucket.archivedOrders = Number(r.order_count || 0);
-      bucket.archivedTotal = Number(r.total_amount || 0);
+      bucket.archivedTotal = Number(r.cash_total_amount ?? r.total_amount ?? 0);
     });
 
-    // 3. 记账台手工额外收入
+    // 3. 记账台手工额外收入（按原币 RUB / RMB 分开累加）
+    const syncedMtxIds = new Set();
     (Array.isArray(rawExtraInc) ? rawExtraInc : []).forEach(r => {
+      const m = String(r.note || "").match(/\[MTX:(\d+)\]/);
+      if (m) syncedMtxIds.add(Number(m[1]));
       if (!includeDebug && r.is_test === true) return;
       const dStr = String(r.occurred_date || "").trim();
       if (!dStr) return;
       if (isMonthMode && !dStr.startsWith(monthVal)) return;
-      const amt = Number(r.amount_rub || 0);
+      const isCny = String(r.currency || "RUB").toUpperCase() === "CNY";
+      const origAmt = Number(r.original_amount !== undefined && r.original_amount !== null ? r.original_amount : r.amount_rub || 0);
+      if (origAmt <= 0) return;
+      if (isCny) ensureDay(dStr).extraIncomeCny += origAmt;
+      else ensureDay(dStr).extraIncomeRub += origAmt;
+    });
+
+    // 3.5 会员充值实收直连补齐（防止尚未执行 v34 SQL 或历史充值未同步到 accounting_entries 时漏计）
+    (Array.isArray(rawMemberRecharges) ? rawMemberRecharges : []).forEach(tx => {
+      if (!tx || !tx.created_at) return;
+      if (syncedMtxIds.has(Number(tx.id))) return;
+      const isDbg = tx.is_test === true || /^DBG/i.test(String(tx.order_no || "").trim());
+      if (!includeDebug && isDbg) return;
+      const amt = Number(tx.amount || 0);
       if (amt <= 0) return;
-      ensureDay(dStr).extraIncome += amt;
+      const mskDate = new Date(new Date(tx.created_at).getTime() + 3 * 3600 * 1000).toISOString().slice(0, 10);
+      if (isMonthMode && !mskDate.startsWith(monthVal)) return;
+      ensureDay(mskDate).extraIncomeRub += amt;
     });
 
     const days = Array.from(dayMap.values()).sort((a, b) => b.date.localeCompare(a.date));
 
-    const fmtCell = val => (val > 0 ? `${Math.round(val).toLocaleString()} ₽` : "<span style='color:#cbd5e1;'>-</span>");
+    const fmtRubCell = val => (val > 0 ? `${Math.round(val).toLocaleString()} ₽` : "<span style='color:#cbd5e1;'>-</span>");
+    const fmtCnyVal = val => `¥ ${Number(val || 0).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const fmtCnyCell = val => (val > 0 ? `<span style='color:#0F766E;font-weight:700;'>${fmtCnyVal(val)}</span>` : "<span style='color:#cbd5e1;'>-</span>");
+    const fmtDualCell = (rubVal, cnyVal) => {
+      const parts = [];
+      if (rubVal > 0) parts.push(`<span style="color:#15803D;font-weight:700;">${Math.round(rubVal).toLocaleString()} ₽</span>`);
+      if (cnyVal > 0) parts.push(`<span style="color:#0F766E;font-weight:700;">${fmtCnyVal(cnyVal)}</span>`);
+      return parts.length ? parts.join("<br>") : "<span style='color:#cbd5e1;'>-</span>";
+    };
 
     if (!days.length) {
-      const kTot = document.getElementById("incomeKpiTotal");
+      const kRub = document.getElementById("incomeKpiTotalRub");
+      const kCny = document.getElementById("incomeKpiTotalCny");
       const kOrd = document.getElementById("incomeKpiOrders");
       const kAvg = document.getElementById("incomeKpiDailyAvg");
       const kMem = document.getElementById("incomeKpiMember");
-      if (kTot) kTot.textContent = "0 ₽";
+      if (kRub) kRub.textContent = "0 ₽";
+      if (kCny) kCny.textContent = "¥ 0.00";
       if (kOrd) kOrd.textContent = "0 单";
-      if (kAvg) kAvg.textContent = "0 ₽";
+      if (kAvg) kAvg.textContent = "0 ₽ / ¥ 0.00";
       if (kMem) kMem.textContent = "0 ₽";
       tbody.innerHTML = "<tr><td colspan='10' style='color:#64748b;text-align:center;padding:22px;'>当前期间暂无收入记录</td></tr>";
       return;
@@ -3347,17 +3469,21 @@ async function loadFinanceDailyIncome(monthOverride) {
       card: 0,
       cash: 0,
       transfer: 0,
-      extraIncome: 0,
-      dayTotal: 0,
+      extraIncomeRub: 0,
+      extraIncomeCny: 0,
+      dayTotalRub: 0,
+      dayTotalCny: 0,
       member: 0
     };
 
     tbody.innerHTML = days.map(d => {
       const ordersCnt = d.hasLiveOrders ? d.orderCount : d.archivedOrders;
-      const posCashIn = d.hasLiveOrders
-        ? (d.wechat + d.alipay + d.card + d.cash + d.transfer)
+      const posRubIn = d.hasLiveOrders
+        ? (d.card + d.cash + d.transfer)
         : d.archivedTotal;
-      const dayTotal = posCashIn + d.extraIncome;
+      const posCnyIn = d.hasLiveOrders ? (d.wechat + d.alipay) : 0;
+      const dayTotalRub = posRubIn + d.extraIncomeRub;
+      const dayTotalCny = posCnyIn + d.extraIncomeCny;
 
       sum.orders += ordersCnt;
       sum.wechat += d.wechat;
@@ -3365,8 +3491,10 @@ async function loadFinanceDailyIncome(monthOverride) {
       sum.card += d.card;
       sum.cash += d.cash;
       sum.transfer += d.transfer;
-      sum.extraIncome += d.extraIncome;
-      sum.dayTotal += dayTotal;
+      sum.extraIncomeRub += d.extraIncomeRub;
+      sum.extraIncomeCny += d.extraIncomeCny;
+      sum.dayTotalRub += dayTotalRub;
+      sum.dayTotalCny += dayTotalCny;
       sum.member += d.member;
 
       const archiveTag = !d.hasLiveOrders && d.archivedTotal > 0
@@ -3377,14 +3505,14 @@ async function loadFinanceDailyIncome(monthOverride) {
         <tr>
           <td style="white-space:nowrap;"><b>${escHtml(d.date)}</b>${archiveTag}</td>
           <td>${ordersCnt} 单</td>
-          <td>${d.hasLiveOrders ? fmtCell(d.wechat) : "<span style='color:#cbd5e1;'>-</span>"}</td>
-          <td>${d.hasLiveOrders ? fmtCell(d.alipay) : "<span style='color:#cbd5e1;'>-</span>"}</td>
-          <td>${d.hasLiveOrders ? fmtCell(d.card) : "<span style='color:#cbd5e1;'>-</span>"}</td>
-          <td>${d.hasLiveOrders ? fmtCell(d.cash) : "<span style='color:#cbd5e1;'>-</span>"}</td>
-          <td>${d.hasLiveOrders ? fmtCell(d.transfer) : "<span style='color:#cbd5e1;'>-</span>"}</td>
-          <td>${fmtCell(d.extraIncome)}</td>
-          <td style="color:#15803D;font-weight:800;white-space:nowrap;">${Math.round(dayTotal).toLocaleString()} ₽</td>
-          <td style="color:#B45309;">${d.hasLiveOrders ? fmtCell(d.member) : "<span style='color:#cbd5e1;'>-</span>"}</td>
+          <td>${d.hasLiveOrders ? fmtCnyCell(d.wechat) : "<span style='color:#cbd5e1;'>-</span>"}</td>
+          <td>${d.hasLiveOrders ? fmtCnyCell(d.alipay) : "<span style='color:#cbd5e1;'>-</span>"}</td>
+          <td>${d.hasLiveOrders ? fmtRubCell(d.card) : "<span style='color:#cbd5e1;'>-</span>"}</td>
+          <td>${d.hasLiveOrders ? fmtRubCell(d.cash) : "<span style='color:#cbd5e1;'>-</span>"}</td>
+          <td>${d.hasLiveOrders ? fmtRubCell(d.transfer) : "<span style='color:#cbd5e1;'>-</span>"}</td>
+          <td style="white-space:nowrap;">${fmtDualCell(d.extraIncomeRub, d.extraIncomeCny)}</td>
+          <td style="white-space:nowrap;">${fmtDualCell(dayTotalRub, dayTotalCny)}</td>
+          <td style="color:#B45309;">${d.hasLiveOrders ? fmtRubCell(d.member) : "<span style='color:#cbd5e1;'>-</span>"}</td>
         </tr>
       `;
     }).join("");
@@ -3394,26 +3522,32 @@ async function loadFinanceDailyIncome(monthOverride) {
         <tr style="background:#FAF5EE;font-weight:800;border-top:2px solid #DECBB4;">
           <td>合计（${days.length} 天）</td>
           <td>${sum.orders} 单</td>
-          <td>${Math.round(sum.wechat).toLocaleString()} ₽</td>
-          <td>${Math.round(sum.alipay).toLocaleString()} ₽</td>
+          <td style="color:#0F766E;">${fmtCnyVal(sum.wechat)}</td>
+          <td style="color:#0F766E;">${fmtCnyVal(sum.alipay)}</td>
           <td>${Math.round(sum.card).toLocaleString()} ₽</td>
           <td>${Math.round(sum.cash).toLocaleString()} ₽</td>
           <td>${Math.round(sum.transfer).toLocaleString()} ₽</td>
-          <td>${Math.round(sum.extraIncome).toLocaleString()} ₽</td>
-          <td style="color:#15803D;">${Math.round(sum.dayTotal).toLocaleString()} ₽</td>
+          <td style="white-space:nowrap;">${fmtDualCell(sum.extraIncomeRub, sum.extraIncomeCny)}</td>
+          <td style="white-space:nowrap;">
+            <div style="color:#15803D;">${Math.round(sum.dayTotalRub).toLocaleString()} ₽</div>
+            <div style="color:#0F766E;">${fmtCnyVal(sum.dayTotalCny)}</div>
+          </td>
           <td style="color:#B45309;">${Math.round(sum.member).toLocaleString()} ₽</td>
         </tr>
       `;
     }
 
-    const dailyAvg = days.length > 0 ? Math.round(sum.dayTotal / days.length) : 0;
-    const kTot = document.getElementById("incomeKpiTotal");
+    const dailyAvgRub = days.length > 0 ? Math.round(sum.dayTotalRub / days.length) : 0;
+    const dailyAvgCny = days.length > 0 ? (sum.dayTotalCny / days.length) : 0;
+    const kRub = document.getElementById("incomeKpiTotalRub");
+    const kCny = document.getElementById("incomeKpiTotalCny");
     const kOrd = document.getElementById("incomeKpiOrders");
     const kAvg = document.getElementById("incomeKpiDailyAvg");
     const kMem = document.getElementById("incomeKpiMember");
-    if (kTot) kTot.textContent = `${Math.round(sum.dayTotal).toLocaleString()} ₽`;
+    if (kRub) kRub.textContent = `${Math.round(sum.dayTotalRub).toLocaleString()} ₽`;
+    if (kCny) kCny.textContent = fmtCnyVal(sum.dayTotalCny);
     if (kOrd) kOrd.textContent = `${sum.orders} 单`;
-    if (kAvg) kAvg.textContent = `${dailyAvg.toLocaleString()} ₽`;
+    if (kAvg) kAvg.textContent = `${dailyAvgRub.toLocaleString()} ₽ / ${fmtCnyVal(dailyAvgCny)}`;
     if (kMem) kMem.textContent = `${Math.round(sum.member).toLocaleString()} ₽`;
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan='10' style='color:#dc2626;text-align:center;padding:20px;'>加载失败：${escHtml(e.message || "网络异常")}</td></tr>`;
@@ -3435,20 +3569,34 @@ async function setFinanceWeekdayRange(rangeKey) {
   financeWeekdayRange = rangeKey || "month";
   if (financeWeekdayRange !== "month") {
     const days = Number(financeWeekdayRange);
-    if (!financeCrossMonthWeekdayCache.has(days)) {
+    const incTest = typeof isAccTestModeOn === "function" && isAccTestModeOn();
+    const cacheKey = `${days}:${incTest ? 1 : 0}`;
+    if (!financeCrossMonthWeekdayCache.has(cacheKey) && !financeCrossMonthWeekdayCache.has(days)) {
       try {
-        const res = await authFetch(`${SUPABASE_URL}/rpc/get_order_analytics`, {
+        let res = await authFetch(`${SUPABASE_URL}/rpc/get_order_analytics`, {
           method: "POST",
           headers: HEADERS,
-          body: JSON.stringify({ p_days: days })
+          body: JSON.stringify({ p_days: days, p_include_test: incTest })
         });
-        if (res.ok) {
-          const data = await res.json().catch(() => null);
-          if (data && data.ok) {
-            financeCrossMonthWeekdayCache.set(days, data);
-          }
+        if (res.status === 404) {
+          res = await authFetch(`${SUPABASE_URL}/rpc/get_order_analytics`, {
+            method: "POST",
+            headers: HEADERS,
+            body: JSON.stringify({ p_days: days })
+          });
         }
-      } catch (e) {}
+        const data = await res.json().catch(() => null);
+        if (res.ok && data && data.ok) {
+          financeCrossMonthWeekdayCache.set(cacheKey, data);
+          financeCrossMonthWeekdayCache.set(days, data);
+        } else {
+          alert(`读取跨月周内经营表现失败：${(data && (data.error || data.message)) || `HTTP ${res.status}`}`);
+        }
+      } catch (e) {
+        alert(`读取跨月周内经营表现失败：${(e && e.message) || "网络异常"}`);
+      }
+    } else if (financeCrossMonthWeekdayCache.has(cacheKey)) {
+      financeCrossMonthWeekdayCache.set(days, financeCrossMonthWeekdayCache.get(cacheKey));
     }
   }
   renderFinanceProfitSummary();
@@ -3547,7 +3695,8 @@ async function loadFinanceProfitSummary(monthOverride) {
     }
     const data = await res.json().catch(() => null);
     if (!res.ok || !data || data.ok === false) {
-      bodyEl.innerHTML = `<div class="panel-card" style="color:#b91c1c;">${escHtml((data && data.error) || "读取利润数据失败")}</div>`;
+      const errDetail = (data && (data.error || data.message)) || `读取利润数据失败（HTTP ${res.status}）`;
+      bodyEl.innerHTML = `<div class="panel-card" style="color:#b91c1c;">${escHtml(errDetail)}</div>`;
       return;
     }
     data._legacy_v14 = legacyFallback;
@@ -4218,5 +4367,200 @@ async function pushFinanceReportToWecom(forceTest = false) {
     }
   } catch (e) {
     alert("推送失败：" + (e.message || ""));
+  }
+}
+
+function readOwnerSystemInitOptions() {
+  return {
+    clear_orders: Boolean(document.getElementById("initOptClearOrders")?.checked),
+    clear_analytics: Boolean(document.getElementById("initOptClearAnalytics")?.checked),
+    clear_accounting: Boolean(document.getElementById("initOptClearAccounting")?.checked),
+    clear_member_history: Boolean(document.getElementById("initOptClearMemberHistory")?.checked),
+    reset_member_revenue_stats: Boolean(document.getElementById("initOptResetMemberStats")?.checked),
+    mark_existing_balance_as_init: Boolean(document.getElementById("initOptResetMemberStats")?.checked),
+    clear_coupons: Boolean(document.getElementById("initOptClearCoupons")?.checked)
+  };
+}
+
+function onOwnerInitOptionChange() {
+  const box = document.getElementById("ownerInitPreviewBox");
+  if (!box) return;
+  const opts = readOwnerSystemInitOptions();
+  const clearList = [];
+  const keepList = ["全部会员账号与当前储值余额", "菜品菜单与分类", "门店与收款配置", "员工与 POS 权限配置", "奖品设置与未发券池"];
+
+  if (opts.clear_orders) clearList.push("全部历史订单");
+  else keepList.push("历史订单");
+
+  if (opts.clear_analytics) clearList.push("每日 / 分时 / 菜品统计");
+  else keepList.push("历史统计报表");
+
+  if (opts.clear_accounting) clearList.push("收支流水、支出归档与企微待审");
+  else keepList.push("收支与盈利流水");
+
+  if (opts.clear_member_history) clearList.push("会员历史充值/消费/退款流水");
+  else keepList.push("会员历史交易流水");
+
+  if (opts.reset_member_revenue_stats) clearList.push("会员累计充值/消费统计归零（现有正余额记为期初导入，不计入营收）");
+  else keepList.push("会员累计充值/消费统计数字");
+
+  if (opts.clear_coupons) clearList.push("会员已领/已核销优惠券与抽奖记录");
+  else keepList.push("顾客现有已领优惠券与抽奖记录");
+
+  box.innerHTML =
+    `<div><b>本次将清除 / 重置：</b>${clearList.length ? clearList.join("、") : '<span style="color:#B91C1C;">未勾选任何清除项</span>'}</div>` +
+    `<div style="margin-top:4px;color:#14532D;"><b>本次将严格保留：</b>${keepList.join("、")}</div>`;
+}
+
+function openOwnerSystemInitModal() {
+  if (typeof isOwner === "function" && !isOwner()) {
+    return alert("没有权限：仅店主可执行系统初始化与历史数据清零。");
+  }
+  const pwdEl = document.getElementById("ownerInitPasswordInput");
+  const phraseEl = document.getElementById("ownerInitConfirmPhraseInput");
+  const errEl = document.getElementById("ownerInitErrorMsg");
+  if (pwdEl) {
+    pwdEl.value = "";
+    pwdEl.type = "password";
+    const eye = pwdEl.closest(".pwd-input-wrap")?.querySelector(".pwd-eye-btn");
+    if (eye && typeof setEyeButtonState === "function") setEyeButtonState(eye, false);
+  }
+  if (phraseEl) phraseEl.value = "";
+  if (errEl) errEl.textContent = "";
+  onOwnerInitOptionChange();
+  if (typeof initPasswordEyeButtons === "function") initPasswordEyeButtons();
+  document.getElementById("ownerSystemInitModal")?.classList.add("open");
+}
+
+function closeOwnerSystemInitModal() {
+  document.getElementById("ownerSystemInitModal")?.classList.remove("open");
+  const pwdEl = document.getElementById("ownerInitPasswordInput");
+  const phraseEl = document.getElementById("ownerInitConfirmPhraseInput");
+  const errEl = document.getElementById("ownerInitErrorMsg");
+  if (pwdEl) pwdEl.value = "";
+  if (phraseEl) phraseEl.value = "";
+  if (errEl) errEl.textContent = "";
+}
+
+async function submitOwnerSystemInit() {
+  if (typeof isOwner === "function" && !isOwner()) {
+    return alert("没有权限：仅店主可执行系统初始化与历史数据清零。");
+  }
+  const errEl = document.getElementById("ownerInitErrorMsg");
+  const setErr = (txt) => {
+    if (errEl) errEl.textContent = txt || "";
+  };
+  setErr("");
+
+  const opts = readOwnerSystemInitOptions();
+  if (
+    !opts.clear_orders
+    && !opts.clear_analytics
+    && !opts.clear_accounting
+    && !opts.clear_member_history
+    && !opts.reset_member_revenue_stats
+    && !opts.clear_coupons
+  ) {
+    setErr("请至少勾选一项需要清除或初始化的数据模块。");
+    return;
+  }
+
+  const pwdEl = document.getElementById("ownerInitPasswordInput");
+  const phraseEl = document.getElementById("ownerInitConfirmPhraseInput");
+  const pwd = pwdEl ? pwdEl.value : "";
+  const phrase = String(phraseEl ? phraseEl.value : "").trim();
+
+  if (!pwd) {
+    setErr("请输入当前店主登录密码进行二次验证。");
+    if (pwdEl) pwdEl.focus();
+    return;
+  }
+  if (phrase !== "清空历史数据") {
+    setErr("请在确认框中准确输入：清空历史数据");
+    if (phraseEl) phraseEl.focus();
+    return;
+  }
+
+  const email = (typeof currentAdminProfile !== "undefined" && currentAdminProfile && currentAdminProfile.email)
+    || (typeof authSession !== "undefined" && authSession && authSession.email)
+    || "";
+  if (!email) {
+    setErr("无法获取当前店主登录邮箱，请刷新或重新登录后再试。");
+    return;
+  }
+
+  const confirmMsg =
+    "高危操作二次确认：确定立刻按勾选范围执行系统初始化吗？\n\n" +
+    `• 清空历史订单：${opts.clear_orders ? "是" : "否（保留）"}\n` +
+    `• 清空统计报表：${opts.clear_analytics ? "是" : "否（保留）"}\n` +
+    `• 清空收支流水：${opts.clear_accounting ? "是" : "否（保留）"}\n` +
+    `• 清空会员历史流水：${opts.clear_member_history ? "是" : "否（保留）"}\n` +
+    `• 会员累计统计归零并转期初：${opts.reset_member_revenue_stats ? "是" : "否（保留）"}\n` +
+    `• 清空已领/已核销优惠券：${opts.clear_coupons ? "是" : "否（保留）"}\n\n` +
+    "全部会员账号与当前余额将始终保留，已删除的历史数据无法恢复！";
+  if (!confirm(confirmMsg)) return;
+
+  const btn = document.getElementById("btnExecuteOwnerSystemInit");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "正在验证密码...";
+  }
+  try {
+    const verifyRes = await fetch(`${SUPABASE_ORIGIN}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({ email, password: pwd })
+    });
+    const verifyData = await verifyRes.json().catch(() => ({}));
+    if (!verifyRes.ok || !verifyData.access_token) {
+      const verifyRaw = String(verifyData.error_code || verifyData.error || verifyData.msg || verifyData.error_description || "");
+      setErr(/invalid|credentials|grant/i.test(verifyRaw) || verifyRes.status === 400 || verifyRes.status === 401
+        ? "店主登录密码不正确，已阻止初始化操作。"
+        : (`密码验证失败：${verifyRaw || `HTTP ${verifyRes.status}`}`));
+      if (pwdEl) pwdEl.focus();
+      return;
+    }
+    if (typeof saveAuthSession === "function") {
+      saveAuthSession(verifyData, email);
+    }
+
+    if (btn) btn.textContent = "正在执行初始化...";
+    const res = await authFetch(`${SUPABASE_URL}/rpc/owner_reset_historical_data`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({
+        p_confirm_phrase: phrase,
+        p_options: opts
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data || !data.ok) {
+      const errText = (data && (data.error || data.message)) || `HTTP ${res.status}`;
+      setErr(`初始化执行失败：${errText}`);
+      return;
+    }
+
+    closeOwnerSystemInitModal();
+    alert(
+      `系统初始化完成：\n` +
+      `• 已清空订单 ${data.deleted_orders || 0} 条、收支流水 ${data.deleted_accounting_entries || 0} 条\n` +
+      `• 已清空日/时/菜品统计 ${(data.deleted_daily_stats || 0) + (data.deleted_hourly_stats || 0) + (data.deleted_dish_stats || 0)} 条\n` +
+      `• 已清空会员历史流水 ${data.deleted_member_tx || 0} 条、优惠券记录 ${data.deleted_coupons || 0} 张\n` +
+      `• 已保留会员 ${data.preserved_members || 0} 人（余额不变，新登记期初余额 ${data.seeded_init_rows || 0} 人，不计入营收）`
+    );
+    await Promise.all([
+      typeof fetchOrders === "function" ? fetchOrders(true) : Promise.resolve(),
+      typeof loadFinanceProfitSummary === "function" ? loadFinanceProfitSummary() : Promise.resolve(),
+      typeof loadFinanceDailyIncome === "function" ? loadFinanceDailyIncome() : Promise.resolve(),
+      typeof loadAccountingLedger === "function" ? loadAccountingLedger() : Promise.resolve(),
+      typeof loadMembersAdmin === "function" ? loadMembersAdmin(true) : Promise.resolve()
+    ]);
+  } catch (e) {
+    setErr(`初始化失败：${e.message || "网络异常"}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "验证密码并执行初始化";
+    }
   }
 }

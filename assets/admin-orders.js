@@ -42,6 +42,7 @@ function doubleConfirmDelete(msg) {
 }
 let latestDebugOrderIds = [];
 let latestHistoryOrders = [];
+const latestOrdersById = new Map();
 const expandedHistoryDates = new Set();
 let lastOrdersProbeSig = "";
 let lastArchiveRunDate = "";
@@ -49,27 +50,50 @@ let lastArchiveRunDate = "";
 function isDebugOrderRecord(o) {
   if (!o) return false;
   if (o.is_test === true) return true;
-  return typeof o.note === "string" && o.note.includes("[DEBUG]");
+  if (typeof o.order_no === "string" && /^DBG(?:-(?:POS[A-Z0-9]{2,4}|Online)|(?:[A-Z0-9]{2,4}))?-?\d{6}-?\d+/i.test(o.order_no.trim())) return true;
+  return false;
 }
 
 function isPosOrderRecord(o) {
   if (!o) return false;
   if (String(o.source || "").trim().toLowerCase() === "pos") return true;
-  if (typeof o.note === "string" && o.note.includes("[POS前台出单]")) return true;
-  if (typeof o.order_no === "string" && /^P\d{6,}/.test(o.order_no.trim())) return true;
+  if (typeof o.order_no === "string" && (/^(?:DBG-)?POS(?:[A-Z0-9]{2,4}-)?\d{6}-?\d+/i.test(o.order_no.trim()) || /^P\d{6,}/.test(o.order_no.trim()))) return true;
   return false;
 }
 
 async function cleanupDebugOrders() {
-  if (!latestDebugOrderIds.length) return;
-  if (!doubleConfirmDelete(`确定要删除全部 ${latestDebugOrderIds.length} 笔调试测试单吗？删除后将永久清除，无法恢复。`)) return;
+  if (!doubleConfirmDelete("确定要一键删除全部调试单及其统计数据（含调试订单、调试记账与调试会员流水）吗？删除后将还原真实数据，无法恢复。")) return;
   try {
-    const res = await authFetch(`${SUPABASE_URL}/orders?id=in.(${latestDebugOrderIds.join(",")})`, {
-      method: "DELETE",
-      headers: HEADERS
+    let summaryText = "已清理全部调试单及统计影响";
+    const rpcRes = await authFetch(`${SUPABASE_URL}/rpc/cleanup_all_debug_data`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({ p_password: null })
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (rpcRes.ok) {
+      const data = await rpcRes.json().catch(() => ({}));
+      summaryText = `已清理 ${Number(data.deleted_orders || 0)} 笔调试单、${Number(data.deleted_entries || 0)} 笔调试记账、${Number(data.deleted_member_tx || 0)} 笔调试会员流水，真实数据已还原`;
+    } else if (rpcRes.status === 404) {
+      if (latestDebugOrderIds.length > 0) {
+        const res = await authFetch(`${SUPABASE_URL}/orders?id=in.(${latestDebugOrderIds.join(",")})`, {
+          method: "DELETE",
+          headers: HEADERS
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      }
+      await authFetch(`${SUPABASE_URL}/accounting_entries?is_test=eq.true`, {
+        method: "DELETE",
+        headers: HEADERS
+      }).catch(() => {});
+    } else {
+      const errData = await rpcRes.json().catch(() => null);
+      throw new Error((errData && (errData.error || errData.message)) || `HTTP ${rpcRes.status}`);
+    }
     await fetchOrders();
+    if (typeof loadFinanceDailyIncome === "function") loadFinanceDailyIncome().catch(() => {});
+    if (typeof loadFinanceProfitSummary === "function") loadFinanceProfitSummary().catch(() => {});
+    if (typeof loadMembers === "function") loadMembers().catch(() => {});
+    alert(summaryText);
   } catch (e) {
     alert("清理调试单失败：" + (e.message || ""));
   }
@@ -179,11 +203,26 @@ function renderOrderCard(o) {
     lotteryBadge = `<span class="tag badge-muted">未满 ${adminLotteryMinAmount}₽ 抽奖门槛</span>`;
   }
 
+  const rawPayMethod = String(o.payment_method || "").trim();
+  const isSplitPay = /组合支付/.test(rawPayMethod);
+  const paidCnyNum = Number(o.paid_amount_cny || 0);
+  const fxRateNum = Number(o.fx_rate || 0);
+  const isPureCnyOrder = (
+    String(o.pay_currency || "").toUpperCase() === "CNY" ||
+    /^(微信|支付宝)$/i.test(rawPayMethod)
+  ) && !isSplitPay && paidCnyNum > 0;
+  const orderHeadPriceHtml = isPureCnyOrder
+    ? `<span style="color:#047857;">¥ ${paidCnyNum.toFixed(2)}</span>`
+    : `<span>${o.total_price} ₽</span>`;
+  const payCurrencyBadge = isPureCnyOrder
+    ? `<span class="tag" style="background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;">${escHtml(rawPayMethod || "人民币")} · 汇率 1¥=${fxRateNum || "-"}₽（原价 ${o.total_price}₽）</span>`
+    : (rawPayMethod ? `<span class="tag" style="background:#F8FAFC;color:#334155;border:1px solid #E2E8F0;">支付：${escHtml(rawPayMethod)}</span>` : "");
+
   return `
     <div class="order-card ${o.status}${isDebugOrd ? ' debug-order' : ''}">
       <div class="order-head">
-        <span>订单号：${displayNo}，桌号：${escHtml(o.table_num)}</span>
-        <span>${o.total_price} ₽</span>
+        <span>订单号：${escHtml(displayNo)}，桌号：${escHtml(o.table_num)}</span>
+        ${orderHeadPriceHtml}
       </div>
       ${o.courier_arriving_at && o.status !== "cancelled" ? `
         <div style="background:#FEF2F2;border:1.5px solid #B91C1C;color:#991B1B;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:13px;font-weight:800;">
@@ -192,6 +231,7 @@ function renderOrderCard(o) {
       ` : ""}
       <div class="order-meta">
         <span>时间：${timeStr}</span>
+        ${payCurrencyBadge}
         ${isDebugOrd ? `<span class="tag" style="background:#EDE9FE;color:#6D28D9;border:1px solid #C4B5FD;">${pencilIcon('shield', true)} ${typeof isAdminDebugMode === "function" && isAdminDebugMode() ? "调试单（调试视图已计入）" : "调试单（正式模式不计营业额）"}</span>` : ""}
         ${o.nickname ? `<span class="tag">昵称：${escHtml(o.nickname)}</span>` : ""}
         ${customerPhone ? `<a href="tel:${customerTelHref}" class="tag" style="background:#dcfce7;color:#15803d;text-decoration:none;">${pencilIcon('phone', true)} ${escHtml(customerPhone)}</a>` : ""}
@@ -292,7 +332,11 @@ async function fetchOrders(forceFull = true) {
               return;
             }
             lastOrdersHeartbeatSig = hb.sig;
+          } else {
+            ordersHeartbeatSupported = false;
           }
+        } else if (hbRes.status !== 401 && hbRes.status !== 403) {
+          ordersHeartbeatSupported = false;
         }
       }
       if (!ordersHeartbeatSupported) {
@@ -330,11 +374,12 @@ async function fetchOrders(forceFull = true) {
         if (o.proof_ai_status === "mismatch") knownMismatchIds.add(o.id);
       });
     } else {
+      const dbgAlertOn = typeof isAdminDebugMode === "function" && isAdminDebugMode();
       let alertedNewOrder = false;
       if (maxId > lastMaxOrderId) {
         const newOrders = orders.filter(o => (Number(o.id) || 0) > lastMaxOrderId);
-        // 仅顾客线上订单触发语音/提示音播报；调试单与 POS 前台上传单均不播报
-        const realNewOrders = newOrders.filter(o => !isDebugOrderRecord(o) && !isPosOrderRecord(o));
+        // 仅顾客线上订单触发语音/提示音播报；调试模式下调试单同样正常播报，正式模式下忽略调试单
+        const realNewOrders = newOrders.filter(o => !isPosOrderRecord(o) && (dbgAlertOn || !isDebugOrderRecord(o)));
         lastMaxOrderId = maxId;
         if (realNewOrders.length > 0) {
           playOrderAlert(realNewOrders.length, realNewOrders[0] || null);
@@ -342,7 +387,7 @@ async function fetchOrders(forceFull = true) {
         }
       }
       orders.forEach(o => {
-        if (isDebugOrderRecord(o) || isPosOrderRecord(o)) return;
+        if (isPosOrderRecord(o) || (!dbgAlertOn && isDebugOrderRecord(o))) return;
         const arrivingKey = o.courier_arriving_at ? `${o.id}_${o.courier_arriving_at}` : "";
         if (arrivingKey && !knownArrivingIds.has(arrivingKey)) {
           knownArrivingIds.add(arrivingKey);
@@ -388,8 +433,10 @@ async function fetchOrders(forceFull = true) {
     let todayCount = 0;
     let todayDebugCount = 0;
     latestDebugOrderIds = [];
+    latestOrdersById.clear();
 
     orders.forEach(o => {
+      latestOrdersById.set(Number(o.id), o);
       const isDebugOrd = isDebugOrderRecord(o);
       if (isDebugOrd) latestDebugOrderIds.push(o.id);
       const dStr = toDateStr(new Date(o.created_at));
@@ -423,12 +470,12 @@ async function fetchOrders(forceFull = true) {
 
     const debugBar = document.getElementById("debugCleanupBar");
     if (debugBar) {
-      if (latestDebugOrderIds.length > 0) {
+      if (dbgOn && latestDebugOrderIds.length > 0) {
         debugBar.className = "debug-cleanup-bar";
         debugBar.style.display = "flex";
         debugBar.innerHTML = `
-          <span>${pencilIcon('shield', true)} 当前共有 ${latestDebugOrderIds.length} 笔调试测试单（${dbgOn ? "全站调试模式下已纳入今日/历史及利润表展示" : "正式模式下已自动排除出营业额统计"}）</span>
-          <button type="button" class="btn btn-gray" style="padding:5px 12px;font-size:12.5px;background:#6D28D9;color:#fff;" onclick="cleanupDebugOrders()">${pencilIcon('trash', true)} 一键清理全部调试单</button>
+          <span>${pencilIcon('shield', true)} 当前共有 ${latestDebugOrderIds.length} 笔调试测试单（全站调试模式下已纳入今日/历史及利润表展示）</span>
+          <button type="button" class="btn btn-gray" style="padding:5px 12px;font-size:12.5px;background:#991B1B;color:#fff;" onclick="cleanupDebugOrders()">${pencilIcon('trash', true)} 删除调试单</button>
         `;
       } else {
         debugBar.style.display = "none";
@@ -532,23 +579,171 @@ async function fetchDailyStats() {
 }
 
 async function setOrderStatus(id, status) {
-  await authFetch(`${SUPABASE_URL}/orders?id=eq.${id}`, {
-    method: "PATCH",
-    headers: HEADERS,
-    body: JSON.stringify({ status })
-  });
-  fetchOrders();
+  try {
+    const res = await authFetch(`${SUPABASE_URL}/orders?id=eq.${id}`, {
+      method: "PATCH",
+      headers: HEADERS,
+      body: JSON.stringify({ status })
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => null);
+      const detail = (errData && (errData.error || errData.message)) || `HTTP ${res.status}`;
+      alert(`更新订单状态失败：${detail}`);
+      return;
+    }
+    fetchOrders();
+  } catch (e) {
+    alert(`更新订单状态失败：${(e && e.message) || "网络异常"}`);
+  }
+}
+
+function loadAdminFeiePrinterConfig() {
+  const def = { enabled: true, sn: "", paper_width: 58, times: 1, print_debug: false };
+  try {
+    const raw = localStorage.getItem("ymg_pos_feie_printer_v1");
+    if (!raw) return def;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return def;
+    return {
+      enabled: parsed.enabled !== false,
+      sn: String(parsed.sn || "").trim(),
+      paper_width: Number(parsed.paper_width) === 80 ? 80 : 58,
+      times: Math.max(1, Math.min(3, Math.floor(Number(parsed.times) || 1))),
+      print_debug: Boolean(parsed.print_debug)
+    };
+  } catch (e) {
+    return def;
+  }
+}
+
+function showAdminPrintNotice(msg, type = "warn", durationMs = 7500) {
+  let box = document.getElementById("adminFeiePrintToastBox");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "adminFeiePrintToastBox";
+    box.style.cssText = "position:fixed;top:18px;right:18px;z-index:99999;display:flex;flex-direction:column;gap:8px;max-width:420px;pointer-events:none;";
+    document.body.appendChild(box);
+  }
+  const el = document.createElement("div");
+  const bg = type === "error" ? "#FEF2F2" : type === "success" ? "#F0FDF4" : "#FFFBEB";
+  const border = type === "error" ? "#EF4444" : type === "success" ? "#22C55E" : "#F59E0B";
+  const color = type === "error" ? "#991B1B" : type === "success" ? "#166534" : "#92400E";
+  el.style.cssText = `pointer-events:auto;background:${bg};color:${color};border:1.5px solid ${border};border-left:5px solid ${border};border-radius:10px;padding:11px 14px;font-size:13.5px;font-weight:600;line-height:1.45;box-shadow:0 8px 24px rgba(15,23,42,0.18);transition:opacity 0.25s ease;`;
+  el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = "0";
+    setTimeout(() => el.remove(), 260);
+  }, durationMs);
+}
+
+let adminReceiptTemplateLastSyncAt = 0;
+
+async function ensureAdminReceiptTemplateLoaded(force = false) {
+  if (!window.ReceiptTemplate) return;
+  if (!force && Date.now() - adminReceiptTemplateLastSyncAt < 10000) return;
+  try {
+    const res = await authFetch(
+      `${SUPABASE_URL}/settings?select=key,value&key=in.(receipt_shop_name,receipt_template)`,
+      { headers: HEADERS }
+    );
+    if (res.ok) {
+      const rows = await res.json().catch(() => []);
+      if (Array.isArray(rows)) {
+        window.ReceiptTemplate.applySettingsRows(rows);
+        adminReceiptTemplateLastSyncAt = Date.now();
+      }
+    }
+  } catch (e) {}
+}
+
+async function autoPrintAdminOnlineOrder(orderRecord, paidAtIso) {
+  if (!orderRecord) return;
+  const cfg = loadAdminFeiePrinterConfig();
+  if (!cfg.enabled) return;
+  const label = orderRecord.order_no || `#${orderRecord.id}`;
+  try {
+    await ensureAdminReceiptTemplateLoaded();
+    const statusRes = await authFetch(`${SUPABASE_ORIGIN}/functions/v1/feie-print`, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "status",
+        sn: cfg.sn || undefined
+      })
+    });
+    const statusData = await statusRes.json().catch(() => ({}));
+    if (!statusRes.ok || !statusData.ok) {
+      const errMsg = statusData.error || `HTTP ${statusRes.status}`;
+      console.warn("后台查询飞鹅打印机状态失败:", errMsg);
+      showAdminPrintNotice(`⚠️ 订单 [${label}] 已确认收款，但无法连接飞鹅打印机（${errMsg}），小票未打印！`, "error", 8500);
+      return;
+    }
+    const statusText = String(statusData.status_text || "").trim();
+    if (statusText.includes("离线") || statusText.includes("不在线") || statusText.toLowerCase().includes("offline")) {
+      showAdminPrintNotice(`⚠️ 订单 [${label}] 已确认收款，但飞鹅打印机当前离线（${statusText}），小票未打印！请检查打印机电源/Wi-Fi 后补打`, "error", 9000);
+      return;
+    }
+    if (statusText.includes("不正常") || statusText.includes("缺纸") || statusText.includes("开盖") || statusText.includes("异常")) {
+      showAdminPrintNotice(`⚠️ 订单 [${label}] 已确认收款，但飞鹅打印机异常（${statusText}），小票未打印！请检查纸卷/合盖后补打`, "error", 9000);
+      return;
+    }
+
+    let resolvedMemberName = orderRecord.member_name || "";
+    if (!resolvedMemberName && orderRecord.member_id && typeof adminMembersList !== "undefined" && Array.isArray(adminMembersList)) {
+      const m = adminMembersList.find(x => Number(x && x.id) === Number(orderRecord.member_id));
+      if (m && m.name) resolvedMemberName = String(m.name).trim();
+    }
+    const orderPayload = {
+      ...orderRecord,
+      member_name: resolvedMemberName || orderRecord.member_name || "",
+      is_paid: true,
+      paid_at: paidAtIso || new Date().toISOString(),
+      source: "online",
+      is_reprint: false
+    };
+    const rawContent = window.ReceiptTemplate
+      ? window.ReceiptTemplate.renderFeieContent(orderPayload, cfg.paper_width)
+      : undefined;
+
+    const res = await authFetch(`${SUPABASE_ORIGIN}/functions/v1/feie-print`, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "print",
+        sn: cfg.sn || undefined,
+        paper_width: cfg.paper_width,
+        times: cfg.times,
+        raw_content: rawContent,
+        order: orderPayload
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.ok) {
+      const errMsg = data.error || `HTTP ${res.status}`;
+      console.warn("后台确认收款自动打印小票失败:", errMsg);
+      showAdminPrintNotice(`⚠️ 订单 [${label}] 小票打印失败：${errMsg}`, "error", 8000);
+    } else {
+      showAdminPrintNotice(`✅ 飞鹅打印机已出票 [${label}] (${data.times || cfg.times}联)`, "success", 2800);
+    }
+  } catch (e) {
+    console.warn("后台确认收款自动打印小票异常:", e);
+    showAdminPrintNotice(`⚠️ 订单 [${label}] 自动打印小票异常：${(e && e.message) ? e.message : "网络或服务异常"}`, "error", 8000);
+  }
 }
 
 async function confirmOrderPaid(id) {
+  const paidAtIso = new Date().toISOString();
+  const target = latestOrdersById.get(Number(id)) || null;
   const res = await authFetch(`${SUPABASE_URL}/orders?id=eq.${id}`, {
     method: "PATCH",
     headers: HEADERS,
-    body: JSON.stringify({ is_paid: true, paid_at: new Date().toISOString() })
+    body: JSON.stringify({ is_paid: true, paid_at: paidAtIso })
   });
   if (!res.ok) {
     alert("操作失败，请确认已在 Supabase 执行 supabase_lottery.sql");
     return;
+  }
+  if (target) {
+    autoPrintAdminOnlineOrder(target, paidAtIso);
   }
   fetchOrders();
 }
@@ -597,7 +792,8 @@ async function loadOrderAnalytics(daysOverride) {
     }
     const data = await res.json().catch(() => null);
     if (!res.ok || !data || !data.ok) {
-      bodyEl.innerHTML = `<div class="panel-card" style="color:#b91c1c;">加载统计失败（HTTP ${res.status}），请稍后点击刷新重试。</div>`;
+      const errMsg = (data && (data.error || data.message)) || `HTTP ${res.status}`;
+      bodyEl.innerHTML = `<div class="panel-card" style="color:#b91c1c;">加载统计失败：${escHtml(errMsg)}</div>`;
       return;
     }
     latestAnalyticsData = data;
@@ -724,15 +920,17 @@ function renderDishPieAndRankings(dishStats) {
   const rawDishes = Array.isArray(dishStats) ? dishStats : [];
   const excludedCount = rawDishes.filter(d => d.include_in_stats === false).length;
   const allDishes = rawDishes.filter(d => d.include_in_stats !== false);
+  const getStatCatKey = (d) => String(d.category_zh || "").trim() || String(d.category_ru || "").trim() || "Другое";
   const categories = [];
   const catSeen = new Set();
   allDishes.forEach(d => {
-    const key = String(d.category_ru || "Другое");
+    const key = getStatCatKey(d);
     if (!catSeen.has(key)) {
       catSeen.add(key);
+      const ru = String(d.category_ru || "").trim();
       categories.push({
         key,
-        label: d.category_zh ? `${d.category_zh} / ${key}` : key
+        label: d.category_zh ? (ru && ru !== key ? `${d.category_zh} / ${ru}` : d.category_zh) : key
       });
     }
   });
@@ -745,8 +943,8 @@ function renderDishPieAndRankings(dishStats) {
     const catTotals = new Map();
     allDishes.forEach(d => {
       if (Number(d.qty || 0) <= 0) return;
-      const key = String(d.category_ru || "Другое");
-      const label = d.category_zh || key;
+      const key = getStatCatKey(d);
+      const label = String(d.category_zh || "").trim() || key;
       if (!catTotals.has(key)) catTotals.set(key, { label, qty: 0, revenue: 0 });
       const row = catTotals.get(key);
       row.qty += Number(d.qty || 0);
@@ -755,7 +953,7 @@ function renderDishPieAndRankings(dishStats) {
     rawSlices = Array.from(catTotals.values()).sort((a, b) => b.qty - a.qty);
   } else {
     rawSlices = allDishes
-      .filter(d => String(d.category_ru || "Другое") === analyticsCategory && Number(d.qty || 0) > 0)
+      .filter(d => getStatCatKey(d) === analyticsCategory && Number(d.qty || 0) > 0)
       .map(d => ({ label: d.name_zh || d.name_ru || "菜品", qty: Number(d.qty || 0), revenue: Number(d.revenue || 0) }))
       .sort((a, b) => b.qty - a.qty);
   }
@@ -819,7 +1017,7 @@ function renderDishPieAndRankings(dishStats) {
 
   const scopedDishes = analyticsCategory === "__ALL_CAT__"
     ? allDishes
-    : allDishes.filter(d => String(d.category_ru || "Другое") === analyticsCategory);
+    : allDishes.filter(d => getStatCatKey(d) === analyticsCategory);
   const top3 = scopedDishes.filter(d => Number(d.qty || 0) > 0).sort((a, b) => (b.qty - a.qty) || (b.revenue - a.revenue)).slice(0, 3);
   const bottom3 = scopedDishes.filter(d => d.available).sort((a, b) => (a.qty - b.qty) || (a.revenue - b.revenue)).slice(0, 3);
 

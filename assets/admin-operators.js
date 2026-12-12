@@ -33,7 +33,7 @@ const ADMIN_PERMISSION_GROUPS = [
   {
     group: "收支与利润",
     items: [
-      { key: "orders_view_daily", label: "查看每日营业额（收入）", level: "view" },
+      { key: "orders_view_daily", label: "查看每日营业额", level: "view" },
       { key: "accounting_submit", label: "使用 AI 记账台（文本/语音/识图/企微拉取）并提交入账", level: "operate" },
       { key: "accounting_view_list", label: "查看全店收支流水台账与导出 Excel", level: "view" },
       { key: "accounting_edit_delete", label: "修改或删除已入账的收支流水", level: "danger" },
@@ -297,6 +297,11 @@ function applyAdminPermissionsUI() {
   const canScan = hasPerm("promo_scan");
   const canLottery = hasPermSpec("promo_toggle_lottery|promo_manage_prizes|promo_generate_coupons|promo_delete");
   setShown("membersKpiBar", hasPerm("members_view_kpi"));
+  setShown("btnMemberOwnerTools", isOwner());
+  if (!isOwner()) {
+    const memDrawer = document.getElementById("memberOwnerToolsDrawer");
+    if (memDrawer) memDrawer.style.display = "none";
+  }
   setShown("subTabMembers", canMembers);
   setShown("subTabScan", canScan);
   setShown("topScanShortcutBtn", canScan);
@@ -308,15 +313,26 @@ function applyAdminPermissionsUI() {
   const canBrandIcon = hasPerm("settings_brand_icon");
   const canPayConfig = hasPermSpec("settings_pay_config|settings_rate_fee");
   const canDebugPwd = hasPerm("settings_debug_pwd");
+  const canDebugToggle = isOwner() || canDebugPwd || hasPerm("orders_cleanup_debug");
   setShown("storeBasicInfoCard", canStoreInfo);
   setShown("brandIconCard", canBrandIcon);
   setShown("subTabStoreInfo", canStoreInfo || canBrandIcon);
   setShown("subTabPayConfig", canPayConfig);
+  setShown("subTabReceiptPrint", isOwner() || canStoreInfo);
   setShown("subTabStaffPerms", isOwner());
-  setShown("aiModelsSubSection", isOwner());
+  setShown("sysAiDebugModule", canDebugToggle);
+  setShown("sysAiDebugToggleRow", canDebugToggle);
   setShown("securityDebugSubSection", canDebugPwd);
-  setShown("subTabSystemAi", isOwner() || canDebugPwd);
-  setShown("tabSettings", isOwner() || canStoreInfo || canBrandIcon || canPayConfig || canDebugPwd);
+  setShown("aiModelsSubSection", isOwner());
+  setShown("systemInitSubSection", isOwner());
+  if (!isOwner()) {
+    ["sysAiAiBody", "sysAiInitBody"].forEach(id => {
+      const b = document.getElementById(id);
+      if (b) b.style.display = "none";
+    });
+  }
+  setShown("subTabSystemAi", isOwner() || canDebugToggle);
+  setShown("tabSettings", isOwner() || canStoreInfo || canBrandIcon || canPayConfig || canDebugToggle);
 
   const hasAnyBusinessTab = BUSINESS_TABS.some(k => isShown("tab" + k.charAt(0).toUpperCase() + k.slice(1)));
   showNoPermNotice(activeUser && !isOwner() && !hasAnyBusinessTab);
@@ -341,12 +357,13 @@ const HANDLER_PERM_RULES = [
   [/\bsetOrderStatus\([^)]*'cancelled'/, "orders_cancel"],
   [/\bsetOrderStatus\(/, "orders_complete"],
   [/\bcleanupDebugOrders\(/, "orders_cleanup_debug"],
+  [/\btoggleAdminDebugMode\(/, "orders_cleanup_debug|settings_debug_pwd"],
   // 菜单
   [/\btoggleMenu\(/, "menu_toggle_avail"],
   [/\bnudgeDomItem\(/, "menu_sort"],
   [/\bdeleteMenu\(/, "menu_delete"],
   [/\baddMenuItem\(/, "menu_edit&menu_edit_price"],
-  [/\b(openEditMenu|saveEditMenu|copyMenuToForm|toggleMenuField|toggleCategoryStats|openRenameCatModal|saveRenameCategory|aiTranslateMenuForm|aiTranslateRenameCategory|handleDishFileUpload|toggleVoiceDishCapture|parseVoiceDishText)\(/, "menu_edit"],
+  [/\b(openEditMenu|saveEditMenu|copyMenuToForm|toggleMenuField|toggleCategoryStats|openRenameCatModal|saveRenameCategory|aiTranslateMenuForm|aiTranslateRenameCategory|handleDishFileUpload|toggleVoiceDishCapture|parseVoiceDishText|batchGenerateMissingDescriptions)\(/, "menu_edit"],
   [/\bbumpAdminMenuVersion\(/, "menu_view|menu_toggle_avail|menu_sort|menu_edit"],
   // 抽奖与验券
   [/\b(confirmRedeemCoupon|startQrScanner|verifyCouponInput)\(/, "promo_scan"],
@@ -355,11 +372,15 @@ const HANDLER_PERM_RULES = [
   [/\bgenerateCouponBatch\(/, "promo_generate_coupons"],
   [/\b(deletePrizeTier|deletePoolCoupon)\(/, "promo_delete"],
   // 会员
+  [/\bopenMemberAdjustModal\([^)]*'adjust'/, "__owner__"],
   [/\bopenMemberAdjustModal\([^)]*'recharge'/, "members_recharge|members_gift"],
+  [/\b(openMemberCouponModal|grantCouponToMember)\(/, "promo_generate_coupons|members_gift|members_add_edit|members_recharge"],
   [/\b(openMemberAdjustModal|quickMemberConsume)\(/, "members_consume"],
   [/\bopenMemberTxModal\(/, "members_view_tx"],
   [/\b(openAddMemberModal|openEditMemberModal|saveMemberForm)\(/, "members_add_edit"],
   [/\bdeleteMember\(/, "members_delete"],
+  // 运营账户、POS 离线端权限、期初初始化/历史清零与 AI 模型配置（仅店主）
+  [/\b(toggleMemberOwnerTools|submitBatchMemberInit|openOwnerSystemInitModal|submitOwnerSystemInit)\(/, "__owner__"],
   // 收支记账与利润
   [/\b(handleSmartVoiceOrTextAccounting|parseAccountingTextBatch|toggleAccountingVoiceCapture|pullAndParseWecomInbox|parseSelectedWecomInbox|ignoreWecomInboxItem|insertSampleWecomMessage|confirmAllAccountingDrafts)\(/, "accounting_submit"],
   [/\bcleanupDebugAccountingEntries\(/, "accounting_submit|accounting_edit_delete"],
@@ -368,7 +389,7 @@ const HANDLER_PERM_RULES = [
   [/\b(loadFinanceProfitSummary|selectProfitQuickMonth|setFinanceWeekdayRange|pushFinanceReportToWecom)\(/, "accounting_view_profit"],
   // 设置
   [/\b(?:uploadStaticSettingImage|resetStaticSettingImage)\((?:this,\s*)?'(\w+)'/, m => SETTING_KEY_PERM[m[1]] || "__owner__"],
-  [/\bsaveStoreBasicSettings\(/, "settings_store_info"],
+  [/\b(saveStoreBasicSettings|saveReceiptTemplateSettings)\(/, "settings_store_info"],
   [/\b(saveRate|savePackagingFee)\(/, "settings_rate_fee"],
   [/\bsaveAssetsTextSettings\(/, "settings_pay_config"],
   [/\bsaveDebugPassword\(/, "settings_debug_pwd"],
