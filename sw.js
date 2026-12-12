@@ -2,7 +2,7 @@
 // 仅缓存 POS 同源静态核心文件，绝不拦截 Supabase 等跨域 API 请求。
 
 const POS_CACHE_PREFIX = "cod8-pos-shell-";
-const POS_CACHE_NAME = `${POS_CACHE_PREFIX}v20261212_13`;
+const POS_CACHE_NAME = `${POS_CACHE_PREFIX}v20261212_15`;
 
 // 离线打开 POS 必需的 6 个核心运行文件
 const POS_ESSENTIAL_ASSETS = [
