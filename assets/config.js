@@ -38,14 +38,21 @@ function getOrCreateClientToken() {
   }
 }
 
-// ================= 全站调试者模式联动（index / pos / admin 共享：本地实时 + 云端跨设备同步） =================
-const GLOBAL_DEBUG_MODE_KEY = "ymg_global_debug_mode";
+// ================= 按页面隔离的本地调试者模式（index / pos / admin 互不联动，且仅当前浏览器本地生效） =================
+const DEBUG_PAGE_SCOPE = (() => {
+  try {
+    const p = String(window.location.pathname || "").toLowerCase();
+    if (/(?:^|\/)pos(?:\.html)?$/i.test(p)) return "pos";
+    if (/(?:^|\/)admin(?:\.html)?$/i.test(p)) return "admin";
+  } catch (e) {}
+  return "customer";
+})();
+const GLOBAL_DEBUG_MODE_KEY = `ymg_debug_mode_${DEBUG_PAGE_SCOPE}`;
 const LEGACY_ADMIN_DEBUG_KEY = "ymg_admin_debug_mode";
 const LEGACY_SESSION_DEBUG_KEY = "ymg_debug_authed";
-const GLOBAL_DEBUG_CHANNEL_NAME = "ymg_global_debug_mode_bc";
+const GLOBAL_DEBUG_CHANNEL_NAME = `ymg_debug_mode_bc_${DEBUG_PAGE_SCOPE}`;
 const globalDebugListeners = new Set();
 let globalDebugBroadcastChannel = null;
-let globalDebugLastCloudPullAt = 0;
 
 try {
   if (typeof BroadcastChannel === "function") {
@@ -58,12 +65,11 @@ function getGlobalDebugMode() {
     const v = localStorage.getItem(GLOBAL_DEBUG_MODE_KEY);
     if (v === "1" || v === "on") return true;
     if (v === "0" || v === "off") return false;
-    // 兼容旧版状态：若后台或当前标签页已处于调试模式，自动迁移到全站共享键
-    if (
-      localStorage.getItem(LEGACY_ADMIN_DEBUG_KEY) === "on" ||
-      sessionStorage.getItem(LEGACY_SESSION_DEBUG_KEY) === "1"
-    ) {
+    if (DEBUG_PAGE_SCOPE === "admin" && localStorage.getItem(LEGACY_ADMIN_DEBUG_KEY) === "on") {
       localStorage.setItem(GLOBAL_DEBUG_MODE_KEY, "1");
+      return true;
+    }
+    if (DEBUG_PAGE_SCOPE !== "admin" && sessionStorage.getItem(LEGACY_SESSION_DEBUG_KEY) === "1") {
       return true;
     }
   } catch (e) {}
@@ -83,87 +89,43 @@ function setGlobalDebugMode(enabled, opts = {}) {
   try {
     if (on) {
       localStorage.setItem(GLOBAL_DEBUG_MODE_KEY, "1");
-      localStorage.setItem(LEGACY_ADMIN_DEBUG_KEY, "on");
+      if (DEBUG_PAGE_SCOPE === "admin") {
+        localStorage.setItem(LEGACY_ADMIN_DEBUG_KEY, "on");
+      }
       sessionStorage.setItem(LEGACY_SESSION_DEBUG_KEY, "1");
     } else {
       localStorage.setItem(GLOBAL_DEBUG_MODE_KEY, "0");
-      localStorage.setItem(LEGACY_ADMIN_DEBUG_KEY, "off");
+      if (DEBUG_PAGE_SCOPE === "admin") {
+        localStorage.setItem(LEGACY_ADMIN_DEBUG_KEY, "off");
+      }
       sessionStorage.removeItem(LEGACY_SESSION_DEBUG_KEY);
       sessionStorage.removeItem("ymg_debug_pwd");
     }
   } catch (e) {}
   if (!silentBroadcast && globalDebugBroadcastChannel) {
     try {
-      globalDebugBroadcastChannel.postMessage({ enabled: on, ts: Date.now() });
+      globalDebugBroadcastChannel.postMessage({ enabled: on, scope: DEBUG_PAGE_SCOPE, ts: Date.now() });
     } catch (e) {}
   }
   return on;
 }
 
-function applyGlobalDebugModeFromSettingsRows(rows) {
-  if (!Array.isArray(rows)) return null;
-  const row = rows.find((r) => r && r.key === "global_debug_mode");
-  if (!row || row.value === undefined || row.value === null || row.value === "") return null;
-  const v = String(row.value).trim().toLowerCase();
-  const remoteOn = (v === "1" || v === "true" || v === "on");
-  const localOn = getGlobalDebugMode();
-  if (remoteOn !== localOn) {
-    setGlobalDebugMode(remoteOn, { silentBroadcast: false });
-    notifyGlobalDebugListeners(remoteOn);
-  }
-  return remoteOn;
+function applyGlobalDebugModeFromSettingsRows(_rows) {
+  // 调试模式已隔离为仅当前浏览器本地按页面生效，不再从云端 settings.global_debug_mode 同步
+  return null;
 }
 
-async function pushGlobalDebugModeToCloud(enabled, opts = {}) {
-  const on = Boolean(enabled);
-  const fetchFn = (opts && typeof opts.fetchFn === "function") ? opts.fetchFn : null;
-  const password = (opts && opts.password) ? String(opts.password) : "";
-  try {
-    if (fetchFn) {
-      // POS / Admin 已有员工登录态，直接写入 settings.global_debug_mode（若无直写权限则回落到 RPC）
-      const res = await fetchFn(`${SUPABASE_URL}/settings?on_conflict=key`, {
-        method: "POST",
-        headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
-        body: JSON.stringify([{ key: "global_debug_mode", value: on ? "1" : "0" }])
-      });
-      if (res && res.ok) return true;
-    }
-    // 顾客端或降级路径：走 SECURITY DEFINER RPC（执行 v26/v40 SQL 后支持手机端 ↔ 电脑端双向同步）
-    const res = await fetch(`${SUPABASE_URL}/rpc/set_global_debug_mode`, {
-      method: "POST",
-      headers: HEADERS,
-      body: JSON.stringify({
-        p_enabled: on,
-        p_password: password
-      })
-    });
-    const data = await res.json().catch(() => null);
-    return Boolean(res && res.ok && (!data || data.ok !== false));
-  } catch (e) {
-    return false;
-  }
+async function pushGlobalDebugModeToCloud(_enabled, _opts = {}) {
+  // 调试模式已隔离为仅当前浏览器本地按页面生效，禁止推送到云端以免影响其他访客
+  return false;
 }
 
-async function pullGlobalDebugModeFromCloud(force = false) {
-  const now = Date.now();
-  if (!force && (now - globalDebugLastCloudPullAt) < 3000) return null;
-  if (typeof navigator !== "undefined" && navigator.onLine === false) return null;
-  globalDebugLastCloudPullAt = now;
-  try {
-    const res = await fetch(`${SUPABASE_URL}/settings?select=key,value&key=eq.global_debug_mode`, {
-      headers: HEADERS
-    });
-    if (!res.ok) return null;
-    const rows = await res.json().catch(() => []);
-    return applyGlobalDebugModeFromSettingsRows(rows);
-  } catch (e) {
-    return null;
-  }
+async function pullGlobalDebugModeFromCloud(_force = false) {
+  return null;
 }
 
-function subscribeGlobalDebugMode(callback, opts = {}) {
+function subscribeGlobalDebugMode(callback, _opts = {}) {
   if (typeof callback !== "function") return;
-  const syncCloudOnFocus = Boolean(opts && opts.syncCloudOnFocus);
   globalDebugListeners.add(callback);
 
   const checkLocalNow = () => {
@@ -174,7 +136,7 @@ function subscribeGlobalDebugMode(callback, opts = {}) {
     if (!e) return;
     if (
       e.key === GLOBAL_DEBUG_MODE_KEY ||
-      e.key === LEGACY_ADMIN_DEBUG_KEY ||
+      (DEBUG_PAGE_SCOPE === "admin" && e.key === LEGACY_ADMIN_DEBUG_KEY) ||
       e.key === null
     ) {
       checkLocalNow();
@@ -184,6 +146,7 @@ function subscribeGlobalDebugMode(callback, opts = {}) {
   if (globalDebugBroadcastChannel) {
     globalDebugBroadcastChannel.addEventListener("message", (ev) => {
       if (ev && ev.data && typeof ev.data.enabled === "boolean") {
+        if (ev.data.scope && ev.data.scope !== DEBUG_PAGE_SCOPE) return;
         setGlobalDebugMode(ev.data.enabled, { silentBroadcast: true });
         callback(ev.data.enabled);
       } else {
@@ -194,13 +157,11 @@ function subscribeGlobalDebugMode(callback, opts = {}) {
 
   window.addEventListener("focus", () => {
     checkLocalNow();
-    if (syncCloudOnFocus) pullGlobalDebugModeFromCloud(false);
   });
 
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) {
       checkLocalNow();
-      if (syncCloudOnFocus) pullGlobalDebugModeFromCloud(false);
     }
   });
 }

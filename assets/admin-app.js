@@ -80,9 +80,6 @@ function applyAdminDebugMode(enabled, opts = {}) {
   adminDebugModeEnabled = Boolean(enabled);
   if (!fromSync && typeof setGlobalDebugMode === "function") {
     setGlobalDebugMode(adminDebugModeEnabled);
-    if (typeof pushGlobalDebugModeToCloud === "function" && authSession) {
-      pushGlobalDebugModeToCloud(adminDebugModeEnabled, { fetchFn: authFetch });
-    }
   } else {
     try {
       localStorage.setItem(ADMIN_DEBUG_MODE_KEY, adminDebugModeEnabled ? "on" : "off");
@@ -122,7 +119,7 @@ if (typeof subscribeGlobalDebugMode === "function") {
     const next = Boolean(enabled);
     if (next === Boolean(adminDebugModeEnabled)) return;
     applyAdminDebugMode(next, { fromSync: true });
-  }, { syncCloudOnFocus: true });
+  });
 }
 
 function toDateStr(d) {
@@ -403,9 +400,6 @@ async function fetchRate() {
     const res = await authFetch(`${SUPABASE_URL}/settings?select=key,value`, { headers: HEADERS });
     if (res.ok) {
       const rows = await res.json();
-      if (typeof applyGlobalDebugModeFromSettingsRows === "function") {
-        applyGlobalDebugModeFromSettingsRows(rows);
-      }
       rows.forEach(r => {
         if (r.key === "cny_to_rub" && r.value) document.getElementById("rateInput").value = r.value;
         if (r.key === "packaging_fee" && r.value !== undefined && r.value !== "" && !isNaN(Number(r.value))) {

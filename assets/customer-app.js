@@ -106,11 +106,7 @@ function setDebugMode(enabled, verifiedPwd = "", opts = {}) {
   const fromSync = Boolean(opts && opts.fromSync);
   isDebugMode = !!enabled;
   if (!fromSync && typeof setGlobalDebugMode === "function") {
-    const syncPwd = verifiedPwd || getDebugSessionPassword();
     setGlobalDebugMode(isDebugMode);
-    if (typeof pushGlobalDebugModeToCloud === "function") {
-      pushGlobalDebugModeToCloud(isDebugMode, { password: syncPwd || "" });
-    }
   }
   try {
     if (isDebugMode) {
@@ -128,7 +124,7 @@ if (typeof subscribeGlobalDebugMode === "function") {
   subscribeGlobalDebugMode((enabled) => {
     if (Boolean(enabled) === Boolean(isDebugMode)) return;
     setDebugMode(enabled, "", { fromSync: true });
-  }, { syncCloudOnFocus: true });
+  });
 }
 
 function exitDebugMode() {
@@ -634,14 +630,11 @@ async function loadRate() {
       "lottery_enabled", "lottery_min_amount", "lottery_recharge_enabled", "lottery_new_customer_enabled",
       "packaging_fee", "category_order",
       "mascot_url", "host_qr_url", "wechat_pay_qr_url", "alipay_qr_url", "alipay_url",
-      "bank_phone", "bank_transfer_info", "bank_qr_url", "global_debug_mode"
+      "bank_phone", "bank_transfer_info", "bank_qr_url"
     ];
     const res = await fetch(`${SUPABASE_URL}/settings?select=key,value&key=in.(${keys.join(",")})`, { headers: HEADERS });
     if (res.ok) {
       const rows = await res.json();
-      if (typeof applyGlobalDebugModeFromSettingsRows === "function") {
-        applyGlobalDebugModeFromSettingsRows(rows);
-      }
       rows.forEach(r => {
         if (r.key === "menu_version" && r.value) remoteMenuVersion = String(r.value);
         if (r.key === "cny_to_rub" && parseFloat(r.value) > 0) cnyToRubRate = parseFloat(r.value);

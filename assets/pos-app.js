@@ -2194,9 +2194,9 @@ async function checkMenuVersionUpdate(isManual = false, forceFetch = false) {
 
     const cachedVer = localStorage.getItem(POS_STORAGE_KEY_MENU_VER) || "0";
 
-    // 超轻量级联合心跳：一次只查 public.settings 中的几个标量键（约百字节），兼顾菜单热更新、小票模板同步、实时汇率、全站调试联动与线上来单监听
+    // 超轻量级联合心跳：一次只查 public.settings 中的几个标量键（约百字节），兼顾菜单热更新、小票模板同步、实时汇率与线上来单监听
     const res = await posFetchWithTimeout(
-      `${SUPABASE_URL}/settings?select=key,value&key=in.(menu_version,latest_online_order_id,packaging_fee,cny_to_rub,category_order,receipt_shop_name,receipt_template,feie_wifi_ssid,feie_ap_gateway,feie_static_ip,global_debug_mode)`,
+      `${SUPABASE_URL}/settings?select=key,value&key=in.(menu_version,latest_online_order_id,packaging_fee,cny_to_rub,category_order,receipt_shop_name,receipt_template,feie_wifi_ssid,feie_ap_gateway,feie_static_ip)`,
       { headers: HEADERS },
       7000
     );
@@ -2209,9 +2209,6 @@ async function checkMenuVersionUpdate(isManual = false, forceFetch = false) {
     if (res.ok) {
       const rows = await res.json().catch(() => []);
       if (Array.isArray(rows)) {
-        if (typeof applyGlobalDebugModeFromSettingsRows === "function") {
-          applyGlobalDebugModeFromSettingsRows(rows);
-        }
         if (window.ReceiptTemplate) {
           window.ReceiptTemplate.applySettingsRows(rows);
           posReceiptTemplateLastSyncAt = Date.now();
@@ -7824,15 +7821,7 @@ function setPosDebugMode(enabled, opts = {}) {
   const verifiedPwd = (opts && opts.password) ? String(opts.password) : "";
   isPosDebugMode = !!enabled;
   if (!fromSync && typeof setGlobalDebugMode === "function") {
-    const syncPwd = verifiedPwd || (() => { try { return sessionStorage.getItem("ymg_debug_pwd") || ""; } catch (e) { return ""; } })();
     setGlobalDebugMode(isPosDebugMode);
-    if (typeof pushGlobalDebugModeToCloud === "function") {
-      if (hasCloudAuthSession()) {
-        pushGlobalDebugModeToCloud(isPosDebugMode, { fetchFn: authFetch, password: syncPwd });
-      } else if (syncPwd) {
-        pushGlobalDebugModeToCloud(isPosDebugMode, { password: syncPwd });
-      }
-    }
   }
   try {
     if (isPosDebugMode) {
@@ -7862,9 +7851,9 @@ if (typeof subscribeGlobalDebugMode === "function") {
       refreshMembersCache(false);
       showPosToast("已同步退出 POS 调试者模式，恢复正常营业记账", "info");
     } else {
-      showPosToast("已同步进入调试者模式（来自其他页面）", "info", 3000);
+      showPosToast("已同步进入调试者模式（来自同浏览器其他标签页）", "info", 3000);
     }
-  }, { syncCloudOnFocus: true });
+  });
 }
 
 function exitPosDebugMode() {
