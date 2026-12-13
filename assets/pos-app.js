@@ -1976,6 +1976,7 @@ function updateNextOrderPreview() {
 
 // ================= 4. 菜单本地缓存与极轻量心跳检查 =================
 function loadLocalMenuAndRender() {
+  window.__POS_FULL_MENU_RENDERED__ = true;
   if (posMenuItems && posMenuItems.length) {
     extractCategories();
     renderCategoryTabs();
@@ -8397,7 +8398,7 @@ function bindPosDebugSecretTap() {
 }
 
 // ================= 离线收银能力显性自检模块 =================
-const POS_OFFLINE_CACHE_VERSION = "cod8-pos-shell-v20261213_16";
+const POS_OFFLINE_CACHE_VERSION = "cod8-pos-shell-v20261213_17";
 const POS_OFFLINE_CORE_ASSETS = [
   "./pos.html",
   "./assets/pos.css",
@@ -8511,10 +8512,7 @@ async function runOfflineReadinessCheck() {
       const posCacheKeys = cacheKeys
         .filter(k => k.startsWith("cod8-pos-shell-"))
         .sort((a, b) => (a === POS_OFFLINE_CACHE_VERSION ? -1 : b === POS_OFFLINE_CACHE_VERSION ? 1 : b.localeCompare(a)));
-      const openedCaches = [];
-      for (const key of posCacheKeys) {
-        openedCaches.push(await caches.open(key));
-      }
+      const openedCaches = await Promise.all(posCacheKeys.map((key) => caches.open(key)));
       if (posCacheKeys.length > 0) {
         cacheNameFound = posCacheKeys[0];
       }
@@ -8526,17 +8524,19 @@ async function runOfflineReadinessCheck() {
         }
         return false;
       };
-      for (const asset of POS_OFFLINE_CORE_ASSETS) {
-        if (await matchInPosCaches(asset)) {
+      const [coreResults, optResults] = await Promise.all([
+        Promise.all(POS_OFFLINE_CORE_ASSETS.map(async (asset) => ({ asset, ok: await matchInPosCaches(asset) }))),
+        Promise.all(POS_OFFLINE_OPTIONAL_ASSETS.map(async (optAsset) => await matchInPosCaches(optAsset)))
+      ]);
+      for (const r of coreResults) {
+        if (r.ok) {
           cachedAssetCount += 1;
         } else {
-          missingCoreAssets.push(asset);
+          missingCoreAssets.push(r.asset);
         }
       }
-      for (const optAsset of POS_OFFLINE_OPTIONAL_ASSETS) {
-        if (await matchInPosCaches(optAsset)) {
-          cachedOptionalCount += 1;
-        }
+      for (const ok of optResults) {
+        if (ok) cachedOptionalCount += 1;
       }
       const hasActiveSw = Boolean(reg && reg.active);
       const isInstallingSw = Boolean(reg && reg.installing && !reg.active);
@@ -10842,33 +10842,6 @@ async function initPOS() {
     }
   });
 
-  await initIndexedDB();
-  await restorePosDeviceIdentityOnBoot();
-  if (navigator.storage && typeof navigator.storage.persist === "function") {
-    navigator.storage.persist().catch(() => {});
-  }
-  await syncDailySeqWithIndexedDB();
-
-  // 刷新待上传订单数量统计
-  const pending = await idbGetPendingOrders();
-  posSyncState.pending_count = pending.length;
-  posSyncState.has_pending_orders = pending.length > 0;
-  saveSyncState();
-
-  // 离线自检与壳缓存补全放后台异步执行，绝不阻塞登录与点单收银
-  refreshOfflineReadiness()
-    .then((initReport) => {
-      if (navigator.onLine !== false && !posOfflineAutoWarmAttempted && initReport && initReport.checks.some(c => c.key === "sw_shell" && c.status !== "ok")) {
-        posOfflineAutoWarmAttempted = true;
-        setTimeout(() => {
-          warmPosOfflineShellCache()
-            .then(() => refreshOfflineReadiness())
-            .catch(() => {});
-        }, 1200);
-      }
-    })
-    .catch(() => {});
-
   const dbgParam = new URLSearchParams(window.location.search).get("debug");
   if ((dbgParam === "1" || dbgParam === "true") && !isPosDebugMode) {
     openPosDebugAuthModal();
@@ -10876,24 +10849,67 @@ async function initPOS() {
 
   if (!authSession) {
     openPosLoginModal(true);
-    return;
   }
 
-  // 已登录态：后台非阻塞同步账号资料、设备防撞车登记、菜单、会员缓存与线上来单（先加载权限再拉单，断网或云端不可达不卡屏）
-  if (navigator.onLine !== false) {
-    (async () => {
-      if (hasCloudAuthSession()) {
-        await loadPosAdminProfile();
-        await syncPosDeviceWithCloud({ mode: "auto" }).catch(() => {});
+  // 离线自检、IndexedDB 初始化、壳缓存补全与云端同步全部放到首帧渲染后的后台并行执行，绝不阻塞本地菜单呈现与点单收银
+  const scheduleBackgroundBoot = () => {
+    setTimeout(() => {
+      (async () => {
+        try {
+          await initIndexedDB();
+          await Promise.all([
+            restorePosDeviceIdentityOnBoot().catch(() => {}),
+            syncDailySeqWithIndexedDB().catch(() => {})
+          ]);
+          if (navigator.storage && typeof navigator.storage.persist === "function") {
+            navigator.storage.persist().catch(() => {});
+          }
+          const pending = await idbGetPendingOrders().catch(() => []);
+          posSyncState.pending_count = Array.isArray(pending) ? pending.length : 0;
+          posSyncState.has_pending_orders = posSyncState.pending_count > 0;
+          saveSyncState();
+        } catch (e) {
+          console.warn("后台初始化本地数据库异常:", e);
+        }
+      })();
+
+      // 离线自检与云端同步并行启动，互不阻塞
+      refreshOfflineReadiness()
+        .then((initReport) => {
+          if (navigator.onLine !== false && !posOfflineAutoWarmAttempted && initReport && initReport.checks.some(c => c.key === "sw_shell" && c.status !== "ok")) {
+            posOfflineAutoWarmAttempted = true;
+            setTimeout(() => {
+              warmPosOfflineShellCache()
+                .then(() => refreshOfflineReadiness())
+                .catch(() => {});
+            }, 1200);
+          }
+        })
+        .catch(() => {});
+
+      // 已登录态：后台非阻塞同步账号资料、设备防撞车登记、菜单、会员缓存与线上来单
+      if (authSession && navigator.onLine !== false) {
+        (async () => {
+          if (hasCloudAuthSession()) {
+            await loadPosAdminProfile();
+            await syncPosDeviceWithCloud({ mode: "auto" }).catch(() => {});
+          }
+          await checkMenuVersionUpdate(false);
+          if (hasCloudAuthSession()) {
+            await refreshMembersCache(false);
+            await fetchOnlineIncomingOrders(false);
+            startFeiePrinterHealthMonitor();
+          }
+          await refreshOfflineReadiness();
+        })();
       }
-      await checkMenuVersionUpdate(false);
-      if (hasCloudAuthSession()) {
-        await refreshMembersCache(false);
-        await fetchOnlineIncomingOrders(false);
-        startFeiePrinterHealthMonitor();
-      }
-      await refreshOfflineReadiness();
-    })();
+    }, 0);
+  };
+
+  if (typeof window.requestAnimationFrame === "function") {
+    window.requestAnimationFrame(scheduleBackgroundBoot);
+  } else {
+    scheduleBackgroundBoot();
   }
 }
 
