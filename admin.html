@@ -91,6 +91,7 @@
         <div id="analyticsSection" style="display:none;">
           <div class="analytics-toolbar">
             <div class="filter-pills" style="margin-bottom:0;">
+              <button type="button" class="pill-btn" id="anaRange1" onclick="loadOrderAnalytics(1)">今日</button>
               <button type="button" class="pill-btn" id="anaRange7" onclick="loadOrderAnalytics(7)">近 7 天</button>
               <button type="button" class="pill-btn active" id="anaRange30" onclick="loadOrderAnalytics(30)">近 30 天</button>
               <button type="button" class="pill-btn" id="anaRange90" onclick="loadOrderAnalytics(90)">近 90 天</button>
@@ -822,13 +823,17 @@
               <div class="stat-label">期间人民币实收 (RMB · 微信+支付宝)</div>
               <div class="stat-val" id="incomeKpiTotalCny" style="color:#0F766E;">¥ 0.00</div>
             </div>
+            <div class="stat-card" style="border-left-color:#C86D14;">
+              <div class="stat-label">期间折合卢布总计 (按当日汇率)</div>
+              <div class="stat-val" id="incomeKpiTotalCombinedRub" style="color:#C86D14;">0 ₽</div>
+            </div>
             <div class="stat-card">
               <div class="stat-label">有效订单数</div>
               <div class="stat-val" id="incomeKpiOrders">0 单</div>
             </div>
             <div class="stat-card">
-              <div class="stat-label">日均实收（卢布 / 人民币）</div>
-              <div class="stat-val" id="incomeKpiDailyAvg" style="font-size:16px;">0 ₽ / ¥ 0.00</div>
+              <div class="stat-label">日均实收（折合卢布）</div>
+              <div class="stat-val" id="incomeKpiDailyAvg" style="font-size:16px;">0 ₽</div>
             </div>
             <div class="stat-card" style="border-left-color:#B45309;">
               <div class="stat-label">会员卡余额扣款（参考）</div>
@@ -862,6 +867,7 @@
                   <th>卢布转账 (₽)</th>
                   <th>额外收入 / 会员充值</th>
                   <th>当日实收 (RUB / RMB)</th>
+                  <th>折合卢布总计 (₽)</th>
                   <th>会员卡余额(参考)</th>
                 </tr>
               </thead>
@@ -1623,11 +1629,11 @@
   <script src="assets/receipt-template.js?v=20261213_10"></script>
   <script src="assets/feie-wifi-guide.js?v=20261213_07"></script>
   <script src="assets/admin-audio.js?v=20261211_03"></script>
-  <script src="assets/admin-orders.js?v=20261213_05"></script>
+  <script src="assets/admin-orders.js?v=20261213_06"></script>
   <script src="assets/admin-menu-lottery.js?v=20261213_02"></script>
   <script src="assets/admin-members.js?v=20261213_06"></script>
   <script src="assets/admin-xlsx.js?v=20261212_04"></script>
-  <script src="assets/admin-accounting.js?v=20261213_02"></script>
+  <script src="assets/admin-accounting.js?v=20261213_03"></script>
   <script src="assets/admin-operators.js?v=20261212_25"></script>
   <script src="assets/admin-ai.js?v=20261211_04"></script>
   <script src="assets/admin-app.js?v=20261213_06"></script>
