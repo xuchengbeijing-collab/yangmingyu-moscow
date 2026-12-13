@@ -866,10 +866,56 @@ function isDefaultCatPieCategory(cat) {
   return targets.has(norm(cat.shortLabel)) || targets.has(norm(cat.key));
 }
 
+const HARD_EXCLUDED_MISC_EXACT_NAMES = new Set([
+  "其他", "其它", "杂项", "其他项", "其它项", "其他项目", "其它项目",
+  "其他费用", "其它费用", "其他金额", "其它金额", "其他补差", "其它补差",
+  "补差", "补差价", "差价", "自定义", "自定义金额", "临时加价", "临时项",
+  "другое", "прочее", "разное", "other", "others", "misc", "miscellaneous"
+]);
+
+function normalizeAnalyticsMiscName(raw) {
+  return String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\(\（\[\【].*?[\)\）\]\】]/g, "")
+    .replace(/\b1\s*(?:rub|₽|р|r|руб|руб\.|卢布|元|块)\b/gi, "")
+    .replace(/1\s*(?:rub|₽|р|руб|卢布|元|块)/gi, "")
+    .replace(/[\s\-_·.,:：/\\]+/g, "")
+    .trim();
+}
+
+function isHardExcludedMiscAnalyticsDish(d) {
+  if (!d) return false;
+  const rawNames = [d.name_zh, d.name_ru].map(x => String(x || "").trim()).filter(Boolean);
+  if (rawNames.length === 0 && d.dish_key && String(d.dish_key).startsWith("name:")) {
+    rawNames.push(String(d.dish_key).slice(5).trim());
+  }
+  const qty = Number(d.qty || 0);
+  const revenue = Number(d.revenue || 0);
+  const unitPrice = qty > 0 ? (revenue / qty) : (d.price != null ? Number(d.price) : null);
+  const isOneRubUnit = unitPrice !== null && Number.isFinite(unitPrice) && unitPrice > 0 && unitPrice <= 1.05;
+
+  for (const raw of rawNames) {
+    const lower = raw.toLowerCase();
+    const cleaned = normalizeAnalyticsMiscName(raw);
+    if (cleaned && HARD_EXCLUDED_MISC_EXACT_NAMES.has(cleaned)) {
+      return true;
+    }
+    const hasMiscKeyword = /(?:其他|其它|杂项|补差|自定义金额|другое|прочее|разное|\bother\b|\bmisc\b)/i.test(lower);
+    const mentionsOneRub = /(?:^|[^\d])1\s*(?:rub|₽|р|руб|卢布|元|块)/i.test(lower);
+    if (hasMiscKeyword && (isOneRubUnit || mentionsOneRub)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function buildAnalyticsDishCategories(dishStats) {
   const rawDishes = Array.isArray(dishStats) ? dishStats : [];
-  const excludedCount = rawDishes.filter(d => d.include_in_stats === false).length;
-  const allDishes = rawDishes.filter(d => d.include_in_stats !== false);
+  const hardExcludedCount = rawDishes.filter(d => isHardExcludedMiscAnalyticsDish(d)).length;
+  const eligibleDishes = rawDishes.filter(d => !isHardExcludedMiscAnalyticsDish(d));
+  const excludedCount = eligibleDishes.filter(d => d.include_in_stats === false).length;
+  const allDishes = eligibleDishes.filter(d => d.include_in_stats !== false);
   const catMap = new Map();
   allDishes.forEach(d => {
     const key = getStatDishCategoryKey(d);
@@ -890,7 +936,7 @@ function buildAnalyticsDishCategories(dishStats) {
   });
   const categories = Array.from(catMap.values()).sort((a, b) => (b.qty - a.qty) || a.label.localeCompare(b.label, "zh-CN"));
   const allCatKeys = categories.map(c => c.key);
-  return { rawDishes, excludedCount, allDishes, catMap, categories, allCatKeys };
+  return { rawDishes, hardExcludedCount, excludedCount, allDishes, catMap, categories, allCatKeys };
 }
 
 function buildDonutPieSvg(slices, totalSoldQty, palette, opts = {}) {
@@ -1475,7 +1521,7 @@ function renderHourlyWaveChart(hourlyStats, hourlyByDow) {
 }
 
 function renderDishPieAndRankings(dishStats) {
-  const { excludedCount, allDishes, catMap, categories, allCatKeys } = buildAnalyticsDishCategories(dishStats);
+  const { hardExcludedCount, excludedCount, allDishes, catMap, categories, allCatKeys } = buildAnalyticsDishCategories(dishStats);
   analyticsAvailableCategoryKeys = allCatKeys;
 
   const selectedSet = getAnalyticsSelectedSet(allCatKeys);
@@ -1600,7 +1646,7 @@ function renderDishPieAndRankings(dishStats) {
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
       <div>
         <h3 style="margin:0;">${pencilIcon('pie-chart')} 菜品系列售卖占比与红黑榜</h3>
-        ${excludedCount > 0 ? `<div style="font-size:12px;color:#786452;margin-top:3px;">已按后台设置排除 <b>${excludedCount}</b> 道不参与菜品统计的项目 <button type="button" class="btn btn-gray" style="padding:2px 8px;font-size:11px;margin-left:4px;" onclick="switchTab('menu')">去菜单调整 ›</button></div>` : `<div style="font-size:12px;color:#786452;margin-top:3px;">可在「菜单管理」按单品或整系列排除米饭/饮料等不参与排行</div>`}
+        ${excludedCount > 0 ? `<div style="font-size:12px;color:#786452;margin-top:3px;">已按后台设置排除 <b>${excludedCount}</b> 道不参与菜品统计的项目，且系统永久排除「其他/其它」等 1₽ 杂项 <button type="button" class="btn btn-gray" style="padding:2px 8px;font-size:11px;margin-left:4px;" onclick="switchTab('menu')">去菜单调整 ›</button></div>` : `<div style="font-size:12px;color:#786452;margin-top:3px;">系统已永久排除「其他/其它」等 1₽ 杂项；可在「菜单管理」按单品或整系列排除其他项目</div>`}
       </div>
       <div id="analyticsCatDropdownWrap" class="analytics-cat-dropdown${analyticsCatDropdownOpen ? " open" : ""}">
         <button type="button" class="analytics-cat-trigger" aria-haspopup="true" aria-expanded="${analyticsCatDropdownOpen ? "true" : "false"}" onclick="toggleAnalyticsCatDropdown(event)">
