@@ -505,31 +505,6 @@ function switchPromoSubTab(sub) {
   switchCrmSubTab(sub);
 }
 
-let currentReceiptPrintPane = "template";
-
-function switchReceiptPrintPane(pane) {
-  const target = pane === "printer" ? "printer" : "template";
-  currentReceiptPrintPane = target;
-  const tplCard = document.getElementById("receiptTemplateCard");
-  const wifiCard = document.getElementById("feieWifiSetupCard");
-  const btnTpl = document.getElementById("btnReceiptSubTemplate");
-  const btnPrt = document.getElementById("btnReceiptSubPrinter");
-  if (tplCard) tplCard.style.display = target === "template" ? "block" : "none";
-  if (wifiCard) wifiCard.style.display = target === "printer" ? "block" : "none";
-  if (btnTpl) {
-    btnTpl.classList.toggle("active", target === "template");
-    btnTpl.setAttribute("aria-selected", target === "template" ? "true" : "false");
-  }
-  if (btnPrt) {
-    btnPrt.classList.toggle("active", target === "printer");
-    btnPrt.setAttribute("aria-selected", target === "printer" ? "true" : "false");
-  }
-  if (target === "template") {
-    if (typeof syncReceiptEditorInputsFromCache === "function") syncReceiptEditorInputsFromCache();
-    if (typeof renderReceiptTemplatePreview === "function") renderReceiptTemplatePreview();
-  }
-}
-
 function toggleSystemAiModule(modName, forceOpen) {
   const map = {
     debug: { headId: "sysAiDebugHead", bodyId: "sysAiDebugBody", ownerOnly: false },
@@ -567,7 +542,8 @@ function switchSettingsSubTab(sub) {
     if (btn) btn.classList.toggle("active", k === sub);
   });
   if (sub === "receiptPrint") {
-    switchReceiptPrintPane(currentReceiptPrintPane || "template");
+    if (typeof syncReceiptEditorInputsFromCache === "function") syncReceiptEditorInputsFromCache();
+    if (typeof renderReceiptTemplatePreview === "function") renderReceiptTemplatePreview();
   } else if (sub === "staffPerms") {
     if (typeof loadOperatorsAdmin === "function") loadOperatorsAdmin();
     if (typeof loadPosOfflinePermsAdmin === "function") loadPosOfflinePermsAdmin();
@@ -811,13 +787,7 @@ async function loadAssetsAdmin() {
     }
 
     if (window.FeieWifiGuide) {
-      const wifiPrefs = window.FeieWifiGuide.applySettingsRows(rows);
-      const ssidEl = document.getElementById("adminFeieWifiSsidInput");
-      const gwEl = document.getElementById("adminFeieGatewayInput");
-      const ipEl = document.getElementById("adminFeieStaticIpInput");
-      if (ssidEl) ssidEl.value = wifiPrefs.wifi_ssid || "";
-      if (gwEl) gwEl.value = wifiPrefs.ap_gateway || "http://10.10.100.254";
-      if (ipEl) ipEl.value = wifiPrefs.static_ip || "";
+      window.FeieWifiGuide.applySettingsRows(rows);
     }
 
     await checkDebugPasswordStatus();
@@ -988,9 +958,8 @@ async function saveAssetsTextSettings() {
   ], "assetsTextSaveMsg");
 }
 
-// ================= 小票模板可视化编辑、实时预览与测试打印 =================
-let receiptPreviewSampleKey = "walkin";
-let receiptPreviewPaperWidth = 58;
+// ================= 小票模板可视化编辑、实时预览与测试打印（统一 58mm 单一样式） =================
+const ADMIN_RECEIPT_PAPER_WIDTH = 58;
 
 function syncReceiptEditorInputsFromCache() {
   if (!window.ReceiptTemplate) return;
@@ -1013,40 +982,18 @@ function getDraftReceiptTemplateConfig() {
   };
 }
 
-function setReceiptPreviewSample(sampleKey) {
-  receiptPreviewSampleKey = sampleKey || "walkin";
-  [
-    ["rcptSampleWalkin", "walkin"],
-    ["rcptSampleMember", "member"],
-    ["rcptSampleOnline", "online"]
-  ].forEach(([id, key]) => {
-    const btn = document.getElementById(id);
-    if (btn) btn.classList.toggle("active", key === receiptPreviewSampleKey);
-  });
-  renderReceiptTemplatePreview();
-}
-
-function setReceiptPreviewWidth(width) {
-  receiptPreviewPaperWidth = Number(width) === 80 ? 80 : 58;
-  const b58 = document.getElementById("rcptWidth58");
-  const b80 = document.getElementById("rcptWidth80");
-  if (b58) b58.classList.toggle("active", receiptPreviewPaperWidth === 58);
-  if (b80) b80.classList.toggle("active", receiptPreviewPaperWidth === 80);
-  renderReceiptTemplatePreview();
-}
-
 function renderReceiptTemplatePreview() {
   if (!window.ReceiptTemplate) return;
   const paperEl = document.getElementById("receiptTemplatePreviewPaper");
   if (!paperEl) return;
   const draft = getDraftReceiptTemplateConfig();
   const samples = window.ReceiptTemplate.SAMPLE_ORDERS || {};
-  const sampleOrder = samples[receiptPreviewSampleKey] || samples.walkin || {};
-  paperEl.classList.toggle("w58", receiptPreviewPaperWidth === 58);
-  paperEl.classList.toggle("w80", receiptPreviewPaperWidth === 80);
+  const sampleOrder = samples.walkin || {};
+  paperEl.classList.add("w58");
+  paperEl.classList.remove("w80");
   paperEl.innerHTML = window.ReceiptTemplate.renderPreviewHtml(
     sampleOrder,
-    receiptPreviewPaperWidth,
+    ADMIN_RECEIPT_PAPER_WIDTH,
     draft
   );
 }
@@ -1101,107 +1048,42 @@ function resetReceiptTemplateToDefault() {
   }
 }
 
-async function callAdminFeiePrint(payload) {
-  if (window.FeieWifiGuide && typeof window.FeieWifiGuide.invokeFeiePrint === "function") {
-    return await window.FeieWifiGuide.invokeFeiePrint(authFetch, SUPABASE_ORIGIN, payload);
-  }
-  const res = await authFetch(`${SUPABASE_ORIGIN}/functions/v1/feie-print`, {
-    method: "POST",
-    body: JSON.stringify(payload)
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.ok) {
-    return { ok: false, error: data.error || `HTTP ${res.status}` };
-  }
-  return data;
-}
-
-async function refreshAdminFeieBridgeStatus(force = false) {
-  const badge = document.getElementById("adminFeieBridgeBadge");
-  if (!badge) return;
-  if (!window.FeieWifiGuide || typeof window.FeieWifiGuide.checkLocalBridgeHealth !== "function") {
-    badge.textContent = "不可用";
-    badge.style.color = "#64748b";
-    return;
-  }
-  badge.textContent = "检测中...";
-  badge.style.color = "#2563eb";
-  const st = await window.FeieWifiGuide.checkLocalBridgeHealth(force);
-  if (st.online) {
-    const kaText = st.keepalive_ip ? ` + 防掉网 ${st.keepalive_ip}` : "";
-    badge.textContent = `已运行（3秒极速通道${kaText}）`;
-    badge.style.color = "#15803d";
-  } else {
-    badge.textContent = "未安装/未运行（将走海外云端，可能超时）";
-    badge.style.color = "#b45309";
-  }
-}
-
-function downloadAdminFeieBridgeBat() {
-  if (!window.FeieWifiGuide || typeof window.FeieWifiGuide.buildUnifiedPrintGuardInstallerBat !== "function") return;
-  const ipEl = document.getElementById("adminFeieStaticIpInput");
-  const rawIp = ipEl ? String(ipEl.value || "").trim() : "";
-  const validIp = rawIp ? window.FeieWifiGuide.normalizeStaticIp(rawIp) : "";
-  if (validIp) window.FeieWifiGuide.savePrefs({ static_ip: validIp });
-  const built = window.FeieWifiGuide.buildUnifiedPrintGuardInstallerBat(validIp, 45);
-  const ok = window.FeieWifiGuide.downloadTextFile(built.filename, built.content);
-  if (ok) {
-    setAdminFeieWifiStatus(`已生成并下载一键静默安装程序 ${built.filename}。在 Windows 收银电脑双击运行一次即可自动后台运行并开机自启（无黑框）；若 Windows 提示风险，点「更多信息 → 仍要运行」即可。`, "ok");
-  } else {
-    setAdminFeieWifiStatus("浏览器拦截了下载，请允许本页面下载文件后重试", "err");
-  }
-}
-
 async function testPrintReceiptTemplate() {
   if (!window.ReceiptTemplate) return;
   const btn = document.getElementById("btnTestPrintReceiptTemplate");
   const msg = document.getElementById("receiptTemplateSaveMsg");
   const cfg = typeof loadAdminFeiePrinterConfig === "function"
     ? loadAdminFeiePrinterConfig()
-    : { sn: "", paper_width: 58 };
+    : { local_printer_name: "" };
   const draft = getDraftReceiptTemplateConfig();
   const samples = window.ReceiptTemplate.SAMPLE_ORDERS || {};
   const sampleOrder = {
-    ...(samples[receiptPreviewSampleKey] || samples.walkin || {}),
+    ...(samples.walkin || {}),
     is_test: true
   };
-  const paperWidth = receiptPreviewPaperWidth || cfg.paper_width || 58;
-  const rawContent = window.ReceiptTemplate.renderFeieContent(sampleOrder, paperWidth, draft);
+  const rawContent58 = window.ReceiptTemplate.renderFeieContent(sampleOrder, ADMIN_RECEIPT_PAPER_WIDTH, draft);
 
   if (btn) btn.disabled = true;
   if (msg) {
     msg.style.color = "#2563eb";
-    msg.textContent = "正在检测打印机状态并发送样例小票...";
+    msg.textContent = "正在发送 58mm 测试小票到本机 POS58 打印机...";
   }
   try {
-    const statusData = await callAdminFeiePrint({
-      action: "status",
-      sn: cfg.sn || undefined
-    });
-    if (!statusData.ok) {
-      throw new Error(statusData.error || "无法连接飞鹅打印机");
+    if (!window.FeieWifiGuide || typeof window.FeieWifiGuide.invokeLocalPrint !== "function") {
+      throw new Error("本机打印模块未加载，请在收银台 POS58 打印机所在电脑操作");
     }
-    const statusText = String(statusData.status_text || "").trim();
-    if (statusText.includes("离线") || statusText.includes("不在线") || statusText.toLowerCase().includes("offline")) {
-      throw new Error(`打印机当前离线（${statusText}），请检查电源/Wi-Fi`);
-    }
-    if (statusText.includes("不正常") || statusText.includes("缺纸") || statusText.includes("开盖") || statusText.includes("异常")) {
-      throw new Error(`打印机状态异常（${statusText}），请检查纸卷/合盖`);
-    }
-
-    const data = await callAdminFeiePrint({
-      action: "print",
-      sn: cfg.sn || undefined,
-      paper_width: paperWidth,
+    const data = await window.FeieWifiGuide.invokeLocalPrint({
+      printer_name: cfg.local_printer_name || "",
+      raw_content: rawContent58,
       times: 1,
-      raw_content: rawContent
+      paper_width: ADMIN_RECEIPT_PAPER_WIDTH
     });
     if (!data.ok) {
-      throw new Error(data.error || "测试打印失败");
+      throw new Error(data.error || "本机 POS58 测试打印失败");
     }
     if (msg) {
       msg.style.color = "#16a34a";
-      msg.textContent = "已发送测试样例小票到飞鹅打印机！";
+      msg.textContent = `已发送 58mm 测试小票到本机(${data.printer_name || "POS58"})！`;
     }
   } catch (e) {
     const errText = (e && e.message) ? e.message : "测试打印失败";
@@ -1209,198 +1091,6 @@ async function testPrintReceiptTemplate() {
       msg.style.color = "#dc2626";
       msg.textContent = errText;
     }
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-}
-
-function setAdminFeieWifiStatus(msg, type = "") {
-  const box = document.getElementById("adminFeieWifiStatusBox");
-  if (!box) return;
-  if (!msg) {
-    box.style.display = "none";
-    box.className = "feie-admin-status-box";
-    box.textContent = "";
-    return;
-  }
-  box.style.display = "block";
-  box.className = `feie-admin-status-box${type ? ` ${type}` : ""}`;
-  box.textContent = msg;
-}
-
-function setAdminFeieGatewayPreset(url) {
-  const gwEl = document.getElementById("adminFeieGatewayInput");
-  if (gwEl) gwEl.value = url;
-  if (window.FeieWifiGuide) {
-    window.FeieWifiGuide.savePrefs({ ap_gateway: url });
-  }
-  setAdminFeieWifiStatus(`已切换配网网页地址为 ${url}（点击「保存并同步」可同步至 POS 端）`, "");
-}
-
-async function copyAdminFeieWifiSsid() {
-  const ssidEl = document.getElementById("adminFeieWifiSsidInput");
-  const val = ssidEl ? String(ssidEl.value || "").trim() : "";
-  if (!val) {
-    setAdminFeieWifiStatus("请先填写门店 2.4G Wi-Fi 名称再复制", "err");
-    return;
-  }
-  const ok = window.FeieWifiGuide ? await window.FeieWifiGuide.copyText(val) : false;
-  setAdminFeieWifiStatus(ok ? `✅ 已复制 Wi-Fi 名称：${val}` : "复制失败，请手动选中复制", ok ? "ok" : "err");
-}
-
-async function copyAdminFeieAdminCred() {
-  const ok = window.FeieWifiGuide ? await window.FeieWifiGuide.copyText("admin") : false;
-  setAdminFeieWifiStatus(ok ? "✅ 已复制默认账号/密码：admin" : "复制失败，默认账号密码通常为 admin / admin", ok ? "ok" : "err");
-}
-
-async function saveAdminFeieWifiPrefs() {
-  if (!window.FeieWifiGuide) return;
-  const ssidEl = document.getElementById("adminFeieWifiSsidInput");
-  const gwEl = document.getElementById("adminFeieGatewayInput");
-  const ipEl = document.getElementById("adminFeieStaticIpInput");
-  const rawIp = ipEl ? String(ipEl.value || "").trim() : "";
-  if (rawIp && !window.FeieWifiGuide.normalizeStaticIp(rawIp)) {
-    setAdminFeieWifiStatus("⚠️ 打印机固定内网 IP 格式不正确，请输入标准 IPv4 地址（例如 192.168.1.200）", "err");
-    return;
-  }
-  const saved = window.FeieWifiGuide.savePrefs({
-    wifi_ssid: ssidEl ? ssidEl.value : "",
-    ap_gateway: gwEl ? gwEl.value : "",
-    static_ip: rawIp
-  });
-  if (ssidEl) ssidEl.value = saved.wifi_ssid;
-  if (gwEl) gwEl.value = saved.ap_gateway;
-  if (ipEl) ipEl.value = saved.static_ip;
-  setAdminFeieWifiStatus("正在保存并同步到云端...", "");
-  try {
-    const res = await authFetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
-      method: "POST",
-      headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
-      body: JSON.stringify([
-        { key: "feie_wifi_ssid", value: saved.wifi_ssid },
-        { key: "feie_ap_gateway", value: saved.ap_gateway },
-        { key: "feie_static_ip", value: saved.static_ip }
-      ])
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    let guardSyncNote = "";
-    if (typeof window.FeieWifiGuide.syncLocalGuardConfig === "function") {
-      const syncRes = await window.FeieWifiGuide.syncLocalGuardConfig(saved.static_ip, 45);
-      if (syncRes.ok) {
-        guardSyncNote = "，并已实时同步至本机打印守护";
-        refreshAdminFeieBridgeStatus(true);
-      }
-    }
-    setAdminFeieWifiStatus(`已保存并同步至云端（2.4G Wi-Fi：${saved.wifi_ssid || "未填"} · 网关：${saved.ap_gateway} · 固定 IP：${saved.static_ip || "未填"}），POS 端将自动同步${guardSyncNote}。`, "ok");
-  } catch (e) {
-    setAdminFeieWifiStatus(`已保存到本机，但云端同步失败：${(e && e.message) || "网络异常"}`, "err");
-  }
-}
-
-function downloadAdminFeieKeepaliveBat() {
-  downloadAdminFeieBridgeBat();
-}
-
-async function copyAdminFeieStartupCmd() {
-  const cmd = (window.FeieWifiGuide && window.FeieWifiGuide.STARTUP_FOLDER_CMD) || "shell:startup";
-  const ok = window.FeieWifiGuide ? await window.FeieWifiGuide.copyText(cmd) : false;
-  setAdminFeieWifiStatus(
-    ok
-      ? `✅ 已复制 ${cmd}：在 Windows 收银电脑上按 Win+R 粘贴回车，将下载的 .bat 脚本拖入打开的文件夹即可开机自动保活。`
-      : `请手动按 Win+R 输入 ${cmd} 回车打开开机自启目录`,
-    ok ? "ok" : "err"
-  );
-}
-
-function openAdminFeieGateway() {
-  if (!window.FeieWifiGuide) return;
-  const ssidEl = document.getElementById("adminFeieWifiSsidInput");
-  const gwEl = document.getElementById("adminFeieGatewayInput");
-  const saved = window.FeieWifiGuide.savePrefs({
-    wifi_ssid: ssidEl ? ssidEl.value : "",
-    ap_gateway: gwEl ? gwEl.value : ""
-  });
-  if (gwEl) gwEl.value = saved.ap_gateway;
-  const res = window.FeieWifiGuide.openGateway(saved.ap_gateway);
-  if (res.ok) {
-    setAdminFeieWifiStatus(`已在新窗口打开 ${res.url}。若打不开，请先确认设备已连上打印机热点（如 Printer_xxxx），或切换备用地址 192.168.4.1。`, "");
-  } else {
-    setAdminFeieWifiStatus(`浏览器拦截了弹窗，请手动在地址栏打开：${res.url}`, "err");
-  }
-}
-
-async function checkAdminFeiePrinterStatus() {
-  const btn = document.getElementById("btnAdminFeieCheckStatus");
-  const cfg = typeof loadAdminFeiePrinterConfig === "function"
-    ? loadAdminFeiePrinterConfig()
-    : { sn: "", paper_width: 58 };
-  if (btn) btn.disabled = true;
-  setAdminFeieWifiStatus("正在向飞鹅云查询打印机在线状态...", "");
-  try {
-    const data = await callAdminFeiePrint({
-      action: "status",
-      sn: cfg.sn || undefined
-    });
-    if (!data.ok) {
-      throw new Error(data.error || "查询失败");
-    }
-    const parsed = window.FeieWifiGuide
-      ? window.FeieWifiGuide.parseStatus(data.status_text)
-      : { state: "unknown", status_text: String(data.status_text || "") };
-    const snLabel = data.sn || cfg.sn || "云端默认 SN";
-    if (parsed.state === "offline") {
-      setAdminFeieWifiStatus(`打印机 ${snLabel} 当前离线（${parsed.status_text}），请按上方步骤重新配置 2.4G Wi-Fi。`, "err");
-    } else if (parsed.state === "abnormal") {
-      setAdminFeieWifiStatus(`打印机 ${snLabel} 状态异常（${parsed.status_text}），请检查纸卷或机盖。`, "err");
-    } else {
-      setAdminFeieWifiStatus(`打印机 ${snLabel} 在线正常：${parsed.status_text}`, "ok");
-    }
-  } catch (e) {
-    setAdminFeieWifiStatus(`${(e && e.message) || "查询打印机状态失败"}`, "err");
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-}
-
-async function verifyAdminFeieOnlineAndTest() {
-  const btn = document.getElementById("btnAdminFeieVerifyOnline");
-  const cfg = typeof loadAdminFeiePrinterConfig === "function"
-    ? loadAdminFeiePrinterConfig()
-    : { sn: "", paper_width: 58 };
-  if (btn) btn.disabled = true;
-  setAdminFeieWifiStatus("正在检测打印机是否已重新上线...", "");
-  try {
-    const statusData = await callAdminFeiePrint({
-      action: "status",
-      sn: cfg.sn || undefined
-    });
-    if (!statusData.ok) {
-      throw new Error(statusData.error || "无法连接云端，请确认当前设备已切回门店正常 Wi-Fi");
-    }
-    const parsed = window.FeieWifiGuide
-      ? window.FeieWifiGuide.parseStatus(statusData.status_text)
-      : { state: "unknown", status_text: String(statusData.status_text || "") };
-    const snLabel = statusData.sn || cfg.sn || "云端默认 SN";
-    if (parsed.state === "offline") {
-      setAdminFeieWifiStatus(`打印机 ${snLabel} 仍显示离线（${parsed.status_text}）。刚配网重启后通常需等待 10~20 秒，请稍后再点一次验证。`, "err");
-      return;
-    }
-    if (parsed.state === "abnormal") {
-      setAdminFeieWifiStatus(`打印机 ${snLabel} 已上线但状态异常（${parsed.status_text}），请检查纸卷或机盖。`, "err");
-      return;
-    }
-    setAdminFeieWifiStatus(`打印机 ${snLabel} 已上线（${parsed.status_text}），正在打印测试小票...`, "ok");
-    const testData = await callAdminFeiePrint({
-      action: "test",
-      sn: cfg.sn || undefined,
-      paper_width: cfg.paper_width || 58
-    });
-    if (!testData.ok) {
-      throw new Error(testData.error || "测试打印失败");
-    }
-    setAdminFeieWifiStatus(`配网成功！打印机 ${testData.sn || snLabel} 在线正常，测试小票已发送。`, "ok");
-  } catch (e) {
-    setAdminFeieWifiStatus(`${(e && e.message) || "验证失败"}`, "err");
   } finally {
     if (btn) btn.disabled = false;
   }

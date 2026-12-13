@@ -23,10 +23,13 @@
     "{{divider}}",
     "共 {{total_qty}} 份菜品",
     "商品小计：{{subtotal}} RUB",
+    "优惠券：-{{coupon_discount}} RUB",
     "会员折扣：-{{discount}} RUB",
     "打包费：+{{packaging_fee}} RUB",
+    "会员账户支付：-{{member_paid}} RUB",
+    "账户余额：{{member_balance}} RUB",
     "<B>实收：{{total}} RUB</B>",
-    "支付：{{payment_method}}",
+    "支付方式：{{payment_method}}",
     "{{fx_rate_line}}",
     "<BOLD>整单备注：{{note}}</BOLD>",
     "{{divider}}",
@@ -70,7 +73,8 @@
       discount_amount: 105,
       packaging_fee: 0,
       total_price: 945,
-      payment_method: "会员余额",
+      member_deduct_amount: 945,
+      payment_method: "会员卡余额",
       note: "",
       created_at: new Date().toISOString()
     },
@@ -371,24 +375,77 @@
     const pkgFeeNum = Number(o.packaging_fee || 0);
     const totalNum = Number(o.total_price !== undefined && o.total_price !== null ? o.total_price : subtotalNum);
 
+    // 拆分优惠券与会员折扣（若上游未分别传参，则按是否有 coupon_code / member_id 归类）
+    const hasSplitDiscount =
+      o.coupon_discount_amount !== undefined ||
+      o.coupon_discount !== undefined ||
+      o.member_discount_amount !== undefined ||
+      o.member_discount !== undefined;
+    let couponDiscountNum = hasSplitDiscount
+      ? Math.max(0, Number(o.coupon_discount_amount ?? o.coupon_discount ?? 0))
+      : 0;
+    let memberDiscountNum = hasSplitDiscount
+      ? Math.max(0, Number(o.member_discount_amount ?? o.member_discount ?? 0))
+      : 0;
+    if (discountNum > 0 && couponDiscountNum === 0 && memberDiscountNum === 0) {
+      if (o.coupon_code && !o.member_id) {
+        couponDiscountNum = discountNum;
+      } else {
+        memberDiscountNum = discountNum;
+      }
+    }
+
+    // 会员余额支付金额（既有余额扣款不重复计入实收；会员充值已单独打印充值小票）
     const rawPayMethod = String(o.payment_method || "").trim();
+    const explicitMemberPaid = Number(o.member_deduct_amount ?? o.member_paid_amount ?? 0);
+    let memberPaidNum = 0;
+    if (explicitMemberPaid > 0) {
+      memberPaidNum = Math.min(totalNum, explicitMemberPaid);
+    } else if (/^(会员余额|会员卡余额|会员余额线上支付)$/i.test(rawPayMethod)) {
+      memberPaidNum = totalNum;
+    } else if (/组合支付/.test(rawPayMethod)) {
+      const m = rawPayMethod.match(/会员(?:卡)?余额\s*([0-9]+(?:\.[0-9]+)?)/);
+      if (m) memberPaidNum = Math.min(totalNum, Number(m[1]));
+    }
+    const hasMemberBalanceAfter =
+      o.member_balance_after !== undefined &&
+      o.member_balance_after !== null &&
+      o.member_balance_after !== "" &&
+      Number.isFinite(Number(o.member_balance_after));
+    const memberBalanceNum = hasMemberBalanceAfter ? Math.max(0, Number(o.member_balance_after)) : null;
+
+    const actualTotalNum = Math.max(0, Number((totalNum - memberPaidNum).toFixed(2)));
+
+    // 支付方式仅指最后实收金额的支付方式
+    let displayPayMethod = rawPayMethod;
+    if (memberPaidNum > 0) {
+      if (actualTotalNum <= 0) {
+        displayPayMethod = "无（会员余额全额支付）";
+      } else if (/组合支付/.test(rawPayMethod)) {
+        const plusMatch = rawPayMethod.match(/\+\s*([^)]+?)\s*\)$/);
+        if (plusMatch && plusMatch[1]) {
+          displayPayMethod = plusMatch[1].replace(/\s+[0-9]+(?:\.[0-9]+)?\s*[₽¥]?$/, "").trim() || rawPayMethod;
+        }
+      }
+    }
+
     const isSplitPay = /组合支付/.test(rawPayMethod);
     const paidCnyNum = Number(o.paid_amount_cny || 0);
     const fxRateNum = Number(o.fx_rate || 0);
     const isPureCnyPay = (
       String(o.pay_currency || "").toUpperCase() === "CNY" ||
-      /^(微信|支付宝)$/i.test(rawPayMethod)
-    ) && !isSplitPay && paidCnyNum > 0;
+      /^(微信|支付宝)$/i.test(displayPayMethod)
+    ) && !isSplitPay && memberPaidNum === 0 && paidCnyNum > 0;
     const isSplitCnyPay = (
       String(o.pay_currency || "").toUpperCase() === "CNY" ||
       /[¥￥]/.test(rawPayMethod)
-    ) && isSplitPay && paidCnyNum > 0;
+    ) && (isSplitPay || memberPaidNum > 0) && paidCnyNum > 0;
 
     let fxRateLine = "";
     if (isPureCnyPay) {
       fxRateLine = fxRateNum > 0
-        ? `汇率：1 RMB = ${fxRateNum} RUB (折合 ${formatMoney(totalNum)} RUB)`
-        : `原账单：${formatMoney(totalNum)} RUB`;
+        ? `汇率：1 RMB = ${fxRateNum} RUB (折合 ${formatMoney(actualTotalNum)} RUB)`
+        : `原账单：${formatMoney(actualTotalNum)} RUB`;
     } else if (isSplitCnyPay) {
       fxRateLine = fxRateNum > 0
         ? `汇率：1 RMB = ${fxRateNum} RUB (RMB实收 ${formatMoney(paidCnyNum)} RMB)`
@@ -414,11 +471,16 @@
       items_header: itemsHeader,
       items: itemLines.join("\n"),
       total_qty: totalQty > 0 ? String(totalQty) : "",
-      subtotal: (subtotalNum > 0 && (discountNum > 0 || pkgFeeNum > 0)) ? formatMoney(subtotalNum) : "",
-      discount: discountNum > 0 ? formatMoney(discountNum) : "",
+      subtotal: (subtotalNum > 0 && (couponDiscountNum > 0 || memberDiscountNum > 0 || pkgFeeNum > 0 || memberPaidNum > 0))
+        ? formatMoney(subtotalNum)
+        : "",
+      coupon_discount: couponDiscountNum > 0 ? formatMoney(couponDiscountNum) : "",
+      discount: memberDiscountNum > 0 ? formatMoney(memberDiscountNum) : "",
       packaging_fee: pkgFeeNum > 0 ? formatMoney(pkgFeeNum) : "",
-      total: isPureCnyPay ? formatMoney(paidCnyNum) : formatMoney(totalNum),
-      payment_method: sanitizeFeieText(o.payment_method || ""),
+      member_paid: memberPaidNum > 0 ? formatMoney(memberPaidNum) : "",
+      member_balance: memberBalanceNum !== null ? formatMoney(memberBalanceNum) : "",
+      total: isPureCnyPay ? formatMoney(paidCnyNum) : formatMoney(actualTotalNum),
+      payment_method: sanitizeFeieText(displayPayMethod),
       fx_rate_line: sanitizeFeieText(fxRateLine),
       note: meta.cleanedNote
     };
@@ -434,8 +496,11 @@
     "customer_phone",
     "total_qty",
     "subtotal",
+    "coupon_discount",
     "discount",
     "packaging_fee",
+    "member_paid",
+    "member_balance",
     "payment_method",
     "fx_rate_line",
     "note"
@@ -446,10 +511,16 @@
     const rawTemplateStr = String(cfg.template || DEFAULT_TEMPLATE).replace(/\r\n/g, "\n");
     const hasFxToken = /\{\{\s*fx_rate_line\s*\}\}/.test(rawTemplateStr);
     const hasReprintBannerToken = /\{\{\s*reprint_banner\s*\}\}/.test(rawTemplateStr);
+    const hasCouponToken = /\{\{\s*coupon_discount\s*\}\}/.test(rawTemplateStr);
+    const hasMemberPaidToken = /\{\{\s*member_paid\s*\}\}/.test(rawTemplateStr);
+    const hasMemberBalanceToken = /\{\{\s*member_balance\s*\}\}/.test(rawTemplateStr);
     const rawLines = rawTemplateStr.split("\n");
     const outLines = [];
     let fxInserted = false;
     let reprintBannerInserted = false;
+    let couponInserted = false;
+    let memberPaidInserted = false;
+    let memberBalanceInserted = false;
 
     for (const origLine of rawLines) {
       let rawLine = origLine;
@@ -472,6 +543,20 @@
         }
       }
       if (skipLine) continue;
+
+      // 兼容旧版自定义模板：在会员折扣/实收前自动补打印优惠券、会员账户支付或账户余额行
+      if (!hasCouponToken && !couponInserted && vars.coupon_discount && (tokens.includes("discount") || tokens.includes("total"))) {
+        outLines.push(`优惠券：-${vars.coupon_discount} RUB`);
+        couponInserted = true;
+      }
+      if (!hasMemberPaidToken && !memberPaidInserted && vars.member_paid && tokens.includes("total")) {
+        outLines.push(`会员账户支付：-${vars.member_paid} RUB`);
+        memberPaidInserted = true;
+      }
+      if (!hasMemberBalanceToken && !memberBalanceInserted && vars.member_balance && tokens.includes("total")) {
+        outLines.push(`账户余额：${vars.member_balance} RUB`);
+        memberBalanceInserted = true;
+      }
 
       let rendered = rawLine.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (match, key) => {
         if (Object.prototype.hasOwnProperty.call(vars, key)) {
@@ -523,6 +608,76 @@
     return `${body}<BR>`;
   }
 
+  function renderRechargeLines(recharge, paperWidth, configOverride) {
+    const r = recharge || {};
+    const cfg = Object.assign(
+      {},
+      loadConfig(),
+      configOverride && typeof configOverride === "object" ? configOverride : {}
+    );
+    const width = Number(paperWidth) === 80 ? 80 : 58;
+    const lineWidth = width === 80 ? 48 : 32;
+    const divider = "-".repeat(lineWidth);
+    const shopName = sanitizeFeieText(cfg.shop_name || DEFAULT_SHOP_NAME);
+    const rechargeAmt = Math.max(0, Number(r.amount || 0));
+    const giftAmt = Math.max(0, Number(r.gift_amount || 0));
+    const hasBefore =
+      r.balance_before !== undefined &&
+      r.balance_before !== null &&
+      r.balance_before !== "" &&
+      Number.isFinite(Number(r.balance_before));
+    const hasAfter =
+      r.balance_after !== undefined &&
+      r.balance_after !== null &&
+      r.balance_after !== "" &&
+      Number.isFinite(Number(r.balance_after));
+    const payMethod = sanitizeFeieText(r.payment_method || "卢布现金");
+    const cashier = sanitizeFeieText(r.cashier_name || r.operator_name || "");
+    const memberName = sanitizeFeieText(r.member_name || "尊享会员");
+    const memberPhone = sanitizeFeieText(r.member_phone || "");
+    const note = sanitizeFeieText(r.note || "");
+
+    const lines = [
+      `<CB>${shopName}</CB>`,
+      `<C>会员充值小票</C>`
+    ];
+    if (r.is_test) {
+      lines.push("<CB>*** 测试充值单(勿记账) ***</CB>");
+    }
+    lines.push(divider);
+    lines.push(`时间：${formatMoscowDateTime(r.created_at)}`);
+    if (cashier) lines.push(`收银：${cashier}`);
+    lines.push(`会员：${memberName}`);
+    if (memberPhone) lines.push(`电话：${memberPhone}`);
+    lines.push(divider);
+    if (hasBefore) {
+      lines.push(`充值前余额：${formatMoney(Number(r.balance_before))} RUB`);
+    }
+    lines.push(`会员充值：${formatMoney(rechargeAmt)} RUB`);
+    if (giftAmt > 0) {
+      lines.push(`会员充值赠送：${formatMoney(giftAmt)} RUB`);
+    }
+    if (hasAfter) {
+      lines.push(`账户余额：${formatMoney(Number(r.balance_after))} RUB`);
+    }
+    lines.push(`<B>实收：${formatMoney(rechargeAmt)} RUB</B>`);
+    if (payMethod) {
+      lines.push(`支付方式：${payMethod}`);
+    }
+    if (note) {
+      lines.push(`备注：${note}`);
+    }
+    lines.push(divider);
+    lines.push("<C>谢谢惠顾，欢迎下次光临！</C>");
+    return { lines, lineWidth };
+  }
+
+  function renderRechargeFeieContent(recharge, paperWidth, configOverride) {
+    const { lines } = renderRechargeLines(recharge, paperWidth, configOverride);
+    const body = lines.map((l) => `${l}<BR>`).join("");
+    return `${body}<BR>`;
+  }
+
   function renderPreviewHtml(order, paperWidth, configOverride) {
     const { lines } = renderLines(order, paperWidth, configOverride);
     const htmlLines = lines.map((line) => {
@@ -561,6 +716,7 @@
     saveConfig,
     applySettingsRows,
     renderFeieContent,
+    renderRechargeFeieContent,
     renderPreviewHtml
   };
 })(window);

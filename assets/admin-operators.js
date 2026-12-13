@@ -394,7 +394,7 @@ const HANDLER_PERM_RULES = [
   [/\bsaveAssetsTextSettings\(/, "settings_pay_config"],
   [/\bsaveDebugPassword\(/, "settings_debug_pwd"],
   // 运营账户、POS 离线端权限与 AI 模型配置（仅店主）
-  [/\b(openCreateOperatorModal|openEditOperatorModal|saveOperatorForm|toggleOperatorActive|resetOperatorPassword|deleteOperatorAccount|loadPosOfflinePermsAdmin|applyPosOfflinePreset|savePosOfflinePerms|loadAiProvidersAdmin|openAiProviderModal|saveAiProviderForm|toggleAiProviderEnabled|moveAiProvider|deleteAiProvider|testAiProviderCard|discoverModelsInModal|testAiProviderInModal)\(/, "__owner__"]
+  [/\b(openCreateOperatorModal|openEditOperatorModal|openOwnerSelfEditModal|saveOwnerSelfEdit|saveOperatorForm|toggleOperatorActive|resetOperatorPassword|deleteOperatorAccount|loadPosOfflinePermsAdmin|applyPosOfflinePreset|savePosOfflinePerms|loadAiProvidersAdmin|openAiProviderModal|saveAiProviderForm|toggleAiProviderEnabled|moveAiProvider|deleteAiProvider|testAiProviderCard|discoverModelsInModal|testAiProviderInModal)\(/, "__owner__"]
 ];
 
 function permSpecForCode(code) {
@@ -645,6 +645,9 @@ function renderOperatorsList() {
         </div>
         ${isOwnerRow ? `
           <div style="font-size:12.5px;color:#786452;margin-top:6px;">店主账户拥有后台全部权限，不可停用、降级或删除。</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+            <button type="button" class="btn btn-blue" style="padding:6px 12px;font-size:12.5px;" onclick="openOwnerSelfEditModal()">${pencilIcon("settings", true)} 编辑账户</button>
+          </div>
         ` : `
           ${groupChips ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${groupChips}</div>` : `<div style="font-size:12.5px;color:#B45309;margin-top:6px;">尚未开通任何权限，登录后将看不到任何功能。</div>`}
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
@@ -788,6 +791,135 @@ function openEditOperatorModal(userId) {
 function closeOperatorFormModal() {
   document.getElementById("operatorFormModal").classList.remove("open");
   editingOperatorId = null;
+}
+
+function openOwnerSelfEditModal() {
+  if (!isOwner() || !currentAdminProfile) return;
+  const nameEl = document.getElementById("ownerSelfNameInput");
+  const newPwdEl = document.getElementById("ownerSelfNewPwdInput");
+  const confirmEl = document.getElementById("ownerSelfConfirmPwdInput");
+  const msgEl = document.getElementById("ownerSelfEditMsg");
+  if (nameEl) nameEl.value = currentAdminProfile.display_name || "店主";
+  if (newPwdEl) {
+    newPwdEl.value = "";
+    newPwdEl.type = "password";
+  }
+  if (confirmEl) {
+    confirmEl.value = "";
+    confirmEl.type = "password";
+  }
+  if (msgEl) {
+    msgEl.textContent = "";
+    msgEl.style.color = "#64748b";
+  }
+  document.getElementById("ownerSelfEditModal")?.classList.add("open");
+  initPasswordEyeButtons();
+}
+
+function closeOwnerSelfEditModal() {
+  document.getElementById("ownerSelfEditModal")?.classList.remove("open");
+}
+
+async function saveOwnerSelfEdit() {
+  if (!isOwner() || !currentAdminProfile) return;
+  const nameEl = document.getElementById("ownerSelfNameInput");
+  const newPwdEl = document.getElementById("ownerSelfNewPwdInput");
+  const confirmEl = document.getElementById("ownerSelfConfirmPwdInput");
+  const msgEl = document.getElementById("ownerSelfEditMsg");
+  const btn = document.getElementById("btnSaveOwnerSelfEdit");
+
+  const newName = String((nameEl && nameEl.value) || "").trim();
+  const newPwd = String((newPwdEl && newPwdEl.value) || "");
+  const confirmPwd = String((confirmEl && confirmEl.value) || "");
+
+  if (!newName) {
+    if (msgEl) {
+      msgEl.style.color = "#dc2626";
+      msgEl.textContent = "账号名称不能为空";
+    }
+    nameEl?.focus();
+    return;
+  }
+  if (newPwd || confirmPwd) {
+    if (newPwd.length < 6) {
+      if (msgEl) {
+        msgEl.style.color = "#dc2626";
+        msgEl.textContent = "新密码长度至少需要 6 位";
+      }
+      newPwdEl?.focus();
+      return;
+    }
+    if (newPwd !== confirmPwd) {
+      if (msgEl) {
+        msgEl.style.color = "#dc2626";
+        msgEl.textContent = "两次输入的新密码不一致";
+      }
+      confirmEl?.focus();
+      return;
+    }
+  }
+
+  const targetUserId = currentAdminProfile.user_id || (typeof authSession !== "undefined" && authSession && authSession.user && authSession.user.id) || "";
+  if (!targetUserId) {
+    if (msgEl) {
+      msgEl.style.color = "#dc2626";
+      msgEl.textContent = "无法识别当前店主账号 ID，请刷新页面重试";
+    }
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "保存中...";
+  }
+  if (msgEl) {
+    msgEl.style.color = "#2563eb";
+    msgEl.textContent = "正在保存店主账户信息...";
+  }
+
+  try {
+    const res = await authFetch(`${SUPABASE_URL}/admin_accounts?user_id=eq.${encodeURIComponent(targetUserId)}`, {
+      method: "PATCH",
+      headers: HEADERS,
+      body: JSON.stringify({ display_name: newName })
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.message || err.error || `更新账号名称失败（HTTP ${res.status}）`);
+    }
+
+    if (newPwd) {
+      const pwdRes = await authFetch(`${SUPABASE_ORIGIN}/auth/v1/user`, {
+        method: "PUT",
+        headers: HEADERS,
+        body: JSON.stringify({ password: newPwd })
+      });
+      const pwdData = await pwdRes.json().catch(() => ({}));
+      if (!pwdRes.ok) {
+        const raw = String(pwdData.error_code || pwdData.msg || pwdData.message || pwdData.error_description || "");
+        if (/same_password|different from the old/i.test(raw)) {
+          throw new Error("新密码不能与当前密码相同，请更换新密码");
+        }
+        throw new Error(raw || `修改密码失败（HTTP ${pwdRes.status}）`);
+      }
+    }
+
+    currentAdminProfile.display_name = newName;
+    applyAdminPermissionsUI();
+    await loadOperatorsAdmin();
+    closeOwnerSelfEditModal();
+    alert(newPwd ? "店主账号名称与登录密码已更新！" : "店主账号名称已更新！");
+  } catch (e) {
+    if (msgEl) {
+      msgEl.style.color = "#dc2626";
+      msgEl.textContent = (e && e.message) || "保存失败";
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "保存修改";
+    }
+  }
 }
 
 async function callManageOperatorsEdge(payload) {

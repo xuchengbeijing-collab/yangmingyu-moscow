@@ -149,6 +149,7 @@ let hasLoadedOnlineOrders = false;
 let isFetchingOnlineOrders = false;
 let lastSeenOnlineOrderId = 0;
 let lastRemoteOnlineSignal = "";
+let lastFallbackOnlineSignal = "";
 let onlineOrdersDateStr = "";
 let viewedOnlineOrderIds = new Set();
 let viewedOnlineInitializedDate = "";
@@ -1144,6 +1145,7 @@ function clearPosOnlineRuntimeOnLogout() {
   hasLoadedOnlineOrders = false;
   lastSeenOnlineOrderId = 0;
   lastRemoteOnlineSignal = "";
+  lastFallbackOnlineSignal = "";
   unreadHighlightOnlineIds.clear();
   if (typeof updateOnlineOrderBadgeUI === "function") {
     updateOnlineOrderBadgeUI();
@@ -2197,7 +2199,7 @@ async function checkMenuVersionUpdate(isManual = false, forceFetch = false) {
     // 超轻量级联合心跳：一次只查 public.settings 中的几个标量键（约百字节），兼顾菜单热更新、小票模板同步、实时汇率与线上来单监听
     const res = await posFetchWithTimeout(
       `${SUPABASE_URL}/settings?select=key,value&key=in.(menu_version,latest_online_order_id,packaging_fee,cny_to_rub,category_order,receipt_shop_name,receipt_template,feie_wifi_ssid,feie_ap_gateway,feie_static_ip)`,
-      { headers: HEADERS },
+      { headers: HEADERS, cache: "no-store" },
       7000
     );
     markPosCloudReachable(true);
@@ -2243,6 +2245,12 @@ async function checkMenuVersionUpdate(isManual = false, forceFetch = false) {
               if (document.getElementById("splitCheckoutModal")?.classList.contains("open")) {
                 selectSplitSubMethod(splitSubMethod);
               }
+              if (document.getElementById("quickRechargeModal")?.classList.contains("open")) {
+                updateQuickRechargePreview();
+              }
+              if (document.getElementById("memberRechargeModal")?.classList.contains("open")) {
+                updateNormalRechargePreview();
+              }
             }
           } else if (r.key === "category_order" && r.value) {
             try {
@@ -2260,12 +2268,17 @@ async function checkMenuVersionUpdate(isManual = false, forceFetch = false) {
 
     // 检查是否有顾客线上下单（仅云端在线会话）
     if (hasCloudAuthSession() && typeof fetchOnlineIncomingOrders === "function") {
+      let fetchedBySignal = false;
       if (hasOnlineSignalKey) {
         if (!hasLoadedOnlineOrders || (remoteOnlineSignal && remoteOnlineSignal !== lastRemoteOnlineSignal)) {
-          lastRemoteOnlineSignal = remoteOnlineSignal;
-          await fetchOnlineIncomingOrders(false);
+          const ok = await fetchOnlineIncomingOrders(false);
+          if (ok) {
+            if (remoteOnlineSignal) lastRemoteOnlineSignal = remoteOnlineSignal;
+            fetchedBySignal = true;
+          }
         }
-      } else {
+      }
+      if (!fetchedBySignal) {
         await checkFallbackOnlineOrderSignal();
       }
     }
@@ -4250,15 +4263,150 @@ async function refreshMembersCache(isManual = false) {
   return false;
 }
 
+const POS_COMMON_PINYIN_MAP = {
+  "许": "xu", "徐": "xu", "赵": "zhao", "钱": "qian", "孙": "sun", "李": "li", "周": "zhou", "吴": "wu",
+  "郑": "zheng", "王": "wang", "冯": "feng", "陈": "chen", "褚": "chu", "卫": "wei", "蒋": "jiang", "沈": "shen",
+  "韩": "han", "杨": "yang", "朱": "zhu", "秦": "qin", "尤": "you", "何": "he", "吕": "lv", "施": "shi",
+  "张": "zhang", "孔": "kong", "曹": "cao", "严": "yan", "华": "hua", "金": "jin", "魏": "wei", "陶": "tao",
+  "姜": "jiang", "戚": "qi", "谢": "xie", "邹": "zou", "喻": "yu", "柏": "bai", "水": "shui", "窦": "dou",
+  "章": "zhang", "云": "yun", "苏": "su", "潘": "pan", "葛": "ge", "奚": "xi", "范": "fan", "彭": "peng",
+  "郎": "lang", "鲁": "lu", "韦": "wei", "昌": "chang", "马": "ma", "苗": "miao", "凤": "feng", "花": "hua",
+  "方": "fang", "俞": "yu", "任": "ren", "袁": "yuan", "柳": "liu", "酆": "feng", "鲍": "bao", "史": "shi",
+  "唐": "tang", "费": "fei", "廉": "lian", "岑": "cen", "薛": "xue", "雷": "lei", "贺": "he", "倪": "ni",
+  "汤": "tang", "滕": "teng", "殷": "yin", "罗": "luo", "毕": "bi", "郝": "hao", "邬": "wu", "安": "an",
+  "常": "chang", "乐": "le", "于": "yu", "时": "shi", "傅": "fu", "皮": "pi", "卞": "bian", "齐": "qi",
+  "康": "kang", "伍": "wu", "余": "yu", "元": "yuan", "卜": "bu", "顾": "gu", "孟": "meng", "平": "ping",
+  "黄": "huang", "和": "he", "穆": "mu", "萧": "xiao", "尹": "yin", "姚": "yao", "邵": "shao", "湛": "zhan",
+  "汪": "wang", "祁": "qi", "毛": "mao", "禹": "yu", "狄": "di", "米": "mi", "贝": "bei", "明": "ming",
+  "臧": "zang", "计": "ji", "伏": "fu", "成": "cheng", "戴": "dai", "谈": "tan", "宋": "song", "茅": "mao",
+  "庞": "pang", "熊": "xiong", "纪": "ji", "舒": "shu", "屈": "qu", "项": "xiang", "祝": "zhu", "董": "dong",
+  "梁": "liang", "杜": "du", "阮": "ruan", "蓝": "lan", "闵": "min", "席": "xi", "季": "ji", "麻": "ma",
+  "强": "qiang", "贾": "jia", "路": "lu", "娄": "lou", "危": "wei", "江": "jiang", "童": "tong", "颜": "yan",
+  "郭": "guo", "梅": "mei", "盛": "sheng", "林": "lin", "刁": "diao", "钟": "zhong", "丘": "qiu", "骆": "luo",
+  "高": "gao", "夏": "xia", "蔡": "cai", "田": "tian", "樊": "fan", "胡": "hu", "凌": "ling", "霍": "huo",
+  "虞": "yu", "万": "wan", "支": "zhi", "柯": "ke", "昝": "zan", "管": "guan", "卢": "lu", "莫": "mo",
+  "经": "jing", "房": "fang", "裘": "qiu", "缪": "miao", "干": "gan", "解": "xie", "应": "ying", "宗": "zong",
+  "丁": "ding", "宣": "xuan", "贲": "ben", "邓": "deng", "郁": "yu", "单": "shan", "杭": "hang", "洪": "hong",
+  "包": "bao", "诸": "zhu", "左": "zuo", "石": "shi", "崔": "cui", "吉": "ji", "钮": "niu", "龚": "gong",
+  "程": "cheng", "嵇": "ji", "邢": "xing", "滑": "hua", "裴": "pei", "陆": "lu", "荣": "rong", "翁": "weng",
+  "荀": "xun", "羊": "yang", "於": "yu", "惠": "hui", "甄": "zhen", "曲": "qu", "家": "jia", "封": "feng",
+  "芮": "rui", "羿": "yi", "储": "chu", "靳": "jin", "汲": "ji", "邴": "bing", "糜": "mi", "松": "song",
+  "井": "jing", "段": "duan", "富": "fu", "巫": "wu", "乌": "wu", "焦": "jiao", "巴": "ba", "弓": "gong",
+  "牧": "mu", "隗": "kui", "山": "shan", "谷": "gu", "车": "che", "侯": "hou", "宓": "mi", "蓬": "peng",
+  "全": "quan", "郗": "xi", "班": "ban", "仰": "yang", "秋": "qiu", "仲": "zhong", "伊": "yi", "宫": "gong",
+  "宁": "ning", "仇": "qiu", "栾": "luan", "暴": "bao", "甘": "gan", "钭": "tou", "厉": "li", "戎": "rong",
+  "祖": "zu", "武": "wu", "符": "fu", "刘": "liu", "景": "jing", "詹": "zhan", "束": "shu", "龙": "long",
+  "叶": "ye", "幸": "xing", "司": "si", "韶": "shao", "郜": "gao", "黎": "li", "蓟": "ji", "薄": "bo",
+  "印": "yin", "宿": "su", "白": "bai", "怀": "huai", "蒲": "pu", "邰": "tai", "从": "cong", "鄂": "e",
+  "索": "suo", "咸": "xian", "籍": "ji", "赖": "lai", "卓": "zhuo", "蔺": "lin", "屠": "tu", "蒙": "meng",
+  "池": "chi", "乔": "qiao", "阴": "yin", "胥": "xu", "能": "neng", "苍": "cang", "双": "shuang", "闻": "wen",
+  "莘": "shen", "党": "dang", "翟": "zhai", "谭": "tan", "贡": "gong", "劳": "lao", "逄": "pang", "姬": "ji",
+  "申": "shen", "扶": "fu", "堵": "du", "冉": "ran", "宰": "zai", "郦": "li", "雍": "yong", "却": "que",
+  "桑": "sang", "桂": "gui", "濮": "pu", "牛": "niu", "寿": "shou", "通": "tong", "边": "bian", "扈": "hu",
+  "燕": "yan", "冀": "ji", "郏": "jia", "浦": "pu", "尚": "shang", "农": "nong", "温": "wen", "别": "bie",
+  "庄": "zhuang", "晏": "yan", "柴": "chai", "瞿": "qu", "阎": "yan", "充": "chong", "慕": "mu", "连": "lian",
+  "茹": "ru", "习": "xi", "宦": "huan", "艾": "ai", "鱼": "yu", "容": "rong", "向": "xiang", "古": "gu",
+  "易": "yi", "慎": "shen", "戈": "ge", "廖": "liao", "庾": "yu", "终": "zhong", "暨": "ji", "居": "ju",
+  "衡": "heng", "步": "bu", "都": "du", "耿": "geng", "满": "man", "弘": "hong", "匡": "kuang", "国": "guo",
+  "文": "wen", "寇": "kou", "广": "guang", "禄": "lu", "阙": "que", "东": "dong", "欧": "ou", "殳": "shu",
+  "沃": "wo", "利": "li", "蔚": "wei", "越": "yue", "夔": "kui", "隆": "long", "师": "shi", "巩": "gong",
+  "厍": "she", "聂": "nie", "晁": "chao", "勾": "gou", "敖": "ao", "融": "rong", "冷": "leng", "訾": "zi",
+  "辛": "xin", "阚": "kan", "那": "na", "简": "jian", "饶": "rao", "空": "kong", "曾": "zeng", "毋": "wu",
+  "沙": "sha", "乜": "nie", "养": "yang", "鞠": "ju", "须": "xu", "丰": "feng", "巢": "chao", "关": "guan",
+  "蒯": "kuai", "相": "xiang", "查": "zha", "后": "hou", "荆": "jing", "红": "hong", "游": "you", "竺": "zhu",
+  "权": "quan", "逯": "lu", "盖": "ge", "益": "yi", "桓": "huan", "公": "gong", "丞": "cheng"
+};
+
+const POS_PINYIN_ANCHORS = [
+  ["a", "啊"], ["ai", "哎"], ["an", "安"], ["ang", "肮"], ["ao", "凹"],
+  ["ba", "八"], ["bai", "白"], ["ban", "班"], ["bang", "帮"], ["bao", "包"], ["bei", "杯"], ["ben", "奔"], ["beng", "崩"], ["bi", "逼"], ["bian", "边"], ["biao", "标"], ["bie", "憋"], ["bin", "宾"], ["bing", "冰"], ["bo", "波"], ["bu", "不"],
+  ["ca", "擦"], ["cai", "猜"], ["can", "餐"], ["cang", "仓"], ["cao", "操"], ["ce", "册"], ["cen", "参"], ["ceng", "曾"], ["cha", "插"], ["chai", "拆"], ["chan", "搀"], ["chang", "昌"], ["chao", "抄"], ["che", "车"], ["chen", "尘"], ["cheng", "撑"], ["chi", "吃"], ["chong", "充"], ["chou", "抽"], ["chu", "出"], ["chua", "歘"], ["chuai", "揣"], ["chuan", "川"], ["chuang", "窗"], ["chui", "吹"], ["chun", "春"], ["chuo", "戳"], ["ci", "词"], ["cong", "聪"], ["cou", "凑"], ["cu", "粗"], ["cuan", "蹿"], ["cui", "催"], ["cun", "村"], ["cuo", "搓"],
+  ["da", "搭"], ["dai", "呆"], ["dan", "单"], ["dang", "当"], ["dao", "刀"], ["de", "的"], ["dei", "得"], ["deng", "灯"], ["di", "低"], ["dia", "嗲"], ["dian", "颠"], ["diao", "雕"], ["die", "爹"], ["ding", "丁"], ["diu", "丢"], ["dong", "东"], ["dou", "都"], ["du", "督"], ["duan", "端"], ["dui", "堆"], ["dun", "吨"], ["duo", "多"],
+  ["e", "阿"], ["ei", "诶"], ["en", "恩"], ["er", "儿"],
+  ["fa", "发"], ["fan", "帆"], ["fang", "方"], ["fei", "飞"], ["fen", "分"], ["feng", "风"], ["fo", "佛"], ["fou", "否"], ["fu", "夫"],
+  ["ga", "咖"], ["gai", "该"], ["gan", "干"], ["gang", "刚"], ["gao", "高"], ["ge", "哥"], ["gei", "给"], ["gen", "根"], ["geng", "更"], ["gong", "工"], ["gou", "沟"], ["gu", "姑"], ["gua", "瓜"], ["guai", "乖"], ["guan", "关"], ["guang", "光"], ["gui", "归"], ["gun", "滚"], ["guo", "锅"],
+  ["ha", "哈"], ["hai", "海"], ["han", "憨"], ["hang", "夯"], ["hao", "好"], ["he", "喝"], ["hei", "黑"], ["hen", "痕"], ["heng", "哼"], ["hong", "轰"], ["hou", "侯"], ["hu", "呼"], ["hua", "花"], ["huai", "怀"], ["huan", "欢"], ["huang", "荒"], ["hui", "灰"], ["hun", "昏"], ["huo", "豁"],
+  ["ji", "机"], ["jia", "家"], ["jian", "尖"], ["jiang", "江"], ["jiao", "交"], ["jie", "接"], ["jin", "斤"], ["jing", "京"], ["jiong", "窘"], ["jiu", "揪"], ["ju", "居"], ["juan", "捐"], ["jue", "决"], ["jun", "军"],
+  ["ka", "咖"], ["kai", "开"], ["kan", "刊"], ["kang", "康"], ["kao", "考"], ["ke", "科"], ["ken", "肯"], ["keng", "坑"], ["kong", "空"], ["kou", "抠"], ["ku", "哭"], ["kua", "夸"], ["kuai", "快"], ["kuan", "宽"], ["kuang", "框"], ["kui", "亏"], ["kun", "坤"], ["kuo", "扩"],
+  ["la", "拉"], ["lai", "来"], ["lan", "兰"], ["lang", "郎"], ["lao", "捞"], ["le", "乐"], ["lei", "雷"], ["leng", "冷"], ["li", "哩"], ["lia", "俩"], ["lian", "连"], ["liang", "凉"], ["liao", "撩"], ["lie", "列"], ["lin", "林"], ["ling", "灵"], ["liu", "溜"], ["long", "龙"], ["lou", "楼"], ["lu", "卢"], ["luan", "乱"], ["lue", "略"], ["lun", "抡"], ["luo", "罗"], ["lv", "驴"],
+  ["ma", "妈"], ["mai", "埋"], ["man", "蛮"], ["mang", "忙"], ["mao", "猫"], ["me", "么"], ["mei", "眉"], ["men", "门"], ["meng", "蒙"], ["mi", "咪"], ["mian", "眠"], ["miao", "喵"], ["mie", "咩"], ["min", "民"], ["ming", "名"], ["miu", "谬"], ["mo", "摸"], ["mou", "谋"], ["mu", "母"],
+  ["na", "拿"], ["nai", "奶"], ["nan", "南"], ["nang", "囊"], ["nao", "挠"], ["ne", "呢"], ["nei", "内"], ["nen", "嫩"], ["neng", "能"], ["ni", "妮"], ["nian", "粘"], ["niang", "娘"], ["niao", "鸟"], ["nie", "捏"], ["nin", "您"], ["ning", "宁"], ["niu", "牛"], ["nong", "农"], ["nu", "奴"], ["nuan", "暖"], ["nue", "虐"], ["nuo", "挪"], ["nv", "女"],
+  ["o", "哦"], ["ou", "欧"],
+  ["pa", "趴"], ["pai", "拍"], ["pan", "潘"], ["pang", "旁"], ["pao", "抛"], ["pei", "胚"], ["pen", "喷"], ["peng", "烹"], ["pi", "批"], ["pian", "偏"], ["piao", "飘"], ["pie", "撇"], ["pin", "拼"], ["ping", "平"], ["po", "坡"], ["pou", "剖"], ["pu", "铺"],
+  ["qi", "七"], ["qia", "掐"], ["qian", "千"], ["qiang", "枪"], ["qiao", "敲"], ["qie", "切"], ["qin", "亲"], ["qing", "清"], ["qiong", "穷"], ["qiu", "秋"], ["qu", "区"], ["quan", "圈"], ["que", "缺"], ["qun", "群"],
+  ["ran", "然"], ["rang", "嚷"], ["rao", "饶"], ["re", "热"], ["ren", "人"], ["reng", "扔"], ["ri", "日"], ["rong", "容"], ["rou", "柔"], ["ru", "如"], ["ruan", "软"], ["rui", "锐"], ["run", "润"], ["ruo", "若"],
+  ["sa", "撒"], ["sai", "塞"], ["san", "三"], ["sang", "桑"], ["sao", "骚"], ["se", "色"], ["sen", "森"], ["seng", "僧"], ["sha", "沙"], ["shai", "筛"], ["shan", "山"], ["shang", "商"], ["shao", "烧"], ["she", "奢"], ["shen", "申"], ["sheng", "生"], ["shi", "诗"], ["shou", "收"], ["shu", "书"], ["shua", "刷"], ["shuai", "衰"], ["shuan", "栓"], ["shuang", "双"], ["shui", "水"], ["shun", "顺"], ["shuo", "说"], ["si", "丝"], ["song", "松"], ["sou", "搜"], ["su", "苏"], ["suan", "酸"], ["sui", "虽"], ["sun", "孙"], ["suo", "缩"],
+  ["ta", "他"], ["tai", "胎"], ["tan", "摊"], ["tang", "汤"], ["tao", "涛"], ["te", "特"], ["teng", "疼"], ["ti", "梯"], ["tian", "天"], ["tiao", "挑"], ["tie", "贴"], ["ting", "听"], ["tong", "通"], ["tou", "偷"], ["tu", "突"], ["tuan", "湍"], ["tui", "推"], ["tun", "吞"], ["tuo", "托"],
+  ["wa", "挖"], ["wai", "歪"], ["wan", "弯"], ["wang", "汪"], ["wei", "威"], ["wen", "温"], ["weng", "翁"], ["wo", "窝"], ["wu", "屋"],
+  ["xi", "西"], ["xia", "虾"], ["xian", "先"], ["xiang", "香"], ["xiao", "消"], ["xie", "些"], ["xin", "心"], ["xing", "星"], ["xiong", "兄"], ["xiu", "修"], ["xu", "虚"], ["xuan", "宣"], ["xue", "薛"], ["xun", "勋"],
+  ["ya", "压"], ["yan", "烟"], ["yang", "央"], ["yao", "腰"], ["ye", "耶"], ["yi", "一"], ["yin", "音"], ["ying", "英"], ["yo", "哟"], ["yong", "拥"], ["you", "优"], ["yu", "鱼"], ["yuan", "冤"], ["yue", "约"], ["yun", "晕"],
+  ["za", "扎"], ["zai", "灾"], ["zan", "赞"], ["zang", "脏"], ["zao", "遭"], ["ze", "责"], ["zei", "贼"], ["zen", "怎"], ["zeng", "增"], ["zha", "渣"], ["zhai", "摘"], ["zhan", "沾"], ["zhang", "张"], ["zhao", "招"], ["zhe", "遮"], ["zhen", "真"], ["zheng", "正"], ["zhi", "之"], ["zhong", "中"], ["zhou", "周"], ["zhu", "猪"], ["zhua", "抓"], ["zhuai", "拽"], ["zhuan", "专"], ["zhuang", "庄"], ["zhui", "追"], ["zhun", "准"], ["zhuo", "桌"], ["zi", "资"], ["zong", "宗"], ["zou", "邹"], ["zu", "租"], ["zuan", "钻"], ["zui", "嘴"], ["zun", "尊"], ["zuo", "作"]
+];
+
+const POS_PINYIN_COLLATOR = (() => {
+  try {
+    const col = new Intl.Collator("zh-CN-u-co-pinyin");
+    if (col.compare("啊", "吧") < 0 && col.compare("许", "匝") < 0) return col;
+  } catch (e) {}
+  return null;
+})();
+
+const posCharPinyinCache = new Map();
+function getPosChineseCharPinyin(ch) {
+  if (!ch || ch.charCodeAt(0) < 0x4e00 || ch.charCodeAt(0) > 0x9fff) return "";
+  if (POS_COMMON_PINYIN_MAP[ch]) return POS_COMMON_PINYIN_MAP[ch];
+  if (posCharPinyinCache.has(ch)) return posCharPinyinCache.get(ch);
+  let res = "";
+  if (POS_PINYIN_COLLATOR) {
+    let lo = 0;
+    let hi = POS_PINYIN_ANCHORS.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const cmp = POS_PINYIN_COLLATOR.compare(ch, POS_PINYIN_ANCHORS[mid][1]);
+      if (cmp >= 0) {
+        res = POS_PINYIN_ANCHORS[mid][0];
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+  }
+  posCharPinyinCache.set(ch, res);
+  return res;
+}
+
+function getPosNamePinyinTokens(name) {
+  const tokens = [];
+  for (const ch of String(name || "")) {
+    const py = getPosChineseCharPinyin(ch);
+    if (py) {
+      tokens.push(py);
+    } else if (/[a-z0-9]/i.test(ch)) {
+      tokens.push(ch.toLowerCase());
+    }
+  }
+  return tokens;
+}
+
 function searchPosMembersByKeyword(kw, limit = 8) {
   const norm = String(kw || "").trim().toLowerCase();
   if (!norm) return [];
+  const normPy = norm.replace(/[^a-z0-9]/g, "");
   const scoreMember = (m) => {
     const phone = String(m.phone || "").toLowerCase();
     const name = String(m.name || "").toLowerCase();
     const no = String(m.member_no || "").toLowerCase();
     if (phone.startsWith(norm) || name.startsWith(norm) || no.startsWith(norm)) return 0;
     if (phone.includes(norm) || name.includes(norm) || no.includes(norm)) return 1;
+    if (normPy) {
+      const tokens = getPosNamePinyinTokens(m.name || "");
+      if (tokens.length) {
+        const fullPy = tokens.join("");
+        const initials = tokens.map(t => t[0]).join("");
+        if (fullPy.startsWith(normPy) || initials.startsWith(normPy) || tokens[0].startsWith(normPy)) return 0;
+        if (fullPy.includes(normPy) || initials.includes(normPy) || tokens.some(t => t.startsWith(normPy))) return 1;
+      }
+    }
     return 99;
   };
   return cachedMembersList
@@ -4916,6 +5064,21 @@ async function submitQuickCreateMember() {
         createdMember.balance = Number(adjData.balance_after ?? (initRec + initGift));
         createdMember.total_recharged = initRec;
         createdMember.total_gifted = initGift;
+        if (initRec > 0 || initGift > 0) {
+          printMemberRechargeReceipt({
+            member_id: createdMember.id,
+            member_name: createdMember.name || name,
+            member_phone: createdMember.phone || "",
+            amount: initRec,
+            gift_amount: initGift,
+            payment_method: "开卡首充",
+            balance_before: 0,
+            balance_after: createdMember.balance,
+            note: "开卡首充",
+            is_test: Boolean(isPosDebugMode),
+            created_at: new Date().toISOString()
+          }).catch(() => {});
+        }
       }
     }
 
@@ -4962,6 +5125,41 @@ function openQuickRechargeModal(memberId) {
   document.getElementById("recFormActual").value = "";
   document.getElementById("recFormGift").value = "0";
   document.getElementById("memberRechargeModal").classList.add("open");
+  updateNormalRechargePreview();
+}
+
+function updateNormalRechargePreview() {
+  const amtEl = document.getElementById("recFormActual");
+  const methodEl = document.getElementById("recFormMethod");
+  const rmbBox = document.getElementById("memRecRmbBox");
+  const btn = document.getElementById("btnNormalRecharge");
+  if (!amtEl || !methodEl) return;
+
+  const amt = Math.max(0, Number(amtEl.value) || 0);
+  const method = String(methodEl.value || "卢布现金");
+  const isRmb = method === "微信" || method === "支付宝";
+  const rate = getPosCnyToRubRate();
+  const rmbAmt = amt > 0 ? convertRubToRmb(amt, rate) : 0;
+
+  if (rmbBox) {
+    rmbBox.style.display = isRmb ? "block" : "none";
+    if (isRmb) {
+      rmbBox.classList.toggle("is-alipay", method === "支付宝");
+      const titleEl = document.getElementById("memRecRmbTitle");
+      const pillEl = document.getElementById("memRecRmbRatePill");
+      const valEl = document.getElementById("memRecRmbAmount");
+      const subEl = document.getElementById("memRecRmbSub");
+      if (titleEl) titleEl.textContent = method === "支付宝" ? "支付宝人民币充值" : "微信人民币充值";
+      if (pillEl) pillEl.textContent = `当前汇率 1 ¥ = ${rate} ₽`;
+      if (valEl) valEl.textContent = `¥ ${rmbAmt}`;
+      if (subEl) subEl.textContent = `实充 ${amt.toFixed(0)} ₽ ÷ ${rate}（已自动抹除小数点后数字）`;
+    }
+  }
+  if (btn && !btn.disabled) {
+    btn.textContent = (isRmb && amt > 0)
+      ? `确认充值 ¥${rmbAmt} (${amt.toFixed(0)} ₽) 入账`
+      : "确认充值入账";
+  }
 }
 
 function closeMemberRechargeModal() {
@@ -4991,6 +5189,13 @@ async function submitNormalRecharge() {
   const btn = document.getElementById("btnNormalRecharge");
   if (btn) { btn.disabled = true; btn.textContent = "入账中..."; }
 
+  const targetMem = cachedMembersList.find(x => x.id === rechargeTargetMemberId);
+  const beforeBal = targetMem ? Number(targetMem.balance || 0) : null;
+  const isRmbRec = method === "微信" || method === "支付宝";
+  const recFxRate = isRmbRec ? getPosCnyToRubRate() : null;
+  const recRmbAmt = isRmbRec && amt > 0 ? convertRubToRmb(amt, recFxRate) : 0;
+  const recPayLabel = isRmbRec ? `${method} (¥${recRmbAmt})` : (method || "卢布现金");
+
   try {
     const res = await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {
       method: "POST",
@@ -5002,7 +5207,9 @@ async function submitNormalRecharge() {
         p_gift_amount: gift,
         p_payment_method: method,
         p_order_no: "",
-        p_note: "前台POS日常充值",
+        p_note: isRmbRec
+          ? `前台POS日常充值 (${method} ¥${recRmbAmt}, 汇率 1¥=${recFxRate}₽)`
+          : `前台POS日常充值 (${method})`,
         p_operator_email: (authSession && authSession.email) || "",
         p_is_test: Boolean(isPosDebugMode)
       })
@@ -5011,9 +5218,25 @@ async function submitNormalRecharge() {
     if (!res.ok || (result && result.ok === false)) {
       return alert(`充值失败：${(result && (result.error || result.message)) || res.status}`);
     }
+    const afterNormalBal = Number(result.balance_after ?? 0);
     closeMemberRechargeModal();
     await refreshMembersCache(false);
     showPosToast(`充值入账成功！余额增至 ${result.balance_after ?? ""} ₽`, "success");
+    if (amt > 0 || gift > 0) {
+      printMemberRechargeReceipt({
+        member_id: targetMem ? targetMem.id : rechargeTargetMemberId,
+        member_name: targetMem ? targetMem.name : "尊享会员",
+        member_phone: targetMem ? (targetMem.phone || "") : "",
+        amount: amt,
+        gift_amount: gift,
+        payment_method: recPayLabel,
+        balance_before: beforeBal,
+        balance_after: afterNormalBal,
+        note: isRmbRec ? `日常充值 (${method} ¥${recRmbAmt})` : "日常充值",
+        is_test: Boolean(isPosDebugMode),
+        created_at: new Date().toISOString()
+      }).catch(() => {});
+    }
   } catch (e) {
     if (e.code === "POS_NOT_AUTHENTICATED" || e.code === "POS_SESSION_EXPIRED") {
       openPosLoginModal(false);
@@ -5022,7 +5245,13 @@ async function submitNormalRecharge() {
       alert("充值网络异常，请重试");
     }
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "确认充值入账"; }
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "确认充值入账";
+      if (document.getElementById("memberRechargeModal")?.classList.contains("open")) {
+        updateNormalRechargePreview();
+      }
+    }
   }
 }
 
@@ -5453,6 +5682,9 @@ function selectQuickRecPayMethod(method) {
   const cashBox = document.getElementById("quickRecCashBox");
   const isCash = quickRecPayMethod === "卢布现金" || quickRecPayMethod === "现金";
   if (cashBox) cashBox.style.display = isCash ? "block" : "none";
+  const rmbBox = document.getElementById("quickRecRmbBox");
+  const isRmb = quickRecPayMethod === "微信" || quickRecPayMethod === "支付宝";
+  if (rmbBox) rmbBox.style.display = isRmb ? "block" : "none";
   updateQuickRechargePreview();
 }
 
@@ -5482,9 +5714,28 @@ function updateQuickRechargePreview() {
   const remainEl = document.getElementById("qRecFinalRemain");
   const warnEl = document.getElementById("qRecShortWarn");
   const submitBtn = document.getElementById("btnSubmitQuickRec");
+  const isRmb = quickRecPayMethod === "微信" || quickRecPayMethod === "支付宝";
+  const rate = getPosCnyToRubRate();
+  const rmbAmt = act > 0 ? convertRubToRmb(act, rate) : 0;
+
+  const rmbBox = document.getElementById("quickRecRmbBox");
+  if (rmbBox) {
+    rmbBox.style.display = isRmb ? "block" : "none";
+    if (isRmb) {
+      rmbBox.classList.toggle("is-alipay", quickRecPayMethod === "支付宝");
+      const titleEl = document.getElementById("quickRecRmbTitle");
+      const pillEl = document.getElementById("quickRecRmbRatePill");
+      const amtEl = document.getElementById("quickRecRmbAmount");
+      const subEl = document.getElementById("quickRecRmbSub");
+      if (titleEl) titleEl.textContent = quickRecPayMethod === "支付宝" ? "支付宝人民币充值" : "微信人民币充值";
+      if (pillEl) pillEl.textContent = `当前汇率 1 ¥ = ${rate} ₽`;
+      if (amtEl) amtEl.textContent = `¥ ${rmbAmt}`;
+      if (subEl) subEl.textContent = `实充 ${act.toFixed(0)} ₽ ÷ ${rate}（已自动抹除小数点后数字）`;
+    }
+  }
 
   if (finalRemain < -0.001) {
-    remainEl.style.color = "#DC2626";
+    remainEl.style.color = "#F87171";
     remainEl.textContent = `${finalRemain.toFixed(1)} ₽（不足）`;
     if (warnEl) {
       warnEl.style.display = "block";
@@ -5495,12 +5746,14 @@ function updateQuickRechargePreview() {
       submitBtn.textContent = "充值后仍不足支付本单";
     }
   } else {
-    remainEl.style.color = "#15803D";
+    remainEl.style.color = "#4ADE80";
     remainEl.textContent = `${Math.max(0, finalRemain).toFixed(1)} ₽`;
     if (warnEl) warnEl.style.display = "none";
     if (submitBtn) {
       submitBtn.disabled = act <= 0 && gift <= 0;
-      submitBtn.textContent = `确认充值 ${act.toFixed(0)} ₽ 并扣除本单 (余 ${Math.max(0, finalRemain).toFixed(1)} ₽)`;
+      submitBtn.textContent = isRmb
+        ? `确认充值 ¥${rmbAmt} (${act.toFixed(0)} ₽) 并扣除本单 (余 ${Math.max(0, finalRemain).toFixed(1)} ₽)`
+        : `确认充值 ${act.toFixed(0)} ₽ 并扣除本单 (余 ${Math.max(0, finalRemain).toFixed(1)} ₽)`;
     }
   }
 
@@ -5510,15 +5763,15 @@ function updateQuickRechargePreview() {
     const chgEl = document.getElementById("quickRecCashChangeText");
     if (chgEl) {
       if (paidRaw === "") {
-        chgEl.style.color = "#16A34A";
+        chgEl.style.color = "#4ADE80";
         chgEl.textContent = "0.0 ₽";
       } else {
         const paid = Number(paidRaw) || 0;
         if (paid < act) {
-          chgEl.style.color = "#DC2626";
+          chgEl.style.color = "#F87171";
           chgEl.textContent = `实付不足 (差 ${(act - paid).toFixed(1)} ₽)`;
         } else {
-          chgEl.style.color = "#16A34A";
+          chgEl.style.color = "#4ADE80";
           chgEl.textContent = `${(paid - act).toFixed(1)} ₽`;
         }
       }
@@ -5555,6 +5808,10 @@ async function submitQuickRecharge() {
   try {
     let newBal = origBal + act + gift;
     if (!requirePosStaffAuth("会员现场充值")) return;
+    const isRmbRec = quickRecPayMethod === "微信" || quickRecPayMethod === "支付宝";
+    const recFxRate = isRmbRec ? getPosCnyToRubRate() : null;
+    const recRmbAmt = isRmbRec && act > 0 ? convertRubToRmb(act, recFxRate) : 0;
+    const recPayLabel = isRmbRec ? `${quickRecPayMethod} (¥${recRmbAmt})` : (quickRecPayMethod || "卢布现金");
     const res = await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {
       method: "POST",
       headers: HEADERS,
@@ -5565,7 +5822,9 @@ async function submitQuickRecharge() {
         p_gift_amount: gift,
         p_payment_method: quickRecPayMethod,
         p_order_no: "",
-        p_note: `前台结账现场秒充 (${quickRecPayMethod})`,
+        p_note: isRmbRec
+          ? `前台结账现场秒充 (${quickRecPayMethod} ¥${recRmbAmt}, 汇率 1¥=${recFxRate}₽)`
+          : `前台结账现场秒充 (${quickRecPayMethod})`,
         p_operator_email: (authSession && authSession.email) || "",
         p_is_test: Boolean(isPosDebugMode)
       })
@@ -5585,7 +5844,21 @@ async function submitQuickRecharge() {
     closeCheckoutRechargeModal();
     document.getElementById("memberInsufficientBox").style.display = "none";
     checkoutPayMethod = "member";
-    showPosToast(`秒充成功！当前共计 ${newBal.toFixed(1)} ₽，正在扣除本单 ${payable.toFixed(1)} ₽...`, "success");
+    showPosToast(`秒充成功！正在打印充值小票并扣除本单 ${payable.toFixed(1)} ₽...`, "success");
+    // 先单独打印充值小票并等待出票，再结算打印商品消费小票（商品小票使用会员余额支付，实收 0）
+    await printMemberRechargeReceipt({
+      member_id: activeMember.id,
+      member_name: activeMember.name || "尊享会员",
+      member_phone: activeMember.phone || "",
+      amount: act,
+      gift_amount: gift,
+      payment_method: recPayLabel,
+      balance_before: origBal,
+      balance_after: newBal,
+      note: "现场秒充",
+      is_test: Boolean(isPosDebugMode),
+      created_at: new Date().toISOString()
+    }).catch(() => {});
     await executeCheckoutOrder();
   } catch (e) {
     if (e.code === "POS_NOT_AUTHENTICATED" || e.code === "POS_SESSION_EXPIRED") {
@@ -5930,6 +6203,7 @@ async function executeCheckoutOrder() {
     }
 
     const spiceSummary = Array.from(new Set(currentCart.map(c => c.remark).filter(Boolean))).join(" / ");
+    const memberBalanceAfter = activeMember ? Number(activeMember.balance || 0) : null;
 
     const orderRecord = {
       order_no: orderNo,
@@ -5950,6 +6224,7 @@ async function executeCheckoutOrder() {
       member_name: activeMember ? activeMember.name : "",
       customer_phone: activeMember ? (activeMember.phone || "") : "",
       member_deduct_amount: memberDeductedAmt,
+      member_balance_after: memberBalanceAfter,
       is_test: Boolean(isPosDebugMode),
       is_paid: true,
       status: "done",
@@ -5980,9 +6255,12 @@ async function executeCheckoutOrder() {
     saveSyncState();
 
     closeCheckoutModal();
+    const actualCollectedRub = Math.max(0, Number((finalPayable - memberDeductedAmt).toFixed(2)));
     const toastAmtText = (payCurrency === "CNY" && paidAmountCny !== null && checkoutPayMethod !== "split")
       ? `实收 ¥${Number(paidAmountCny).toFixed(2)} (${finalPayMethodStr} · 汇率 1¥=${appliedFxRate}₽)`
-      : `实收 ${finalPayable.toFixed(1)} ₽ (${finalPayMethodStr})`;
+      : (memberDeductedAmt > 0
+          ? `会员账户支付 ${formatPosAmount(memberDeductedAmt)} ₽ · 实收 ${actualCollectedRub.toFixed(1)} ₽`
+          : `实收 ${actualCollectedRub.toFixed(1)} ₽ (${finalPayMethodStr})`);
     showPosToast(`出单成功 [${orderNo}] ${toastAmtText}`, "success", 3800);
 
     // 异步非阻塞调用飞鹅云打印机出票（绝不拖慢或阻断本地结账流程）
@@ -6177,7 +6455,8 @@ function startClockAndAutoSyncTimer() {
 
 async function runLightweightHeartbeat(forceNow = false) {
   if (heartbeatInFlight || navigator.onLine === false) return;
-  if (!forceNow && document.visibilityState === "hidden") return;
+  const allowBackgroundListen = Boolean(posListenEnabled && hasPosCapability("online_orders_listen") && hasCloudAuthSession());
+  if (!forceNow && document.visibilityState === "hidden" && !allowBackgroundListen) return;
   const needFastPoll = hasPosCapability("online_orders_listen") || posPendingMenuOps.length > 0;
   if (!forceNow && !needFastPoll && (Date.now() - lastPosSettingsCheckAt < 28000)) {
     return;
@@ -6689,23 +6968,31 @@ function playPosOrderChime() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (Ctx) {
       if (!posAudioCtx) posAudioCtx = new Ctx();
-      if (posAudioCtx.state === "suspended") posAudioCtx.resume().catch(() => {});
-      const now = posAudioCtx.currentTime;
-      const tone = (freq, start, dur) => {
-        const osc = posAudioCtx.createOscillator();
-        const gain = posAudioCtx.createGain();
-        osc.type = "triangle";
-        osc.frequency.setValueAtTime(freq, now + start);
-        gain.gain.setValueAtTime(0.0001, now + start);
-        gain.gain.exponentialRampToValueAtTime(0.28, now + start + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
-        osc.connect(gain);
-        gain.connect(posAudioCtx.destination);
-        osc.start(now + start);
-        osc.stop(now + start + dur);
+      const scheduleTones = () => {
+        try {
+          const now = posAudioCtx.currentTime;
+          const tone = (freq, start, dur) => {
+            const osc = posAudioCtx.createOscillator();
+            const gain = posAudioCtx.createGain();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(freq, now + start);
+            gain.gain.setValueAtTime(0.0001, now + start);
+            gain.gain.exponentialRampToValueAtTime(0.28, now + start + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
+            osc.connect(gain);
+            gain.connect(posAudioCtx.destination);
+            osc.start(now + start);
+            osc.stop(now + start + dur);
+          };
+          tone(880, 0, 0.16);
+          tone(1174.66, 0.20, 0.22);
+        } catch (err) {}
       };
-      tone(880, 0, 0.16);
-      tone(1174.66, 0.20, 0.22);
+      if (posAudioCtx.state === "suspended") {
+        posAudioCtx.resume().then(scheduleTones).catch(() => {});
+      } else {
+        scheduleTones();
+      }
     }
   } catch (e) {}
 }
@@ -6717,13 +7004,20 @@ function speakPosVoice(text) {
   lastPosVoiceText = text;
   lastPosVoiceAt = now;
   try {
-    window.speechSynthesis.cancel();
+    const synth = window.speechSynthesis;
     const u = new SpeechSynthesisUtterance(text);
     u.lang = "zh-CN";
     u.rate = 1.05;
     u.pitch = 1.02;
     u.volume = 1;
-    window.speechSynthesis.speak(u);
+    if (synth.speaking || synth.pending) {
+      synth.cancel();
+      setTimeout(() => {
+        try { synth.speak(u); } catch (err) {}
+      }, 60);
+    } else {
+      synth.speak(u);
+    }
   } catch (e) {}
 }
 
@@ -6918,23 +7212,35 @@ async function checkFallbackOnlineOrderSignal() {
     const tId = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (err) {} }, 6000) : null;
     let res;
     try {
+      const fbBaseOpts = ctrl ? { headers: HEADERS, cache: "no-store", signal: ctrl.signal } : { headers: HEADERS, cache: "no-store" };
       res = await authFetch(
-        `${SUPABASE_URL}/orders?select=id,status,is_paid&order=id.desc&limit=5`,
-        ctrl ? { headers: HEADERS, signal: ctrl.signal } : { headers: HEADERS }
+        `${SUPABASE_URL}/orders?select=id,status,is_paid&or=(source.is.null,source.neq.pos)&order=id.desc&limit=5`,
+        fbBaseOpts
       );
+      if (!res.ok && res.status === 400) {
+        res = await authFetch(
+          `${SUPABASE_URL}/orders?select=id,status,is_paid&order=id.desc&limit=5`,
+          fbBaseOpts
+        );
+      }
     } finally {
       if (tId) clearTimeout(tId);
     }
-    if (!res.ok) return;
+    if (!res.ok) {
+      console.warn("线上来单兜底信号查询失败:", res.status);
+      return;
+    }
     const rows = await res.json().catch(() => []);
     const sig = (Array.isArray(rows) && rows.length)
       ? "fb:" + rows.map(r => `${r.id}:${r.status || ""}:${r.is_paid ? 1 : 0}`).join("|")
       : "fb:0";
-    if (!hasLoadedOnlineOrders || sig !== lastRemoteOnlineSignal) {
-      lastRemoteOnlineSignal = sig;
-      await fetchOnlineIncomingOrders(false);
+    if (!hasLoadedOnlineOrders || sig !== lastFallbackOnlineSignal) {
+      const ok = await fetchOnlineIncomingOrders(false);
+      if (ok) lastFallbackOnlineSignal = sig;
     }
-  } catch (e) {}
+  } catch (e) {
+    console.warn("线上来单兜底信号异常:", e);
+  }
 }
 
 async function fetchOnlineIncomingOrders(isManual = false) {
@@ -6970,21 +7276,31 @@ async function fetchOnlineIncomingOrders(isManual = false) {
       const startIso = `${moscowToday}T00:00:00+03:00`;
       const fullSelectFields = "id,order_no,table_num,dining_mode,spice,nickname,customer_phone,member_id,items,items_subtotal,packaging_fee,discount_amount,total_price,payment_method,note,status,is_paid,is_test,payment_proof_url,proof_ai_status,courier_arriving_at,created_at";
       const basicSelectFields = "id,order_no,table_num,dining_mode,spice,nickname,customer_phone,items,total_price,note,status,is_paid,is_test,payment_proof_url,proof_ai_status,courier_arriving_at,created_at";
+      const minimalSelectFields = "id,order_no,table_num,dining_mode,nickname,customer_phone,items,total_price,note,status,is_paid,is_test,created_at";
       res = await authFetch(
         `${SUPABASE_URL}/orders?select=${fullSelectFields}&or=(source.is.null,source.neq.pos)&created_at=gte.${encodeURIComponent(startIso)}&order=created_at.desc,id.desc&limit=300`,
-        { headers: HEADERS }
+        { headers: HEADERS, cache: "no-store" }
       );
       if (!res.ok && res.status === 400) {
         res = await authFetch(
           `${SUPABASE_URL}/orders?select=${basicSelectFields}&created_at=gte.${encodeURIComponent(startIso)}&order=created_at.desc,id.desc&limit=300`,
-          { headers: HEADERS }
+          { headers: HEADERS, cache: "no-store" }
+        );
+      }
+      if (!res.ok && res.status === 400) {
+        res = await authFetch(
+          `${SUPABASE_URL}/orders?select=${minimalSelectFields}&created_at=gte.${encodeURIComponent(startIso)}&order=created_at.desc,id.desc&limit=300`,
+          { headers: HEADERS, cache: "no-store" }
         );
       }
     } else {
       return false;
     }
     if (!res.ok) {
-      if (isManual) showPosToast("拉取线上来单失败，请检查账号或数据库升级", "error");
+      console.warn("拉取线上来单失败:", res.status);
+      if (isManual || res.status === 401 || res.status === 403) {
+        showPosToast(`拉取线上来单失败 (HTTP ${res.status})，请检查账号权限或登录状态`, "error", 4500);
+      }
       return false;
     }
 
@@ -7094,7 +7410,7 @@ async function fetchOnlineIncomingOrders(isManual = false) {
         ? "Yandex 速递"
         : (first.dining_mode === "takeaway" ? "打包取餐" : `${first.table_num || "堂食"}桌`);
       const paidTag = first.is_paid ? "（已付款）" : "";
-      showPosToast(`收到新线上订单${paidTag}！${place} · ${first.total_price} ₽`, "info", 4200);
+      showPosToast(`收到新线上订单${paidTag}！${place} · ${first.total_price} ₽`, "info", 8000);
     } else if (newlyAutoPaidToPrint.length > 0) {
       const firstPaid = newlyAutoPaidToPrint[0];
       const lbl = firstPaid.order_no || `#${firstPaid.id}`;
@@ -7835,7 +8151,11 @@ function setPosDebugMode(enabled, opts = {}) {
   renderPosDebugBanner();
   updateNextOrderPreview();
   if (authSession && navigator.onLine !== false) {
-    fetchOnlineIncomingOrders(false);
+    fetchOnlineIncomingOrders(false).then(() => {
+      if (document.getElementById("todayOrdersModal")?.classList.contains("open") && typeof renderTodayOrdersTable === "function") {
+        renderTodayOrdersTable();
+      }
+    }).catch(() => {});
   }
 }
 
@@ -8609,13 +8929,18 @@ async function syncAndRecheckOfflineReadiness() {
   }
 }
 
-// ================= 飞鹅云小票打印机联动模块 =================
+// ================= 小票打印机联动模块（本机 POS58 优先 + 飞鹅云双机） =================
 let posFeieConfig = {
   enabled: true,
+  local_enabled: true,
+  local_printer_name: "",
+  feie_enabled: false,
   sn: "",
   paper_width: 58,
   times: 1,
-  print_debug: false
+  print_debug: false,
+  pos58_primary_v1: true,
+  pos58_dropdown_v1: true
 };
 let posFeieLiveStatus = {
   state: "unknown", // unknown | online | offline | abnormal
@@ -8732,7 +9057,7 @@ function renderFeiePendingPrintsList() {
   if (btnClear) btnClear.disabled = count === 0 || posFeieBatchReprinting;
   if (!listEl) return;
   if (count === 0) {
-    listEl.innerHTML = `<div class="feie-pending-empty">打印机离线或网络波动导致的漏打小票会自动暂存到这里；打印机恢复在线后系统会提醒并支持一键补打。</div>`;
+    listEl.innerHTML = `<div class="feie-pending-empty">当主打印机不可用或网络波动导致未能出票时，漏打小票会自动暂存到这里；开启本机 POS58 或恢复打印机后可一键补打。</div>`;
     return;
   }
   listEl.innerHTML = posFeiePendingPrints.map(item => {
@@ -8771,23 +9096,36 @@ async function reprintPendingFeieTicket(uid) {
     cashier_name: item.order_payload.cashier_name || getCurrentCashierDisplayName()
   };
   const paperW = item.paper_width || posFeieConfig.paper_width || 58;
-  const res = await sendFeiePrintWithStatusCheck({
-    action: "print",
-    sn: posFeieConfig.sn || undefined,
-    paper_width: paperW,
-    times: item.times || 1,
-    raw_content: buildPosReceiptRawContent(payload, paperW),
-    order: payload
+  const res = await dispatchDualPosReceipt({
+    orderPayload: payload,
+    paperWidth: paperW,
+    times: item.times || 1
   });
-  if (res.ok) {
+  const localOn = Boolean(posFeieConfig.local_enabled);
+  const localPrinted = Boolean(res.localRes && res.localRes.ok);
+  const doneForPending = res.allOk || (localOn && localPrinted);
+  if (res.anyOk) {
+    recordOrderPrintSuccess(item.source === "online" ? "online" : "pos", item.source === "online" ? item.order_id : item.order_no);
+  }
+  if (doneForPending) {
     removeFeiePendingPrint(uid);
-    setFeieModalStatus(`✅ 补打成功 [${item.order_no}]`, "ok");
-    showPosToast(`✅ 漏票补打成功 [${item.order_no}]`, "success", 2800);
+    if (res.allOk) {
+      setFeieModalStatus(`✅ 补打成功 [${item.order_no}] (${res.okChannelsLabel})`, "ok");
+      showPosToast(`✅ 漏票补打成功 [${item.order_no}]`, "success", 2800);
+    } else {
+      setFeieModalStatus(`✅ [${item.order_no}] ${res.okChannelsLabel} 已补打（${res.error}）`, "ok");
+      showPosToast(`✅ [${item.order_no}] ${res.okChannelsLabel} 已补打（飞鹅未出票）`, "warn", 3500);
+    }
   } else {
     item.reason = res.error || "补打失败";
     persistFeiePendingPrints();
     renderFeiePendingPrintsList();
-    setFeieModalStatus(`⚠️ 补打失败 [${item.order_no}]：${res.error || "请检查打印机状态"}`, "err");
+    setFeieModalStatus(
+      res.anyOk
+        ? `⚠️ [${item.order_no}] ${res.okChannelsLabel} 已补打，但${res.error}`
+        : `⚠️ 补打失败 [${item.order_no}]：${res.error || "请检查打印机状态"}`,
+      "err"
+    );
   }
 }
 
@@ -8800,18 +9138,28 @@ function removePendingFeieTicket(uid) {
 async function reprintAllPendingFeieTickets() {
   if (!requirePosStaffAuth("批量补打漏票")) return;
   if (!posFeiePendingPrints.length || posFeieBatchReprinting) return;
+  const feieOn = posFeieConfig.feie_enabled !== false;
+  const localOn = Boolean(posFeieConfig.local_enabled);
+  if (!feieOn && !localOn) {
+    setFeieModalStatus("⚠️ 未启用任何打印通道，请先在「打印设置」中开启本机 POS58 或飞鹅云", "err");
+    return;
+  }
   posFeieBatchReprinting = true;
   renderFeiePendingPrintsList();
   try {
-    setFeieModalStatus("正在检测打印机在线状态...", "");
-    const st = await queryFeiePrinterLiveStatus(posFeieConfig.sn);
-    if (!st.queried) {
-      setFeieModalStatus(`⚠️ ${st.error || "无法连接云端，请检查网络"}`, "err");
-      return;
-    }
-    if (st.state === "offline" || st.state === "abnormal") {
-      setFeieModalStatus(`⚠️ 打印机当前仍不可用（${st.status_text}），请先在「Wi-Fi 与防掉网」中恢复连接后再一键补打`, "err");
-      return;
+    let skipFeieForBatch = false;
+    if (feieOn && !localOn) {
+      setFeieModalStatus("正在检测飞鹅打印机在线状态...", "");
+      const st = await queryFeiePrinterLiveStatus(posFeieConfig.sn);
+      if (!st.queried) {
+        setFeieModalStatus(`⚠️ ${st.error || "无法连接云端，请检查网络"}`, "err");
+        return;
+      }
+      if (st.state === "offline" || st.state === "abnormal") {
+        setFeieModalStatus(`⚠️ 飞鹅打印机当前不可用（${st.status_text}），请先恢复连接或开启本机 POS58 后再补打`, "err");
+        return;
+      }
+      skipFeieForBatch = true;
     }
     const snapshot = [...posFeiePendingPrints];
     let okCount = 0;
@@ -8825,17 +9173,19 @@ async function reprintAllPendingFeieTickets() {
         cashier_name: item.order_payload.cashier_name || getCurrentCashierDisplayName()
       };
       const paperW = item.paper_width || posFeieConfig.paper_width || 58;
-      const res = await callFeiePrintEdge({
-        action: "print",
-        sn: posFeieConfig.sn || undefined,
-        paper_width: paperW,
+      const res = await dispatchDualPosReceipt({
+        orderPayload: payload,
+        paperWidth: paperW,
         times: item.times || 1,
-        raw_content: buildPosReceiptRawContent(payload, paperW),
-        order: payload
+        skipFeieStatusCheck: skipFeieForBatch
       });
-      if (res.ok) {
-        okCount += 1;
+      const localPrinted = Boolean(res.localRes && res.localRes.ok);
+      const doneForPending = res.allOk || (localOn && localPrinted);
+      if (res.anyOk) {
         recordOrderPrintSuccess(item.source === "online" ? "online" : "pos", item.source === "online" ? item.order_id : item.order_no);
+      }
+      if (doneForPending) {
+        okCount += 1;
         removeFeiePendingPrint(item.uid);
       } else {
         failCount += 1;
@@ -8897,18 +9247,87 @@ function parseFeieStatusText(statusText) {
 function loadFeiePrinterConfig() {
   try {
     const raw = localStorage.getItem(POS_STORAGE_KEY_FEIE_PRINTER);
-    if (!raw) return;
+    if (!raw) {
+      persistFeiePrinterConfig();
+      return;
+    }
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === "object") {
+      const migratedPrimary = !parsed.pos58_primary_v1;
+      const migratedDropdown = !parsed.pos58_dropdown_v1;
       posFeieConfig = {
-        enabled: parsed.enabled !== false,
+        enabled: true,
+        feie_enabled: migratedDropdown ? false : Boolean(parsed.feie_enabled),
         sn: String(parsed.sn || "").trim(),
         paper_width: Number(parsed.paper_width) === 80 ? 80 : 58,
         times: Math.max(1, Math.min(3, Math.floor(Number(parsed.times) || 1))),
-        print_debug: Boolean(parsed.print_debug)
+        print_debug: Boolean(parsed.print_debug),
+        local_enabled: (migratedPrimary || migratedDropdown) ? true : Boolean(parsed.local_enabled),
+        local_printer_name: String(parsed.local_printer_name || "").trim(),
+        pos58_primary_v1: true,
+        pos58_dropdown_v1: true
       };
+      if (migratedPrimary || migratedDropdown) {
+        persistFeiePrinterConfig();
+      }
     }
   } catch (e) {}
+}
+
+function getPrinterModeFromConfig(cfg = posFeieConfig) {
+  const localOn = Boolean(cfg && cfg.local_enabled);
+  const feieOn = Boolean(cfg && cfg.feie_enabled);
+  if (localOn && feieOn) return "dual";
+  if (!localOn && feieOn) return "feie";
+  return "local";
+}
+
+function syncPosPrinterModalModeUI(mode) {
+  const m = mode === "dual" || mode === "feie" ? mode : "local";
+  const showLocal = m === "local" || m === "dual";
+  const showFeie = m === "feie" || m === "dual";
+  const localSec = document.getElementById("localPrinterSection");
+  const feieSec = document.getElementById("feiePrinterSection");
+  const btnWifi = document.getElementById("feieTabBtnWifi");
+  const btnCheck = document.getElementById("btnFeieCheckStatus");
+  const tipEl = document.getElementById("posPrinterModeTip");
+  if (localSec) localSec.style.display = showLocal ? "block" : "none";
+  if (feieSec) feieSec.style.display = showFeie ? "block" : "none";
+  const tabsWrap = document.getElementById("posPrinterSettingsTabs");
+  if (tabsWrap) tabsWrap.style.display = showFeie ? "" : "none";
+  if (btnWifi) btnWifi.style.display = showFeie ? "" : "none";
+  if (btnCheck) btnCheck.style.display = showFeie ? "" : "none";
+  if (tipEl) {
+    if (m === "dual") {
+      tipEl.innerHTML = "POS 结账出单后自动打印小票：优先使用<b>本机 POS58 打印机</b>极速出票，同时向<b>飞鹅云 Wi-Fi 打印机</b>双机出票（飞鹅离线不会阻断 POS58）。";
+    } else if (m === "feie") {
+      tipEl.innerHTML = "POS 结账出单后自动打印小票：当前仅使用<b>飞鹅云 Wi-Fi 打印机</b>远程出票。";
+    } else {
+      tipEl.innerHTML = "POS 结账出单后默认自动打印小票；当前使用<b>本机 POS58 打印机</b>极速出票，断网可用。";
+    }
+  }
+  if (!showFeie) {
+    const paneWifi = document.getElementById("feieModalPaneWifi");
+    if (paneWifi && paneWifi.style.display !== "none") {
+      switchPosFeieModalTab("basic");
+    }
+  }
+}
+
+function onPosPrinterModeChange() {
+  const modeEl = document.getElementById("posPrinterModeSelect");
+  const mode = modeEl ? modeEl.value : "local";
+  syncPosPrinterModalModeUI(mode);
+  refreshPosFeieBridgeStatus(false);
+}
+
+function togglePosGuardSetupDetails() {
+  const details = document.getElementById("posGuardSetupDetails");
+  const expandBtn = document.getElementById("posGuardExpandBtn");
+  if (!details) return;
+  const hidden = details.style.display === "none";
+  details.style.display = hidden ? "block" : "none";
+  if (expandBtn) expandBtn.textContent = hidden ? "收起" : "重装守护";
 }
 
 function persistFeiePrinterConfig() {
@@ -8923,35 +9342,54 @@ function updateFeiePrinterButtonUI() {
   updateFeiePendingBadgeUI();
   if (!btn || !txt) return;
   const isEnabled = Boolean(posFeieConfig.enabled);
-  const liveState = isEnabled ? posFeieLiveStatus.state : "off";
+  const feieOn = Boolean(posFeieConfig.feie_enabled !== false);
+  const localOn = Boolean(posFeieConfig.local_enabled);
+  const liveState = (isEnabled && feieOn) ? posFeieLiveStatus.state : "off";
   const pendingCount = posFeiePendingPrints.length;
-  btn.classList.toggle("on", isEnabled && liveState !== "offline" && liveState !== "abnormal");
-  btn.classList.toggle("off", !isEnabled);
-  btn.classList.toggle("offline", isEnabled && liveState === "offline");
-  btn.classList.toggle("abnormal", isEnabled && liveState === "abnormal");
+  btn.classList.toggle("on", isEnabled && (localOn || (feieOn && liveState !== "offline" && liveState !== "abnormal")));
+  btn.classList.toggle("off", !isEnabled || (!feieOn && !localOn));
+  btn.classList.toggle("offline", isEnabled && feieOn && !localOn && liveState === "offline");
+  btn.classList.toggle("abnormal", isEnabled && feieOn && !localOn && liveState === "abnormal");
 
   const pendingTip = pendingCount > 0 ? ` · 有 ${pendingCount} 张小票待补打` : "";
-  if (!isEnabled) {
+  if (!isEnabled || (!feieOn && !localOn)) {
     txt.textContent = "小票打印：关";
-    btn.title = `飞鹅自动打印已关闭${pendingTip}，点击开启或配置打印机`;
+    btn.title = `自动打印已关闭${pendingTip}，点击开启或配置打印机`;
     return;
   }
 
+  const localLabel = posFeieConfig.local_printer_name || "POS58";
   const snTip = posFeieConfig.sn ? ` (SN: ${posFeieConfig.sn})` : " (使用云端默认 SN)";
-  if (liveState === "offline") {
-    txt.textContent = "打印机离线！";
-    btn.title = `警告：飞鹅打印机当前离线${snTip}（${posFeieLiveStatus.status_text || "离线"}）${pendingTip}，请检查电源与 Wi-Fi 网络！`;
+  if (localOn && feieOn) {
+    if (liveState === "offline") {
+      txt.textContent = pendingCount > 0 ? "小票待补打" : "POS58开(飞鹅离线)";
+      btn.title = `优先本机 ${localLabel} 出票；飞鹅打印机当前离线${snTip}（不影响 POS58 打印）${pendingTip}`;
+    } else if (liveState === "abnormal") {
+      txt.textContent = pendingCount > 0 ? "小票待补打" : "POS58开(飞鹅异常)";
+      btn.title = `优先本机 ${localLabel} 出票；飞鹅打印机状态异常${snTip}（不影响 POS58 打印）${pendingTip}`;
+    } else {
+      txt.textContent = pendingCount > 0 ? "小票待补打" : "POS58+飞鹅：双机";
+      btn.title = `双机同时打印：优先本机 ${localLabel} + 飞鹅云${snTip}${pendingTip}`;
+    }
+  } else if (localOn) {
+    txt.textContent = pendingCount > 0 ? "小票待补打" : "POS58 打印：开";
+    btn.title = `本机 POS58 主打印已开启（${localLabel}）${pendingTip}，点击配置打印机`;
+  } else if (liveState === "offline") {
+    txt.textContent = "飞鹅离线！";
+    btn.title = `警告：飞鹅打印机当前离线${snTip}（${posFeieLiveStatus.status_text || "离线"}）${pendingTip}`;
   } else if (liveState === "abnormal") {
-    txt.textContent = "打印机异常！";
-    btn.title = `警告：飞鹅打印机状态异常${snTip}（${posFeieLiveStatus.status_text || "状态不正常"}）${pendingTip}，请检查是否缺纸或未合盖！`;
+    txt.textContent = "飞鹅异常！";
+    btn.title = `警告：飞鹅打印机状态异常${snTip}（${posFeieLiveStatus.status_text || "状态不正常"}）${pendingTip}`;
   } else {
-    txt.textContent = pendingCount > 0 ? "小票待补打" : "小票打印：开";
+    txt.textContent = pendingCount > 0 ? "小票待补打" : "飞鹅打印：开";
     btn.title = `飞鹅自动打印已开启${snTip}${posFeieLiveStatus.status_text ? ` · ${posFeieLiveStatus.status_text}` : ""}${pendingTip}，点击设置、补打或配网`;
   }
 }
 
 function setFeieModalStatus(msg, type = "") {
-  const box = document.getElementById("feiePrinterStatusBox");
+  const settingsModal = document.getElementById("posPrinterSettingsModal");
+  const isSettingsOpen = Boolean(settingsModal && settingsModal.classList.contains("open"));
+  const box = document.getElementById(isSettingsOpen ? "posPrinterSettingsStatusBox" : "feiePrinterStatusBox");
   if (!box) return;
   if (!msg) {
     box.style.display = "none";
@@ -8965,22 +9403,15 @@ function setFeieModalStatus(msg, type = "") {
 }
 
 function switchPosFeieModalTab(tab) {
-  const mode = tab === "wifi" ? "wifi" : (tab === "pending" ? "pending" : "basic");
+  const mode = tab === "wifi" ? "wifi" : "basic";
   const paneBasic = document.getElementById("feieModalPaneBasic");
-  const panePending = document.getElementById("feieModalPanePending");
   const paneWifi = document.getElementById("feieModalPaneWifi");
   const btnBasic = document.getElementById("feieTabBtnBasic");
-  const btnPending = document.getElementById("feieTabBtnPending");
   const btnWifi = document.getElementById("feieTabBtnWifi");
   if (paneBasic) paneBasic.style.display = mode === "basic" ? "block" : "none";
-  if (panePending) panePending.style.display = mode === "pending" ? "block" : "none";
   if (paneWifi) paneWifi.style.display = mode === "wifi" ? "block" : "none";
   if (btnBasic) btnBasic.classList.toggle("active", mode === "basic");
-  if (btnPending) btnPending.classList.toggle("active", mode === "pending");
   if (btnWifi) btnWifi.classList.toggle("active", mode === "wifi");
-  if (mode === "pending") {
-    renderFeiePendingPrintsList();
-  }
 }
 
 function hydratePosFeieWifiFields() {
@@ -9118,22 +9549,84 @@ async function verifyPosFeieOnlineAndTest() {
 
 async function refreshPosFeieBridgeStatus(force = false) {
   const badge = document.getElementById("posFeieBridgeBadge");
+  const details = document.getElementById("posGuardSetupDetails");
+  const expandBtn = document.getElementById("posGuardExpandBtn");
   if (!badge) return;
   if (!window.FeieWifiGuide || typeof window.FeieWifiGuide.checkLocalBridgeHealth !== "function") {
     badge.textContent = "不可用";
     badge.style.color = "#64748b";
     return;
   }
+  const modeEl = document.getElementById("posPrinterModeSelect");
+  const mode = modeEl ? modeEl.value : getPrinterModeFromConfig(posFeieConfig);
+  const showFeie = mode === "dual" || mode === "feie";
   badge.textContent = "检测中...";
   badge.style.color = "#2563eb";
   const st = await window.FeieWifiGuide.checkLocalBridgeHealth(force);
   if (st.online) {
-    const kaText = st.keepalive_ip ? ` + 防掉网 ${st.keepalive_ip}` : "";
-    badge.textContent = `已运行（3秒极速通道${kaText}）`;
-    badge.style.color = "#15803d";
+    if (st.local_print_supported) {
+      const kaText = showFeie && st.keepalive_ip ? ` · 防掉网 ${st.keepalive_ip}` : "";
+      badge.textContent = `已连接（约 0.5 秒极速出票${kaText}）`;
+      badge.style.color = "#15803d";
+      if (details) details.style.display = "none";
+      if (expandBtn) {
+        expandBtn.style.display = "inline-flex";
+        expandBtn.textContent = "重装守护";
+      }
+    } else {
+      badge.textContent = "旧版守护（需重装以支持本机 POS58）";
+      badge.style.color = "#b45309";
+      if (details) details.style.display = "block";
+      if (expandBtn) expandBtn.style.display = "none";
+    }
   } else {
-    badge.textContent = "未安装/未运行（将走海外云端，可能超时）";
+    badge.textContent = "未安装/未运行（需先运行下方安装脚本）";
     badge.style.color = "#b45309";
+    if (details) details.style.display = "block";
+    if (expandBtn) expandBtn.style.display = "none";
+  }
+}
+
+async function refreshPosLocalPrintersList(showTip = false) {
+  const sel = document.getElementById("localPos58PrinterSelect");
+  if (!sel) return;
+  const currentVal = sel.value || posFeieConfig.local_printer_name || "";
+  if (!window.FeieWifiGuide || typeof window.FeieWifiGuide.listLocalPrinters !== "function") return;
+  const res = await window.FeieWifiGuide.listLocalPrinters();
+  if (!res.ok) {
+    if (showTip) setFeieModalStatus(res.error || "获取本机打印机列表失败", "err");
+    return;
+  }
+  const printers = Array.isArray(res.printers) ? res.printers : [];
+  sel.innerHTML = "";
+  const autoOpt = document.createElement("option");
+  autoOpt.value = "";
+  autoOpt.textContent = res.default_pos58 ? `自动识别 (${res.default_pos58})` : "自动识别 POS58 打印机";
+  sel.appendChild(autoOpt);
+  printers.forEach((name) => {
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.textContent = name;
+    sel.appendChild(opt);
+  });
+  if (currentVal && printers.includes(currentVal)) {
+    sel.value = currentVal;
+  } else if (currentVal) {
+    const extra = document.createElement("option");
+    extra.value = currentVal;
+    extra.textContent = `${currentVal} (未检测到)`;
+    sel.appendChild(extra);
+    sel.value = currentVal;
+  } else {
+    sel.value = "";
+  }
+  if (showTip) {
+    setFeieModalStatus(
+      printers.length
+        ? `已检测到 ${printers.length} 台本机打印机${res.default_pos58 ? `，默认识别：${res.default_pos58}` : ""}`
+        : "未检测到已安装的 Windows 打印机",
+      printers.length ? "ok" : "err"
+    );
   }
 }
 
@@ -9154,76 +9647,128 @@ function downloadPosFeieBridgeBat() {
 }
 
 function openFeiePrinterModal(initialTab = "") {
-  if (!requirePosStaffAuth("配置飞鹅打印机")) return;
+  if (!requirePosStaffAuth("小票待补打与打印机管理")) return;
   loadFeiePrinterConfig();
   loadFeiePendingPrints();
-  const autoEl = document.getElementById("feieAutoPrintToggle");
+  renderFeiePendingPrintsList();
+  const mode = getPrinterModeFromConfig(posFeieConfig);
+  const showFeie = mode === "feie" || mode === "dual";
+  const settingsModal = document.getElementById("posPrinterSettingsModal");
+  if (settingsModal) settingsModal.classList.remove("open");
+  const modal = document.getElementById("feiePrinterModal");
+  if (modal) modal.classList.add("open");
+  if (!posFeieConfig.local_enabled && showFeie && (posFeieLiveStatus.state === "offline" || posFeieLiveStatus.state === "abnormal")) {
+    setFeieModalStatus(`最近检测状态：${posFeieLiveStatus.status_text || "飞鹅打印机异常/离线"}，可点右上角「打印机设置」切换为本机 POS58 或重新配网。`, "err");
+  } else if (posFeiePendingPrints.length > 0) {
+    setFeieModalStatus(`当前有 ${posFeiePendingPrints.length} 张漏打小票待补打，点击「全部一键补打」即可立即补出。`, "");
+  } else if (posFeieConfig.local_enabled && showFeie && (posFeieLiveStatus.state === "offline" || posFeieLiveStatus.state === "abnormal")) {
+    setFeieModalStatus(`当前优先使用本机 POS58 出票；飞鹅云打印机当前状态：${posFeieLiveStatus.status_text || "离线"}（不影响 POS58 正常打印）。`, "");
+  } else {
+    setFeieModalStatus("");
+  }
+  if (initialTab === "basic" || initialTab === "wifi") {
+    openPosPrinterSettingsModal(initialTab);
+  }
+}
+
+function closeFeiePrinterModal() {
+  const settingsModal = document.getElementById("posPrinterSettingsModal");
+  if (settingsModal) settingsModal.classList.remove("open");
+  const modal = document.getElementById("feiePrinterModal");
+  if (modal) modal.classList.remove("open");
+}
+
+function openPosPrinterSettingsModal(initialSubTab = "basic") {
+  if (!requirePosStaffAuth("配置小票打印机")) return;
+  loadFeiePrinterConfig();
+  const modeEl = document.getElementById("posPrinterModeSelect");
+  const localSelEl = document.getElementById("localPos58PrinterSelect");
   const snEl = document.getElementById("feiePrinterSnInput");
   const widthEl = document.getElementById("feiePaperWidthSelect");
   const timesEl = document.getElementById("feiePrintTimesSelect");
   const dbgEl = document.getElementById("feiePrintDebugToggle");
-  if (autoEl) autoEl.checked = posFeieConfig.enabled;
+  const mode = getPrinterModeFromConfig(posFeieConfig);
+  if (modeEl) modeEl.value = mode;
+  syncPosPrinterModalModeUI(mode);
+  if (localSelEl) {
+    const curName = posFeieConfig.local_printer_name || "";
+    if (curName && !Array.from(localSelEl.options).some(o => o.value === curName)) {
+      const opt = document.createElement("option");
+      opt.value = curName;
+      opt.textContent = curName;
+      localSelEl.appendChild(opt);
+    }
+    localSelEl.value = curName;
+  }
   if (snEl) snEl.value = posFeieConfig.sn;
   if (widthEl) widthEl.value = String(posFeieConfig.paper_width);
   if (timesEl) timesEl.value = String(posFeieConfig.times);
   if (dbgEl) dbgEl.checked = posFeieConfig.print_debug;
   hydratePosFeieWifiFields();
-  renderFeiePendingPrintsList();
-  let targetTab = "basic";
-  if (initialTab === "wifi" || initialTab === "pending" || initialTab === "basic") {
-    targetTab = initialTab;
-  } else if (posFeiePendingPrints.length > 0 && posFeieLiveStatus.state !== "offline") {
-    targetTab = "pending";
-  } else if (posFeieLiveStatus.state === "offline") {
-    targetTab = "wifi";
-  }
-  switchPosFeieModalTab(targetTab);
-  if (posFeieLiveStatus.state === "offline" || posFeieLiveStatus.state === "abnormal") {
-    setFeieModalStatus(`最近检测状态：${posFeieLiveStatus.status_text || "打印机异常/离线"}，可直接在「Wi-Fi 与防掉网」中按步骤重新配网后点击验证上线。`, "err");
-  } else if (posFeiePendingPrints.length > 0) {
-    setFeieModalStatus(`当前有 ${posFeiePendingPrints.length} 张漏打小票待补打，点击「全部一键补打」即可立即补出。`, "");
+  const showFeie = mode === "feie" || mode === "dual";
+  const targetSubTab = initialSubTab === "wifi" && showFeie ? "wifi" : "basic";
+  switchPosFeieModalTab(targetSubTab);
+  const modal = document.getElementById("posPrinterSettingsModal");
+  if (modal) modal.classList.add("open");
+  if (!posFeieConfig.local_enabled && showFeie && (posFeieLiveStatus.state === "offline" || posFeieLiveStatus.state === "abnormal")) {
+    setFeieModalStatus(`飞鹅当前状态：${posFeieLiveStatus.status_text || "离线"}，可切换为「本机 POS58 打印机」或前往「飞鹅 Wi-Fi 配网」。`, "err");
   } else {
     setFeieModalStatus("");
   }
-  const modal = document.getElementById("feiePrinterModal");
-  if (modal) modal.classList.add("open");
   refreshPosFeieBridgeStatus(true);
+  refreshPosLocalPrintersList(false);
 }
 
-function closeFeiePrinterModal() {
-  const modal = document.getElementById("feiePrinterModal");
+function closePosPrinterSettingsModal() {
+  const modal = document.getElementById("posPrinterSettingsModal");
   if (modal) modal.classList.remove("open");
 }
 
 function readFeieConfigFromModal() {
-  const autoEl = document.getElementById("feieAutoPrintToggle");
+  const modeEl = document.getElementById("posPrinterModeSelect");
+  const mode = modeEl ? modeEl.value : getPrinterModeFromConfig(posFeieConfig);
+  const localSelEl = document.getElementById("localPos58PrinterSelect");
   const snEl = document.getElementById("feiePrinterSnInput");
   const widthEl = document.getElementById("feiePaperWidthSelect");
   const timesEl = document.getElementById("feiePrintTimesSelect");
   const dbgEl = document.getElementById("feiePrintDebugToggle");
   return {
-    enabled: autoEl ? autoEl.checked : posFeieConfig.enabled,
+    enabled: true,
+    feie_enabled: mode === "feie" || mode === "dual",
     sn: snEl ? String(snEl.value || "").trim() : posFeieConfig.sn,
     paper_width: widthEl && Number(widthEl.value) === 80 ? 80 : 58,
     times: timesEl ? Math.max(1, Math.min(3, Math.floor(Number(timesEl.value) || 1))) : 1,
-    print_debug: dbgEl ? dbgEl.checked : posFeieConfig.print_debug
+    print_debug: dbgEl ? dbgEl.checked : posFeieConfig.print_debug,
+    local_enabled: mode === "local" || mode === "dual",
+    local_printer_name: localSelEl ? String(localSelEl.value || "").trim() : String(posFeieConfig.local_printer_name || ""),
+    pos58_primary_v1: true,
+    pos58_dropdown_v1: true
   };
 }
 
 function saveFeiePrinterConfig() {
-  posFeieConfig = readFeieConfigFromModal();
+  const nextCfg = readFeieConfigFromModal();
+  if (nextCfg.enabled && !nextCfg.feie_enabled && !nextCfg.local_enabled) {
+    setFeieModalStatus("请至少启用「本机主打印机（POS58）」或「飞鹅云 Wi-Fi 打印机」中的一项", "err");
+    return;
+  }
+  posFeieConfig = nextCfg;
   persistFeiePrinterConfig();
   posFeieLiveStatus = { state: "unknown", status_text: "", checked_at: 0 };
   updateFeiePrinterButtonUI();
-  closeFeiePrinterModal();
+  closePosPrinterSettingsModal();
+  const channels = [
+    posFeieConfig.local_enabled ? `本机(${posFeieConfig.local_printer_name || "POS58"})` : "",
+    posFeieConfig.feie_enabled ? "飞鹅云" : ""
+  ].filter(Boolean).join(" + ");
   showPosToast(
     posFeieConfig.enabled
-      ? `已保存飞鹅打印设置：下单自动打印 ${posFeieConfig.times} 联 (${posFeieConfig.paper_width}mm)`
-      : "已保存飞鹅打印设置：已暂停下单自动打印",
+      ? `已保存打印设置：${channels} · 自动打印 ${posFeieConfig.times} 联 (${posFeieConfig.paper_width}mm)`
+      : "已保存打印设置：已暂停下单自动打印",
     "success",
-    2800
+    3000
   );
-  if (posFeieConfig.enabled) {
+  if (posFeieConfig.enabled && posFeieConfig.feie_enabled) {
     pollFeiePrinterHealth(false);
   }
 }
@@ -9309,7 +9854,7 @@ async function queryFeiePrinterLiveStatus(snOverride) {
 }
 
 async function pollFeiePrinterHealth(notifyOnDrop = true) {
-  if (!posFeieConfig.enabled || isPosEffectivelyOffline() || !hasCloudAuthSession()) return;
+  if (!posFeieConfig.enabled || posFeieConfig.feie_enabled === false || isPosEffectivelyOffline() || !hasCloudAuthSession()) return;
   const prevState = posFeieLiveStatus.state;
   const st = await queryFeiePrinterLiveStatus();
   if (!st.queried) return;
@@ -9317,9 +9862,17 @@ async function pollFeiePrinterHealth(notifyOnDrop = true) {
     posFeiePendingRecoveryNotified = false;
   }
   if (notifyOnDrop && st.state === "offline" && prevState !== "offline") {
-    showPosToast("⚠️ 飞鹅打印机已掉网（离线）！请检查打印机电源与 Wi-Fi，漏打小票会自动暂存待补打", "error", 8500);
+    if (posFeieConfig.local_enabled) {
+      showPosToast("ℹ️ 飞鹅云打印机离线，当前继续由本机 POS58 优先出票", "warn", 4200);
+    } else {
+      showPosToast("⚠️ 飞鹅打印机已掉网（离线）！请检查打印机电源与 Wi-Fi，漏打小票会自动暂存待补打", "error", 8500);
+    }
   } else if (notifyOnDrop && st.state === "abnormal" && prevState !== "abnormal") {
-    showPosToast(`⚠️ 飞鹅打印机状态异常（${st.status_text}），请检查是否缺纸或未合盖！`, "error", 8000);
+    if (posFeieConfig.local_enabled) {
+      showPosToast(`ℹ️ 飞鹅云打印机异常（${st.status_text}），当前继续由本机 POS58 优先出票`, "warn", 4200);
+    } else {
+      showPosToast(`⚠️ 飞鹅打印机状态异常（${st.status_text}），请检查是否缺纸或未合盖！`, "error", 8000);
+    }
   } else if (st.state === "online") {
     const pendingCount = posFeiePendingPrints.length;
     if (pendingCount > 0 && (prevState === "offline" || prevState === "abnormal" || !posFeiePendingRecoveryNotified)) {
@@ -9428,21 +9981,70 @@ async function checkFeiePrinterStatus() {
 async function sendFeieTestPrint() {
   const btn = document.getElementById("btnFeieTestPrint");
   const cfg = readFeieConfigFromModal();
+  if (!cfg.feie_enabled && !cfg.local_enabled) {
+    setFeieModalStatus("请先勾选至少一个打印通道（本机 POS58 或飞鹅云）", "err");
+    return;
+  }
+  // 测试打印时同步保存弹窗中的通道与纸宽设置，避免测试通过但实际下单仍沿用旧开关
+  posFeieConfig = { ...cfg, pos58_primary_v1: true };
+  persistFeiePrinterConfig();
+  updateFeiePrinterButtonUI();
+
   if (btn) btn.disabled = true;
-  setFeieModalStatus("正在检测打印机在线状态并发送测试小票...");
+  setFeieModalStatus("正在向已启用的打印机发送测试小票...");
   try {
-    const res = await sendFeiePrintWithStatusCheck({
-      action: "test",
-      sn: cfg.sn || undefined,
-      paper_width: cfg.paper_width
-    });
-    if (res.ok) {
-      setFeieModalStatus(`测试小票已发送（打印机 SN: ${res.sn || cfg.sn}），请检查出纸情况！`, "ok");
-      showPosToast("测试小票已发送至飞鹅打印机", "success", 2800);
+    const tasks = [];
+    if (cfg.local_enabled) {
+      const sample = (window.ReceiptTemplate && window.ReceiptTemplate.SAMPLE_ORDERS && window.ReceiptTemplate.SAMPLE_ORDERS.walkin) || {
+        order_no: "TEST-POS58",
+        table_num: "测试",
+        dining_mode: "dinein",
+        items: [{ name_zh: "POS58 本机测试小票", qty: 1, price: 0 }],
+        total_price: 0,
+        payment_method: "测试",
+        created_at: new Date().toISOString()
+      };
+      const testPayload = { ...sample, is_test: true, cashier_name: getCurrentCashierDisplayName() };
+      const raw58 = buildPosReceiptRawContent(testPayload, 58) || "<CB>POS58 测试小票</CB><BR><C>本机打印连接正常</C><BR><BR>";
+      if (window.FeieWifiGuide && typeof window.FeieWifiGuide.invokeLocalPrint === "function") {
+        tasks.push(
+          window.FeieWifiGuide.invokeLocalPrint({
+            printer_name: cfg.local_printer_name || "",
+            raw_content: raw58,
+            times: 1,
+            paper_width: 58
+          }).then(r => ({ ch: `本机(${r.printer_name || cfg.local_printer_name || "POS58"})`, r }))
+        );
+      } else {
+        tasks.push(Promise.resolve({ ch: "本机POS58", r: { ok: false, error: "本机打印模块未加载" } }));
+      }
+    }
+    if (cfg.feie_enabled) {
+      tasks.push(
+        sendFeiePrintWithStatusCheck({
+          action: "test",
+          sn: cfg.sn || undefined,
+          paper_width: cfg.paper_width
+        }).then(r => ({ ch: "飞鹅云", r }))
+      );
+    }
+    const results = await Promise.all(tasks);
+    const okList = results.filter(x => x.r && x.r.ok);
+    const errList = results.filter(x => !x.r || !x.r.ok);
+    if (errList.length === 0) {
+      const msg = `✅ 测试小票已发送（${okList.map(x => x.ch).join(" + ")}），请检查出纸情况！`;
+      setFeieModalStatus(msg, "ok");
+      showPosToast(msg, "success", 3000);
+    } else if (okList.length > 0) {
+      const msg = `⚠️ ${okList.map(x => x.ch).join("、")} 已出票；${errList.map(x => `${x.ch}失败(${x.r.error || "未知"})`).join("；")}`;
+      setFeieModalStatus(msg, "err");
+      showPosToast(msg, "warn", 5500);
     } else {
-      setFeieModalStatus(res.error || "测试打印失败", "err");
-      if (res.code === "PRINTER_OFFLINE" || res.code === "PRINTER_ABNORMAL") {
-        showPosToast(`⚠️ ${res.error}`, "error", 6500);
+      const firstErr = errList[0].r || {};
+      const msg = errList.map(x => `${x.ch}：${(x.r && x.r.error) || "测试打印失败"}`).join("；");
+      setFeieModalStatus(msg, "err");
+      if (firstErr.code === "PRINTER_OFFLINE" || firstErr.code === "PRINTER_ABNORMAL") {
+        showPosToast(`⚠️ ${msg}`, "error", 6500);
       }
     }
   } finally {
@@ -9559,6 +10161,101 @@ function buildPosReceiptRawContent(orderPayload, paperWidth) {
   return window.ReceiptTemplate.renderFeieContent(orderPayload, paperWidth);
 }
 
+async function dispatchDualPosReceipt({ orderPayload, paperWidth, times = 1, skipFeieStatusCheck = false, rawContentOverride58 = null, rawContentOverrideEffective = null } = {}) {
+  const feieOn = posFeieConfig.feie_enabled !== false;
+  const localOn = Boolean(posFeieConfig.local_enabled);
+  const effectiveTimes = Math.max(1, Math.min(3, Math.floor(Number(times) || 1)));
+  const effectiveWidth = Number(paperWidth) === 80 ? 80 : 58;
+
+  if (!feieOn && !localOn) {
+    return { ok: false, anyOk: false, allOk: false, feieRes: null, localRes: null, error: "未启用任何打印通道" };
+  }
+
+  let localPromise = Promise.resolve(null);
+  if (localOn) {
+    const raw58 = rawContentOverride58 || buildPosReceiptRawContent(orderPayload, 58);
+    if (window.FeieWifiGuide && typeof window.FeieWifiGuide.invokeLocalPrint === "function") {
+      localPromise = window.FeieWifiGuide.invokeLocalPrint({
+        printer_name: posFeieConfig.local_printer_name || "",
+        raw_content: raw58,
+        times: effectiveTimes,
+        paper_width: 58
+      });
+    } else {
+      localPromise = Promise.resolve({ ok: false, via: "local_pos58", error: "本机打印模块未加载" });
+    }
+  }
+
+  let feiePromise = Promise.resolve(null);
+  if (feieOn) {
+    if (isPosEffectivelyOffline() || !hasCloudAuthSession()) {
+      feiePromise = Promise.resolve({ ok: false, code: "OFFLINE", error: "收银端处于离线态" });
+    } else {
+      const reqPayload = {
+        action: "print",
+        sn: posFeieConfig.sn || undefined,
+        paper_width: effectiveWidth,
+        times: effectiveTimes,
+        raw_content: rawContentOverrideEffective || buildPosReceiptRawContent(orderPayload, effectiveWidth),
+        order: orderPayload
+      };
+      feiePromise = skipFeieStatusCheck ? callFeiePrintEdge(reqPayload) : sendFeiePrintWithStatusCheck(reqPayload);
+    }
+  }
+
+  const [localRes, feieRes] = await Promise.all([localPromise, feiePromise]);
+  const feieOk = !feieOn || Boolean(feieRes && feieRes.ok);
+  const localOk = !localOn || Boolean(localRes && localRes.ok);
+  const anyOk = Boolean((localOn && localRes && localRes.ok) || (feieOn && feieRes && feieRes.ok));
+  const allOk = feieOk && localOk;
+  const okChannels = [];
+  const errParts = [];
+  if (localOn) {
+    if (localRes && localRes.ok) okChannels.push(`本机(${localRes.printer_name || "POS58"})`);
+    else errParts.push(`本机POS58：${(localRes && localRes.error) || "失败"}`);
+  }
+  if (feieOn) {
+    if (feieRes && feieRes.ok) okChannels.push("飞鹅");
+    else errParts.push(`飞鹅：${(feieRes && feieRes.error) || "失败"}`);
+  }
+  return {
+    ok: allOk,
+    anyOk,
+    allOk,
+    feieRes,
+    localRes,
+    okChannelsLabel: okChannels.join(" + "),
+    error: errParts.join("；")
+  };
+}
+
+async function printMemberRechargeReceipt(rechargeInfo) {
+  if (!posFeieConfig.enabled || !rechargeInfo) return { ok: false, skipped: true };
+  if (!window.ReceiptTemplate || typeof window.ReceiptTemplate.renderRechargeFeieContent !== "function") {
+    return { ok: false, error: "小票模板未加载" };
+  }
+  const payload = {
+    ...rechargeInfo,
+    cashier_name: rechargeInfo.cashier_name || getCurrentCashierDisplayName()
+  };
+  ensurePosReceiptTemplateSynced().catch(() => {});
+  const effectiveWidth = Number(posFeieConfig.paper_width) === 80 ? 80 : 58;
+  const raw58 = window.ReceiptTemplate.renderRechargeFeieContent(payload, 58);
+  const rawEffective = window.ReceiptTemplate.renderRechargeFeieContent(payload, effectiveWidth);
+  const res = await dispatchDualPosReceipt({
+    orderPayload: payload,
+    paperWidth: effectiveWidth,
+    times: 1,
+    skipFeieStatusCheck: true,
+    rawContentOverride58: raw58,
+    rawContentOverrideEffective: rawEffective
+  });
+  if (!res.anyOk) {
+    showPosToast(`会员充值已入账，但充值小票打印失败：${res.error || "请检查打印机"}`, "warning", 5000);
+  }
+  return res;
+}
+
 async function autoPrintPosOrder(orderRecord) {
   if (!posFeieConfig.enabled || !orderRecord) return;
 
@@ -9571,54 +10268,49 @@ async function autoPrintPosOrder(orderRecord) {
   };
   const pendingUid = makeFeiePendingUid("pos", orderRecord.order_no, orderRecord.id);
 
-  if (isPosEffectivelyOffline() || !hasCloudAuthSession()) {
-    enqueueFeiePendingPrint({
-      source: "pos",
-      order_no: orderRecord.order_no,
-      order_id: orderRecord.id,
-      table_num: orderRecord.table_num,
-      total_price: orderRecord.total_price,
-      times: posFeieConfig.times,
-      paper_width: posFeieConfig.paper_width,
-      reason: "收银端处于离线态",
-      order_payload: orderPayload
-    });
-    showPosToast(`单号 ${orderRecord.order_no} 未自动打印（离线态），已自动暂存至「小票待补打」`, "warn", 4800);
-    return;
-  }
-
   // 不阻塞出票：直接使用本地缓存的小票模板，后台异步刷新最新模板
   ensurePosReceiptTemplateSynced().catch(() => {});
-  const res = await sendFeiePrintWithStatusCheck({
-    action: "print",
-    sn: posFeieConfig.sn || undefined,
-    paper_width: posFeieConfig.paper_width,
-    times: posFeieConfig.times,
-    raw_content: buildPosReceiptRawContent(orderPayload, posFeieConfig.paper_width),
-    order: orderPayload
+  const res = await dispatchDualPosReceipt({
+    orderPayload,
+    paperWidth: posFeieConfig.paper_width,
+    times: posFeieConfig.times
   });
 
-  if (res.ok) {
-    removeFeiePendingPrint(pendingUid);
+  const localOn = Boolean(posFeieConfig.local_enabled);
+  const localPrinted = Boolean(res.localRes && res.localRes.ok);
+  const donePrimary = res.allOk || (localOn && localPrinted);
+  if (res.anyOk) {
     recordOrderPrintSuccess("pos", orderRecord.order_no);
-    showPosToast(`飞鹅打印机已出票 [${orderRecord.order_no}] (${res.times || posFeieConfig.times}联)`, "info", 2200);
+  }
+  if (donePrimary) {
+    removeFeiePendingPrint(pendingUid);
+    if (res.allOk) {
+      showPosToast(`${res.okChannelsLabel} 已出票 [${orderRecord.order_no}] (${posFeieConfig.times}联)`, "info", 2400);
+    } else {
+      showPosToast(`✅ ${res.okChannelsLabel} 已出票 [${orderRecord.order_no}]（飞鹅离线未出票）`, "warn", 4200);
+    }
   } else {
-    enqueueFeiePendingPrint({
-      source: "pos",
-      order_no: orderRecord.order_no,
-      order_id: orderRecord.id,
-      table_num: orderRecord.table_num,
-      total_price: orderRecord.total_price,
-      times: posFeieConfig.times,
-      paper_width: posFeieConfig.paper_width,
-      reason: res.error || "打印失败",
-      order_payload: orderPayload
-    });
-    if (res.code === "PRINTER_OFFLINE") {
+    const feieErr = res.feieRes && !res.feieRes.ok ? res.feieRes : null;
+    if (!res.anyOk || (!localOn && feieErr)) {
+      enqueueFeiePendingPrint({
+        source: "pos",
+        order_no: orderRecord.order_no,
+        order_id: orderRecord.id,
+        table_num: orderRecord.table_num,
+        total_price: orderRecord.total_price,
+        times: posFeieConfig.times,
+        paper_width: posFeieConfig.paper_width,
+        reason: res.error || "打印失败",
+        order_payload: orderPayload
+      });
+    }
+    if (res.anyOk) {
+      showPosToast(`⚠️ ${res.okChannelsLabel} 已出票 [${orderRecord.order_no}]，但${res.error}`, "warn", 6500);
+    } else if (feieErr && feieErr.code === "PRINTER_OFFLINE") {
       showPosToast(`⚠️ 打印机已离线，小票未打印 [${orderRecord.order_no}]！已自动暂存，恢复上线后可一键补打`, "error", 8500);
-    } else if (res.code === "PRINTER_ABNORMAL") {
-      showPosToast(`⚠️ 打印机异常（${res.status_text}），小票未打印 [${orderRecord.order_no}]！已暂存至「小票待补打」`, "error", 8500);
-    } else if (res.code === "MISSING_SN") {
+    } else if (feieErr && feieErr.code === "PRINTER_ABNORMAL") {
+      showPosToast(`⚠️ 打印机异常（${feieErr.status_text}），小票未打印 [${orderRecord.order_no}]！已暂存至「小票待补打」`, "error", 8500);
+    } else if (feieErr && feieErr.code === "MISSING_SN") {
       showPosToast("小票未打印：请点右上角「小票打印」填写飞鹅打印机 SN 编号（已暂存待补打）", "warn", 5000);
     } else {
       showPosToast(`⚠️ 小票打印失败 [${orderRecord.order_no}]：${res.error || "请检查打印机状态"}（已暂存待补打）`, "error", 6500);
@@ -9641,54 +10333,49 @@ async function autoPrintOnlineOrder(orderRecord) {
   };
   const pendingUid = makeFeiePendingUid("online", enriched.order_no, enriched.id);
 
-  if (isPosEffectivelyOffline() || !hasCloudAuthSession()) {
-    enqueueFeiePendingPrint({
-      source: "online",
-      order_no: label,
-      order_id: enriched.id,
-      table_num: enriched.table_num,
-      total_price: enriched.total_price,
-      times: posFeieConfig.times,
-      paper_width: posFeieConfig.paper_width,
-      reason: "收银端处于离线态",
-      order_payload: orderPayload
-    });
-    showPosToast(`线上订单 [${label}] 未自动打印（离线态），已自动暂存至「小票待补打」`, "warn", 4800);
-    return;
-  }
-
   // 不阻塞出票：直接使用本地缓存的小票模板，后台异步刷新最新模板
   ensurePosReceiptTemplateSynced().catch(() => {});
-  const res = await sendFeiePrintWithStatusCheck({
-    action: "print",
-    sn: posFeieConfig.sn || undefined,
-    paper_width: posFeieConfig.paper_width,
-    times: posFeieConfig.times,
-    raw_content: buildPosReceiptRawContent(orderPayload, posFeieConfig.paper_width),
-    order: orderPayload
+  const res = await dispatchDualPosReceipt({
+    orderPayload,
+    paperWidth: posFeieConfig.paper_width,
+    times: posFeieConfig.times
   });
 
-  if (res.ok) {
-    removeFeiePendingPrint(pendingUid);
+  const localOn = Boolean(posFeieConfig.local_enabled);
+  const localPrinted = Boolean(res.localRes && res.localRes.ok);
+  const donePrimary = res.allOk || (localOn && localPrinted);
+  if (res.anyOk) {
     recordOrderPrintSuccess("online", enriched.id);
-    showPosToast(`飞鹅打印机已出票 [${label}] (${res.times || posFeieConfig.times}联)`, "info", 2200);
+  }
+  if (donePrimary) {
+    removeFeiePendingPrint(pendingUid);
+    if (res.allOk) {
+      showPosToast(`${res.okChannelsLabel} 已出票 [${label}] (${posFeieConfig.times}联)`, "info", 2400);
+    } else {
+      showPosToast(`✅ ${res.okChannelsLabel} 已出票 [${label}]（飞鹅离线未出票）`, "warn", 4200);
+    }
   } else {
-    enqueueFeiePendingPrint({
-      source: "online",
-      order_no: label,
-      order_id: enriched.id,
-      table_num: enriched.table_num,
-      total_price: enriched.total_price,
-      times: posFeieConfig.times,
-      paper_width: posFeieConfig.paper_width,
-      reason: res.error || "打印失败",
-      order_payload: orderPayload
-    });
-    if (res.code === "PRINTER_OFFLINE") {
+    const feieErr = res.feieRes && !res.feieRes.ok ? res.feieRes : null;
+    if (!res.anyOk || (!localOn && feieErr)) {
+      enqueueFeiePendingPrint({
+        source: "online",
+        order_no: label,
+        order_id: enriched.id,
+        table_num: enriched.table_num,
+        total_price: enriched.total_price,
+        times: posFeieConfig.times,
+        paper_width: posFeieConfig.paper_width,
+        reason: res.error || "打印失败",
+        order_payload: orderPayload
+      });
+    }
+    if (res.anyOk) {
+      showPosToast(`⚠️ ${res.okChannelsLabel} 已出票 [${label}]，但${res.error}`, "warn", 6500);
+    } else if (feieErr && feieErr.code === "PRINTER_OFFLINE") {
       showPosToast(`⚠️ 确认收款成功，但打印机已离线未出票 [${label}]！已暂存至「小票待补打」，上线后可一键补打`, "error", 9000);
-    } else if (res.code === "PRINTER_ABNORMAL") {
-      showPosToast(`⚠️ 确认收款成功，但打印机异常（${res.status_text}）未出票 [${label}]！已暂存至「小票待补打」`, "error", 9000);
-    } else if (res.code === "MISSING_SN") {
+    } else if (feieErr && feieErr.code === "PRINTER_ABNORMAL") {
+      showPosToast(`⚠️ 确认收款成功，但打印机异常（${feieErr.status_text}）未出票 [${label}]！已暂存至「小票待补打」`, "error", 9000);
+    } else if (feieErr && feieErr.code === "MISSING_SN") {
       showPosToast("小票未打印：请点右上角「小票打印」填写飞鹅打印机 SN 编号（已暂存待补打）", "warn", 5000);
     } else {
       showPosToast(`⚠️ 线上订单小票打印失败 [${label}]：${res.error || "请检查打印机状态"}（已暂存待补打）`, "error", 6500);
@@ -9716,24 +10403,27 @@ async function reprintLocalOrder(orderNo) {
     is_reprint: nextCopyNo >= 2,
     cashier_name: getCurrentCashierDisplayName()
   };
-  const res = await sendFeiePrintWithStatusCheck({
-    action: "print",
-    sn: posFeieConfig.sn || undefined,
-    paper_width: posFeieConfig.paper_width,
-    times: 1,
-    raw_content: buildPosReceiptRawContent(orderPayload, posFeieConfig.paper_width),
-    order: orderPayload
+  const res = await dispatchDualPosReceipt({
+    orderPayload,
+    paperWidth: posFeieConfig.paper_width,
+    times: 1
   });
-  if (res.ok) {
-    removeFeiePendingPrint(makeFeiePendingUid("pos", orderNo, target.id));
+  const localOn = Boolean(posFeieConfig.local_enabled);
+  const localPrinted = Boolean(res.localRes && res.localRes.ok);
+  if (res.anyOk) {
     recordOrderPrintSuccess("pos", orderNo);
-    showPosToast(copyLabel ? `已重打【${copyLabel}】[${orderNo}]` : `小票打印成功 [${orderNo}]`, "success", 2600);
-  } else if (res.code === "PRINTER_OFFLINE") {
-    showPosToast(`⚠️ 打印失败 [${orderNo}]：打印机当前已离线，请先检查打印机电源与 Wi-Fi！`, "error", 8000);
-  } else if (res.code === "PRINTER_ABNORMAL") {
-    showPosToast(`⚠️ 打印失败 [${orderNo}]：打印机状态异常（${res.status_text}），请检查缺纸或合盖！`, "error", 8000);
+  }
+  if (res.allOk || (localOn && localPrinted)) {
+    removeFeiePendingPrint(makeFeiePendingUid("pos", orderNo, target.id));
+    if (res.allOk) {
+      showPosToast(copyLabel ? `已重打【${copyLabel}】[${orderNo}] (${res.okChannelsLabel})` : `小票打印成功 [${orderNo}] (${res.okChannelsLabel})`, "success", 2600);
+    } else {
+      showPosToast(`✅ ${res.okChannelsLabel} 已补打 [${orderNo}]（飞鹅离线未出票）`, "warn", 3500);
+    }
+  } else if (res.anyOk) {
+    showPosToast(`⚠️ ${res.okChannelsLabel} 已补打 [${orderNo}]，但${res.error}`, "warn", 5500);
   } else {
-    showPosToast(`⚠️ 打印失败：${res.error || "未知错误"}`, "error", 5000);
+    showPosToast(`⚠️ 打印失败 [${orderNo}]：${res.error || "未知错误"}`, "error", 6000);
   }
 }
 
@@ -9758,24 +10448,27 @@ async function reprintOnlineOrder(orderId) {
     is_reprint: nextCopyNo >= 2,
     cashier_name: getCurrentCashierDisplayName()
   };
-  const res = await sendFeiePrintWithStatusCheck({
-    action: "print",
-    sn: posFeieConfig.sn || undefined,
-    paper_width: posFeieConfig.paper_width,
-    times: 1,
-    raw_content: buildPosReceiptRawContent(orderPayload, posFeieConfig.paper_width),
-    order: orderPayload
+  const res = await dispatchDualPosReceipt({
+    orderPayload,
+    paperWidth: posFeieConfig.paper_width,
+    times: 1
   });
-  if (res.ok) {
-    removeFeiePendingPrint(makeFeiePendingUid("online", enriched.order_no, enriched.id));
+  const localOn = Boolean(posFeieConfig.local_enabled);
+  const localPrinted = Boolean(res.localRes && res.localRes.ok);
+  if (res.anyOk) {
     recordOrderPrintSuccess("online", enriched.id);
-    showPosToast(copyLabel ? `线上订单已重打【${copyLabel}】[${label}]` : `线上订单小票已打印 [${label}]`, "success", 2600);
-  } else if (res.code === "PRINTER_OFFLINE") {
-    showPosToast(`⚠️ 打印失败 [${label}]：打印机当前已离线，请先检查打印机电源与 Wi-Fi！`, "error", 8000);
-  } else if (res.code === "PRINTER_ABNORMAL") {
-    showPosToast(`⚠️ 打印失败 [${label}]：打印机状态异常（${res.status_text}），请检查缺纸或合盖！`, "error", 8000);
+  }
+  if (res.allOk || (localOn && localPrinted)) {
+    removeFeiePendingPrint(makeFeiePendingUid("online", enriched.order_no, enriched.id));
+    if (res.allOk) {
+      showPosToast(copyLabel ? `线上订单已重打【${copyLabel}】[${label}] (${res.okChannelsLabel})` : `线上订单小票已打印 [${label}] (${res.okChannelsLabel})`, "success", 2600);
+    } else {
+      showPosToast(`✅ ${res.okChannelsLabel} 已打印 [${label}]（飞鹅离线未出票）`, "warn", 3500);
+    }
+  } else if (res.anyOk) {
+    showPosToast(`⚠️ ${res.okChannelsLabel} 已打印 [${label}]，但${res.error}`, "warn", 5500);
   } else {
-    showPosToast(`⚠️ 打印失败：${res.error || "未知错误"}`, "error", 5000);
+    showPosToast(`⚠️ 打印失败 [${label}]：${res.error || "未知错误"}`, "error", 6000);
   }
 }
 

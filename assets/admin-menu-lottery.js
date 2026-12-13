@@ -1277,10 +1277,13 @@ async function startVoiceAudioRecorder() {
   const btn = document.getElementById("btnVoiceDishMic");
   if (btn) btn.disabled = true;
   try {
-    voiceMediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    voiceMediaStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true }
+    });
     voiceAudioChunks = [];
-    const preferredMime = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg"]
-      .find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || "";
+    const preferredMime = [
+      "audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus", "audio/ogg"
+    ].find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || "";
     voiceMediaRecorder = preferredMime
       ? new MediaRecorder(voiceMediaStream, { mimeType: preferredMime })
       : new MediaRecorder(voiceMediaStream);
@@ -1297,11 +1300,11 @@ async function startVoiceAudioRecorder() {
 
       const blob = new Blob(voiceAudioChunks, { type: mimeType });
       voiceAudioChunks = [];
-      if (blob.size < 350) {
+      if (!blob || blob.size < 800) {
         setVoiceDishUiState(false, "录音时间过短或未采集到声音，请靠近麦克风重试", "#d97706");
         return;
       }
-      setVoiceDishUiState(false, "⏳ 正在上传语音并由 Gemini AI 自动提取菜品字段...", "#2563eb");
+      setVoiceDishUiState(false, "⏳ 正在识别语音并提取菜品字段...", "#2563eb");
       try {
         const audioBase64 = await blobToBase64(blob);
         const res = await requestMenuTranslation({
@@ -1414,12 +1417,10 @@ function toggleVoiceDishCapture() {
     return;
   }
 
-  // 手机端优先走原生 MediaRecorder 直传录音（避免安卓/iOS 浏览器自带 SpeechRecognition 连不上服务器而无反应/卡死）
-  if (isLikelyMobileVoiceEnv()) {
-    if (canUseVoiceMediaRecorder()) {
-      startVoiceAudioRecorder();
-      return;
-    }
+  // 与 AI 记账台保持一致：所有端均优先使用 MediaRecorder 录音直传（走 Gemini Audio / Whisper 同一套后台路线），不支持时再降级浏览器 SpeechRecognition
+  if (canUseVoiceMediaRecorder()) {
+    startVoiceAudioRecorder();
+    return;
   }
 
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;

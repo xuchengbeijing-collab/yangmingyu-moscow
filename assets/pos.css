@@ -37,8 +37,11 @@ html, body {
 .pos-screen {
   display: flex;
   flex-direction: column;
-  width: 100vw;
+  width: 100%;
+  max-width: 100vw;
   height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
 }
 
 /* 顶部状态栏 */
@@ -277,9 +280,11 @@ html, body {
 /* 主工作区三栏布局 */
 .pos-main {
   flex: 1;
+  min-width: 0;
   min-height: 0;
+  width: 100%;
   display: grid;
-  grid-template-columns: 340px 92px 1fr;
+  grid-template-columns: minmax(270px, 330px) 88px minmax(0, 1fr);
   overflow: hidden;
 }
 
@@ -290,6 +295,7 @@ html, body {
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-width: 0;
   min-height: 0;
 }
 .pos-cart-header {
@@ -639,7 +645,9 @@ html, body {
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-width: 0;
   min-height: 0;
+  overflow: hidden;
   background: #FBF6EE;
 }
 
@@ -682,10 +690,12 @@ html, body {
 /* 菜品大方块平铺矩阵 (Dish Grid) */
 .pos-dish-grid {
   flex: 1;
+  min-width: 0;
   padding: 12px;
   overflow-y: auto;
+  overflow-x: hidden;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
   gap: 10px;
   align-content: start;
 }
@@ -822,8 +832,9 @@ html, body {
 .pos-checkout-btn {
   min-height: 46px;
   height: auto;
-  min-width: clamp(190px, 24vw, 260px);
-  padding: 8px 18px;
+  min-width: clamp(150px, 20vw, 240px);
+  max-width: 100%;
+  padding: 8px 16px;
   background: linear-gradient(135deg, #16A34A 0%, #15803D 100%);
   border: 1px solid #14532D;
   border-radius: 8px;
@@ -862,6 +873,15 @@ html, body {
 }
 .pos-modal-mask.open {
   display: flex;
+}
+.pos-modal-mask-stacked {
+  z-index: 120;
+}
+.pos-modal-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 .pos-modal-box {
   background: #FFFFFF;
@@ -1601,8 +1621,10 @@ html, body {
 /* 右侧分类栏 + Android 菜单编辑总开关 */
 .pos-cat-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  min-width: 0;
   background: #FDF7EC;
   border-bottom: 1px solid #E8D8C3;
 }
@@ -3292,15 +3314,86 @@ html, body {
   min-height: 110px;
   height: auto;
 }
-@media (max-width: 1120px) {
+@media (max-width: 1280px) {
   .pos-main {
-    grid-template-columns: minmax(270px, 310px) 84px 1fr;
+    grid-template-columns: minmax(245px, 290px) 82px minmax(0, 1fr);
+  }
+  .pos-cat-btn {
+    padding: 10px 14px;
+    min-width: 78px;
+    font-size: 13px;
+  }
+  .pos-dish-grid {
+    grid-template-columns: repeat(auto-fill, minmax(122px, 1fr));
+    padding: 10px;
+    gap: 8px;
+  }
+  .pos-bottom-nav-btn {
+    min-height: 38px;
+    padding: 5px 10px;
+    font-size: 12.5px;
+  }
+}
+@media (max-width: 1024px) {
+  .pos-main {
+    grid-template-columns: minmax(215px, 250px) 74px minmax(0, 1fr);
+  }
+  .pos-top-bar {
+    padding: 5px 8px;
+    gap: 4px 6px;
+  }
+  .pos-brand {
+    font-size: 14px;
+  }
+  .pos-tag, .pos-btn-top {
+    font-size: 11px;
+    padding: 3px 7px;
+  }
+  .pos-cat-tabs {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .pos-cat-tools {
+    padding: 4px 8px;
+  }
+  .pos-tool-btn {
+    height: 32px;
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+  .pos-dish-grid {
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+    padding: 8px;
+    gap: 7px;
+  }
+  .pos-bottom-bar {
+    padding: 5px 8px;
+    gap: 6px;
+  }
+  .pos-bottom-left {
+    gap: 5px;
+  }
+  .pos-bottom-nav-btn {
+    min-height: 36px;
+    padding: 4px 8px;
+    font-size: 11.5px;
+  }
+  .pos-checkout-btn {
+    min-height: 40px;
+    min-width: 140px;
+    padding: 6px 12px;
+  }
+  .checkout-sum {
+    font-size: 15px;
   }
   .pos-checkout-body {
     grid-template-columns: 1fr 240px;
   }
 }
 @media (max-width: 820px) {
+  .pos-main {
+    grid-template-columns: minmax(185px, 215px) 66px minmax(0, 1fr);
+  }
   .pos-checkout-body {
     grid-template-columns: 1fr;
     overflow-y: auto;
@@ -3315,6 +3408,23 @@ html, body {
   }
   .insufficient-btn-pair {
     grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 680px) {
+  .pos-screen {
+    height: auto;
+    min-height: 100dvh;
+    overflow-y: auto;
+  }
+  .pos-main {
+    grid-template-columns: 1fr;
+    overflow: visible;
+  }
+  .pos-action-strip {
+    flex-direction: row;
+    flex-wrap: wrap;
+    border-right: none;
+    border-bottom: 1px solid var(--pos-border);
   }
 }
 
@@ -3861,4 +3971,199 @@ html, body {
   text-align: center;
   color: #94A3B8;
   font-size: 13px;
+}
+
+/* 黑金会员充值弹窗（日常充值 + 现场秒充） */
+.pos-bgold-recharge-box {
+  width: min(440px, 94vw);
+}
+.pos-bgold-quickrec-box {
+  width: min(820px, 96vw);
+}
+.pos-bgold-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(212, 175, 55, 0.38);
+  background: rgba(212, 175, 55, 0.12);
+  color: #F5D06F;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.pos-bgold-back:hover {
+  background: rgba(212, 175, 55, 0.22);
+}
+.pos-bgold-back svg {
+  width: 14px;
+  height: 14px;
+}
+.pos-bgold-field label,
+.pos-bgold-quickrec-box .form-group label {
+  color: rgba(245, 208, 111, 0.88);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.pos-bgold-input,
+.pos-bgold-quickrec-box .pos-bgold-input {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  color: #FFF7D6;
+  border-radius: 10px;
+}
+.pos-bgold-input:focus {
+  outline: none;
+  border-color: #F5D06F;
+  box-shadow: 0 0 0 2px rgba(245, 208, 111, 0.2);
+}
+.pos-bgold-input option {
+  background: #151923;
+  color: #FFF7D6;
+}
+.pos-bgold-quickrec-box .pos-checkout-body {
+  background: transparent;
+  padding: 18px 20px 20px;
+}
+.pos-bgold-quickrec-box .btn-rec-opt {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(212, 175, 55, 0.3);
+  color: #FFF7D6;
+}
+.pos-bgold-quickrec-box .btn-rec-opt:hover {
+  background: rgba(212, 175, 55, 0.18);
+  border-color: rgba(245, 208, 111, 0.65);
+}
+.pos-bgold-quickrec-box .split-sub-btn {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  color: #E2E8F0;
+}
+.pos-bgold-quickrec-box .split-sub-btn.active {
+  background: linear-gradient(135deg, #F5D06F 0%, #D4AF37 100%);
+  border-color: #F5D06F;
+  color: #14110A;
+  font-weight: 800;
+}
+.pos-bgold-quickrec-box .cash-calc-box {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(212, 175, 55, 0.24);
+  color: #E2E8F0;
+}
+.pos-bgold-quickrec-box .quick-cash-btn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(212, 175, 55, 0.3);
+  color: #F5D06F;
+}
+.pos-bgold-quickrec-box .quick-cash-btn:hover {
+  background: rgba(212, 175, 55, 0.2);
+}
+.pos-bgold-quickrec-box .rec-ledger-preview {
+  background: linear-gradient(145deg, #131722 0%, #0C0F16 100%);
+  border: 1px solid rgba(245, 208, 111, 0.32);
+  color: #CBD5E1;
+}
+.pos-bgold-quickrec-box .ledger-step {
+  color: #CBD5E1;
+}
+.pos-bgold-quickrec-box .ledger-step b {
+  color: #F8FAFC;
+}
+.pos-bgold-quickrec-box .ledger-subtotal {
+  border-top-color: rgba(212, 175, 55, 0.22);
+  border-bottom-color: rgba(212, 175, 55, 0.22);
+}
+.pos-bgold-quickrec-box .ledger-final {
+  color: #FFF7D6;
+}
+.pos-bgold-quickrec-box .ledger-warn {
+  background: rgba(220, 38, 38, 0.16);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #FCA5A5;
+}
+.pos-bgold-quickrec-box .checkout-right {
+  background: linear-gradient(160deg, #161A25 0%, #0D1017 100%);
+  border-left: 1px solid rgba(212, 175, 55, 0.22);
+}
+.pos-bgold-quickrec-box .kp-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(212, 175, 55, 0.34);
+  color: #FFF7D6;
+  box-shadow: none;
+}
+.pos-bgold-quickrec-box .kp-btn:hover {
+  background: rgba(212, 175, 55, 0.22);
+  border-color: rgba(245, 208, 111, 0.65);
+}
+.pos-bgold-quickrec-box .kp-btn:active {
+  background: rgba(212, 175, 55, 0.32);
+}
+.pos-bgold-quickrec-box .kp-btn.kp-back {
+  color: #FCA5A5;
+  border-color: rgba(248, 113, 113, 0.4);
+}
+.pos-bgold-box .rmb-convert-box {
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  border-radius: 10px;
+  padding: 8px 10px;
+  color: #ECFDF5;
+}
+.pos-bgold-box .rmb-convert-box.is-alipay {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.42);
+  color: #F0F9FF;
+}
+.pos-bgold-box .rmb-convert-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: #F5D06F;
+  margin-bottom: 4px;
+}
+.pos-bgold-box .rmb-rate-pill {
+  background: rgba(212, 175, 55, 0.16);
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  color: #FFF7D6;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+}
+.pos-bgold-box .rmb-convert-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pos-bgold-box .rmb-convert-lbl {
+  font-size: 12.5px;
+  color: #CBD5E1;
+}
+.pos-bgold-box .rmb-convert-val {
+  font-size: 20px;
+  font-weight: 900;
+  color: #4ADE80;
+  font-family: monospace;
+}
+.pos-bgold-box .rmb-convert-box.is-alipay .rmb-convert-val {
+  color: #38BDF8;
+}
+.pos-bgold-box .rmb-convert-sub {
+  font-size: 11px;
+  color: #94A3B8;
+  margin-top: 2px;
+}
+.pos-bgold-quickrec-box .btn-confirm-pay.pos-bgold-btn-primary {
+  background: linear-gradient(135deg, #F5D06F 0%, #D4AF37 100%);
+  color: #14110A;
+  border: none;
+  box-shadow: 0 8px 24px rgba(212, 175, 55, 0.28);
+}
+.pos-bgold-quickrec-box .btn-confirm-pay.pos-bgold-btn-primary:disabled {
+  opacity: 0.45;
+  box-shadow: none;
 }

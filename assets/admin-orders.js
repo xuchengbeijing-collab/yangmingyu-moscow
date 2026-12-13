@@ -598,18 +598,33 @@ async function setOrderStatus(id, status) {
 }
 
 function loadAdminFeiePrinterConfig() {
-  const def = { enabled: true, sn: "", paper_width: 58, times: 1, print_debug: false };
+  const def = {
+    enabled: true,
+    feie_enabled: false,
+    sn: "",
+    paper_width: 58,
+    times: 1,
+    print_debug: false,
+    local_enabled: true,
+    local_printer_name: ""
+  };
   try {
     const raw = localStorage.getItem("ymg_pos_feie_printer_v1");
     if (!raw) return def;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return def;
+    const migratedDropdown = !parsed.pos58_dropdown_v1;
+    const localEnabled = (parsed.pos58_primary_v1 && !migratedDropdown) ? Boolean(parsed.local_enabled) : true;
+    const feieEnabled = migratedDropdown ? false : Boolean(parsed.feie_enabled);
     return {
-      enabled: parsed.enabled !== false,
+      enabled: true,
+      feie_enabled: feieEnabled,
       sn: String(parsed.sn || "").trim(),
       paper_width: Number(parsed.paper_width) === 80 ? 80 : 58,
       times: Math.max(1, Math.min(3, Math.floor(Number(parsed.times) || 1))),
-      print_debug: Boolean(parsed.print_debug)
+      print_debug: Boolean(parsed.print_debug),
+      local_enabled: localEnabled,
+      local_printer_name: String(parsed.local_printer_name || "").trim()
     };
   } catch (e) {
     return def;
@@ -660,33 +675,10 @@ async function ensureAdminReceiptTemplateLoaded(force = false) {
 async function autoPrintAdminOnlineOrder(orderRecord, paidAtIso) {
   if (!orderRecord) return;
   const cfg = loadAdminFeiePrinterConfig();
-  if (!cfg.enabled) return;
+  if (!cfg.enabled || (!cfg.feie_enabled && !cfg.local_enabled)) return;
   const label = orderRecord.order_no || `#${orderRecord.id}`;
   try {
     await ensureAdminReceiptTemplateLoaded();
-    const statusRes = await authFetch(`${SUPABASE_ORIGIN}/functions/v1/feie-print`, {
-      method: "POST",
-      body: JSON.stringify({
-        action: "status",
-        sn: cfg.sn || undefined
-      })
-    });
-    const statusData = await statusRes.json().catch(() => ({}));
-    if (!statusRes.ok || !statusData.ok) {
-      const errMsg = statusData.error || `HTTP ${statusRes.status}`;
-      console.warn("后台查询飞鹅打印机状态失败:", errMsg);
-      showAdminPrintNotice(`⚠️ 订单 [${label}] 已确认收款，但无法连接飞鹅打印机（${errMsg}），小票未打印！`, "error", 8500);
-      return;
-    }
-    const statusText = String(statusData.status_text || "").trim();
-    if (statusText.includes("离线") || statusText.includes("不在线") || statusText.toLowerCase().includes("offline")) {
-      showAdminPrintNotice(`⚠️ 订单 [${label}] 已确认收款，但飞鹅打印机当前离线（${statusText}），小票未打印！请检查打印机电源/Wi-Fi 后补打`, "error", 9000);
-      return;
-    }
-    if (statusText.includes("不正常") || statusText.includes("缺纸") || statusText.includes("开盖") || statusText.includes("异常")) {
-      showAdminPrintNotice(`⚠️ 订单 [${label}] 已确认收款，但飞鹅打印机异常（${statusText}），小票未打印！请检查纸卷/合盖后补打`, "error", 9000);
-      return;
-    }
 
     let resolvedMemberName = orderRecord.member_name || "";
     if (!resolvedMemberName && orderRecord.member_id && typeof adminMembersList !== "undefined" && Array.isArray(adminMembersList)) {
@@ -704,25 +696,67 @@ async function autoPrintAdminOnlineOrder(orderRecord, paidAtIso) {
     const rawContent = window.ReceiptTemplate
       ? window.ReceiptTemplate.renderFeieContent(orderPayload, cfg.paper_width)
       : undefined;
+    const rawContent58 = window.ReceiptTemplate
+      ? window.ReceiptTemplate.renderFeieContent(orderPayload, 58)
+      : undefined;
 
-    const res = await authFetch(`${SUPABASE_ORIGIN}/functions/v1/feie-print`, {
-      method: "POST",
-      body: JSON.stringify({
-        action: "print",
-        sn: cfg.sn || undefined,
-        paper_width: cfg.paper_width,
-        times: cfg.times,
-        raw_content: rawContent,
-        order: orderPayload
-      })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) {
-      const errMsg = data.error || `HTTP ${res.status}`;
-      console.warn("后台确认收款自动打印小票失败:", errMsg);
-      showAdminPrintNotice(`⚠️ 订单 [${label}] 小票打印失败：${errMsg}`, "error", 8000);
+    const tasks = [];
+    if (cfg.feie_enabled) {
+      tasks.push((async () => {
+        const invokeFn = (window.FeieWifiGuide && typeof window.FeieWifiGuide.invokeFeiePrint === "function")
+          ? (p) => window.FeieWifiGuide.invokeFeiePrint(authFetch, SUPABASE_ORIGIN, p)
+          : async (p) => {
+              const r = await authFetch(`${SUPABASE_ORIGIN}/functions/v1/feie-print`, { method: "POST", body: JSON.stringify(p) });
+              const d = await r.json().catch(() => ({}));
+              return (!r.ok || !d.ok) ? { ok: false, error: d.error || `HTTP ${r.status}` } : d;
+            };
+        const statusData = await invokeFn({ action: "status", sn: cfg.sn || undefined });
+        if (!statusData.ok) return { ch: "飞鹅", ok: false, error: statusData.error || "无法连接飞鹅打印机" };
+        const statusText = String(statusData.status_text || "").trim();
+        if (statusText.includes("离线") || statusText.includes("不在线") || statusText.toLowerCase().includes("offline")) {
+          return { ch: "飞鹅", ok: false, error: `打印机离线（${statusText}）` };
+        }
+        if (statusText.includes("不正常") || statusText.includes("缺纸") || statusText.includes("开盖") || statusText.includes("异常")) {
+          return { ch: "飞鹅", ok: false, error: `打印机异常（${statusText}）` };
+        }
+        const res = await invokeFn({
+          action: "print",
+          sn: cfg.sn || undefined,
+          paper_width: cfg.paper_width,
+          times: cfg.times,
+          raw_content: rawContent,
+          order: orderPayload
+        });
+        return res.ok ? { ch: "飞鹅", ok: true } : { ch: "飞鹅", ok: false, error: res.error || "打印失败" };
+      })());
+    }
+
+    if (cfg.local_enabled) {
+      tasks.push((async () => {
+        if (!window.FeieWifiGuide || typeof window.FeieWifiGuide.invokeLocalPrint !== "function") {
+          return { ch: "本机POS58", ok: false, error: "本机打印模块未加载" };
+        }
+        const res = await window.FeieWifiGuide.invokeLocalPrint({
+          printer_name: cfg.local_printer_name || "",
+          raw_content: rawContent58,
+          times: cfg.times,
+          paper_width: 58
+        });
+        return res.ok
+          ? { ch: `本机(${res.printer_name || "POS58"})`, ok: true }
+          : { ch: "本机POS58", ok: false, error: res.error || "本机打印失败" };
+      })());
+    }
+
+    const results = await Promise.all(tasks);
+    const okList = results.filter(x => x.ok);
+    const errList = results.filter(x => !x.ok);
+    if (errList.length === 0) {
+      showAdminPrintNotice(`✅ ${okList.map(x => x.ch).join(" + ")} 已出票 [${label}] (${cfg.times}联)`, "success", 2800);
+    } else if (okList.length > 0) {
+      showAdminPrintNotice(`⚠️ [${label}] ${okList.map(x => x.ch).join("、")} 已出票；${errList.map(x => `${x.ch}失败(${x.error})`).join("；")}`, "warn", 8000);
     } else {
-      showAdminPrintNotice(`✅ 飞鹅打印机已出票 [${label}] (${data.times || cfg.times}联)`, "success", 2800);
+      showAdminPrintNotice(`⚠️ 订单 [${label}] 小票打印失败：${errList.map(x => `${x.ch}：${x.error}`).join("；")}`, "error", 8500);
     }
   } catch (e) {
     console.warn("后台确认收款自动打印小票异常:", e);
