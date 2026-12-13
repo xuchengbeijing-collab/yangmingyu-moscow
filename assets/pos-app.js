@@ -2900,6 +2900,9 @@ function renderDishGrid() {
   }
 
   grid.innerHTML = cardsHtml;
+  if (typeof updatePosDishScrollbar === "function") {
+    requestAnimationFrame(updatePosDishScrollbar);
+  }
 }
 
 async function togglePosDishAvailability(dishId) {
@@ -10755,6 +10758,7 @@ async function initPOS() {
         setMenuDeleteJiggleMode(false);
       }
     });
+    initPosDishScrollbar(dishGridEl);
   }
   const remarkInpEl = document.getElementById("remarkTextInput");
   if (remarkInpEl) {
@@ -10863,6 +10867,297 @@ async function initPOS() {
       await refreshOfflineReadiness();
     })();
   }
+}
+
+function updatePosDishScrollbar() {
+  const gridEl = document.getElementById("posDishGrid");
+  const barEl = document.getElementById("posDishScrollBar");
+  const trackEl = document.getElementById("posDishScrollTrack");
+  const thumbEl = document.getElementById("posDishScrollThumb");
+  const leftBtn = document.getElementById("posDishScrollLeft");
+  const rightBtn = document.getElementById("posDishScrollRight");
+  if (!gridEl || !barEl || !trackEl || !thumbEl) return;
+
+  const maxScroll = Math.max(0, gridEl.scrollWidth - gridEl.clientWidth);
+  if (maxScroll <= 1) {
+    barEl.classList.add("is-disabled");
+    thumbEl.style.width = "100%";
+    thumbEl.style.transform = "translateX(0px)";
+    if (leftBtn) leftBtn.disabled = true;
+    if (rightBtn) rightBtn.disabled = true;
+    return;
+  }
+
+  barEl.classList.remove("is-disabled");
+  const trackWidth = trackEl.clientWidth;
+  if (trackWidth <= 0) return;
+
+  const ratio = gridEl.clientWidth / Math.max(1, gridEl.scrollWidth);
+  const thumbWidth = Math.max(56, Math.min(trackWidth, Math.round(trackWidth * ratio)));
+  const maxThumbX = Math.max(1, trackWidth - thumbWidth);
+  const thumbX = Math.max(0, Math.min(maxThumbX, Math.round((gridEl.scrollLeft / maxScroll) * maxThumbX)));
+
+  thumbEl.style.width = `${thumbWidth}px`;
+  thumbEl.style.transform = `translateX(${thumbX}px)`;
+  if (leftBtn) leftBtn.disabled = gridEl.scrollLeft <= 1;
+  if (rightBtn) rightBtn.disabled = gridEl.scrollLeft >= maxScroll - 1;
+}
+
+function initPosDishScrollbar(gridEl) {
+  if (!gridEl || gridEl.dataset.scrollbarBound === "1") return;
+  gridEl.dataset.scrollbarBound = "1";
+
+  const trackEl = document.getElementById("posDishScrollTrack");
+  const thumbEl = document.getElementById("posDishScrollThumb");
+  const leftBtn = document.getElementById("posDishScrollLeft");
+  const rightBtn = document.getElementById("posDishScrollRight");
+
+  gridEl.addEventListener("scroll", updatePosDishScrollbar, { passive: true });
+  gridEl.addEventListener("wheel", (e) => {
+    if (gridEl.scrollWidth > gridEl.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      gridEl.scrollLeft += e.deltaY;
+      e.preventDefault();
+    }
+  }, { passive: false });
+
+  // 支持手指/触控板/鼠标直接在菜品区左右拖动滑动（含未满屏/边缘弹性回弹，兼容 Android 与 Windows PWA）
+  let swipeState = null;
+  let inertiaRafId = 0;
+  let bounceTimerId = 0;
+  let currentOverscrollX = 0;
+
+  const dampOverscroll = (raw) => {
+    if (!raw) return 0;
+    const maxPull = 56;
+    const abs = Math.abs(raw);
+    const damped = maxPull * (1 - Math.exp(-abs / 140));
+    return raw > 0 ? damped : -damped;
+  };
+
+  const setOverscrollVisual = (px) => {
+    currentOverscrollX = px;
+    if (bounceTimerId) {
+      clearTimeout(bounceTimerId);
+      bounceTimerId = 0;
+    }
+    gridEl.classList.remove("is-bouncing");
+    gridEl.style.transform = Math.abs(px) < 0.2 ? "" : `translate3d(${px.toFixed(1)}px, 0, 0)`;
+  };
+
+  const springBackOverscroll = () => {
+    if (Math.abs(currentOverscrollX) < 0.2) {
+      setOverscrollVisual(0);
+      return;
+    }
+    currentOverscrollX = 0;
+    gridEl.classList.add("is-bouncing");
+    void gridEl.offsetWidth;
+    gridEl.style.transform = "translate3d(0px, 0, 0)";
+    if (bounceTimerId) clearTimeout(bounceTimerId);
+    bounceTimerId = setTimeout(() => {
+      bounceTimerId = 0;
+      gridEl.classList.remove("is-bouncing");
+      gridEl.style.transform = "";
+    }, 300);
+  };
+
+  const stopSwipeInertia = () => {
+    if (inertiaRafId) {
+      cancelAnimationFrame(inertiaRafId);
+      inertiaRafId = 0;
+    }
+    if (bounceTimerId || Math.abs(currentOverscrollX) >= 0.2 || gridEl.classList.contains("is-bouncing")) {
+      setOverscrollVisual(0);
+    }
+  };
+
+  gridEl.addEventListener("pointerdown", (e) => {
+    stopSwipeInertia();
+    if (e.button && e.button !== 0) return;
+    if (isDishManageMode && isMenuDeleteJiggleMode) return;
+    if (e.target && e.target.closest(".pos-card-del-badge, .pos-cat-del-badge, .avail-toggle-btn")) return;
+
+    const isTouch = e.pointerType === "touch";
+    swipeState = {
+      pointerId: e.pointerId,
+      isTouch,
+      startX: e.clientX,
+      startY: e.clientY,
+      startScrollLeft: gridEl.scrollLeft,
+      startScrollTop: gridEl.scrollTop,
+      lastX: e.clientX,
+      lastTime: performance.now(),
+      velocityX: 0,
+      dragged: false,
+      jsFallbackTouch: false
+    };
+
+    const onMove = (ev) => {
+      if (!swipeState || ev.pointerId !== swipeState.pointerId) return;
+      const dx = ev.clientX - swipeState.startX;
+      const dy = ev.clientY - swipeState.startY;
+      const absDx = Math.abs(dx);
+      const absDy = Math.abs(dy);
+
+      if (!swipeState.dragged && (absDx > 7 || absDy > 7)) {
+        if (isDishManageMode && isMenuDeleteJiggleMode) {
+          cleanupSwipe();
+          return;
+        }
+        swipeState.dragged = true;
+        if (!swipeState.isTouch) {
+          gridEl.classList.add("is-dragging");
+        }
+      }
+      if (!swipeState.dragged) return;
+
+      const now = performance.now();
+      const dt = Math.max(1, now - swipeState.lastTime);
+      swipeState.velocityX = (ev.clientX - swipeState.lastX) / dt;
+      swipeState.lastX = ev.clientX;
+      swipeState.lastTime = now;
+
+      const maxScrollLeft = Math.max(0, gridEl.scrollWidth - gridEl.clientWidth);
+      const rawTargetScroll = swipeState.startScrollLeft - dx;
+      let overscrollRaw = 0;
+
+      if (maxScrollLeft <= 1) {
+        overscrollRaw = dx;
+      } else if (rawTargetScroll < 0) {
+        overscrollRaw = -rawTargetScroll;
+      } else if (rawTargetScroll > maxScrollLeft) {
+        overscrollRaw = maxScrollLeft - rawTargetScroll;
+      }
+
+      if (swipeState.isTouch) {
+        // 优先让浏览器原生 touch-pan 滚动；若未溢出、到达边缘或未触发原生滚动，则启用 JS 跟随/边缘回弹
+        if (
+          !swipeState.jsFallbackTouch &&
+          (maxScrollLeft <= 1 || overscrollRaw !== 0 || (absDx > 14 && Math.abs(gridEl.scrollLeft - swipeState.startScrollLeft) < 2))
+        ) {
+          swipeState.jsFallbackTouch = true;
+        }
+        if (swipeState.jsFallbackTouch) {
+          if (maxScrollLeft > 1) {
+            gridEl.scrollLeft = Math.min(maxScrollLeft, Math.max(0, rawTargetScroll));
+          }
+          setOverscrollVisual(dampOverscroll(overscrollRaw));
+        }
+      } else {
+        if (maxScrollLeft > 1) {
+          gridEl.scrollLeft = Math.min(maxScrollLeft, Math.max(0, rawTargetScroll));
+        }
+        setOverscrollVisual(dampOverscroll(overscrollRaw));
+        if (gridEl.scrollHeight > gridEl.clientHeight + 2) {
+          gridEl.scrollTop = swipeState.startScrollTop - dy;
+        }
+      }
+    };
+
+    const cleanupSwipe = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onEnd);
+      window.removeEventListener("pointercancel", onEnd);
+      gridEl.classList.remove("is-dragging");
+      swipeState = null;
+    };
+
+    const onEnd = (ev) => {
+      if (!swipeState || ev.pointerId !== swipeState.pointerId) return;
+      const wasDragged = swipeState.dragged;
+      const hasOverscroll = Math.abs(currentOverscrollX) >= 0.2;
+      const maxScrollLeft = Math.max(0, gridEl.scrollWidth - gridEl.clientWidth);
+      const shouldInertia = wasDragged && !hasOverscroll && maxScrollLeft > 1 && (!swipeState.isTouch || swipeState.jsFallbackTouch);
+      let vx = swipeState.velocityX;
+      cleanupSwipe();
+
+      if (wasDragged) {
+        posLongPressState.suppressClickUntil = Date.now() + 360;
+      }
+      if (hasOverscroll) {
+        springBackOverscroll();
+      }
+      if (shouldInertia && Math.abs(vx) > 0.15) {
+        let lastFrame = performance.now();
+        const stepInertia = (now) => {
+          const dt = Math.min(32, Math.max(1, now - lastFrame));
+          lastFrame = now;
+          const prevScroll = gridEl.scrollLeft;
+          gridEl.scrollLeft -= vx * dt;
+          if (Math.abs(gridEl.scrollLeft - prevScroll) < 0.1) {
+            inertiaRafId = 0;
+            return;
+          }
+          vx *= Math.pow(0.92, dt / 16);
+          if (Math.abs(vx) > 0.03) {
+            inertiaRafId = requestAnimationFrame(stepInertia);
+          } else {
+            inertiaRafId = 0;
+          }
+        };
+        inertiaRafId = requestAnimationFrame(stepInertia);
+      }
+    };
+
+    window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("pointerup", onEnd);
+    window.addEventListener("pointercancel", onEnd);
+  });
+
+  window.addEventListener("resize", () => requestAnimationFrame(updatePosDishScrollbar), { passive: true });
+
+  const stepScroll = (dir) => {
+    const step = Math.max(220, Math.round(gridEl.clientWidth * 0.72));
+    gridEl.scrollBy({ left: dir * step, behavior: "smooth" });
+  };
+  if (leftBtn) leftBtn.addEventListener("click", () => stepScroll(-1));
+  if (rightBtn) rightBtn.addEventListener("click", () => stepScroll(1));
+
+  if (trackEl && thumbEl) {
+    let dragging = false;
+    let startX = 0;
+    let startScrollLeft = 0;
+
+    thumbEl.addEventListener("pointerdown", (e) => {
+      const maxScroll = gridEl.scrollWidth - gridEl.clientWidth;
+      if (maxScroll <= 1) return;
+      e.preventDefault();
+      e.stopPropagation();
+      dragging = true;
+      startX = e.clientX;
+      startScrollLeft = gridEl.scrollLeft;
+      thumbEl.classList.add("dragging");
+      try { thumbEl.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+
+    thumbEl.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const maxScroll = Math.max(0, gridEl.scrollWidth - gridEl.clientWidth);
+      const maxThumbX = Math.max(1, trackEl.clientWidth - thumbEl.offsetWidth);
+      const deltaX = e.clientX - startX;
+      gridEl.scrollLeft = startScrollLeft + (deltaX / maxThumbX) * maxScroll;
+    });
+
+    const endDrag = () => {
+      if (!dragging) return;
+      dragging = false;
+      thumbEl.classList.remove("dragging");
+    };
+    thumbEl.addEventListener("pointerup", endDrag);
+    thumbEl.addEventListener("pointercancel", endDrag);
+
+    trackEl.addEventListener("pointerdown", (e) => {
+      if (e.target !== trackEl) return;
+      const maxScroll = Math.max(0, gridEl.scrollWidth - gridEl.clientWidth);
+      if (maxScroll <= 1) return;
+      const rect = trackEl.getBoundingClientRect();
+      const maxThumbX = Math.max(1, rect.width - thumbEl.offsetWidth);
+      const clickRatio = Math.max(0, Math.min(1, (e.clientX - rect.left - thumbEl.offsetWidth / 2) / maxThumbX));
+      gridEl.scrollTo({ left: clickRatio * maxScroll, behavior: "smooth" });
+    });
+  }
+
+  requestAnimationFrame(updatePosDishScrollbar);
 }
 
 window.addEventListener("DOMContentLoaded", initPOS);
