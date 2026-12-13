@@ -175,6 +175,10 @@
             <input id="mIncludeInStats" type="checkbox" checked style="width:18px;height:18px;" />
             <span><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> 纳入菜品统计占比与红黑榜</span>
           </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;padding:8px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;cursor:pointer;">
+            <input id="mVisibleOnIndex" type="checkbox" checked style="width:18px;height:18px;" />
+            <span><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> 在顾客端 (index) 可见（取消则仅 POS 端可见）</span>
+          </label>
           <button class="btn btn-blue" onclick="addMenuItem()">+ 添加双语菜品</button>
         </div>
         </div>
@@ -1069,6 +1073,12 @@
           <span><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> 纳入菜品统计占比与红黑榜</span>
         </label>
       </div>
+      <div class="edit-field">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <input id="eVisibleOnIndex" type="checkbox" checked style="width:18px;height:18px;" />
+          <span><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> 在顾客端 (index) 可见（取消则仅 POS 端可见）</span>
+        </label>
+      </div>
       <div class="modal-actions">
         <button class="btn btn-gray" onclick="closeEditMenu()">取消</button>
         <button class="btn btn-blue" onclick="saveEditMenu()">保存修改</button>
@@ -1613,8 +1623,8 @@
   <script src="assets/receipt-template.js?v=20261213_06"></script>
   <script src="assets/feie-wifi-guide.js?v=20261213_07"></script>
   <script src="assets/admin-audio.js?v=20261211_03"></script>
-  <script src="assets/admin-orders.js?v=20261213_01"></script>
-  <script src="assets/admin-menu-lottery.js?v=20261212_10"></script>
+  <script src="assets/admin-orders.js?v=20261213_02"></script>
+  <script src="assets/admin-menu-lottery.js?v=20261213_01"></script>
   <script src="assets/admin-members.js?v=20261213_05"></script>
   <script src="assets/admin-xlsx.js?v=20261212_04"></script>
   <script src="assets/admin-accounting.js?v=20261212_11"></script>

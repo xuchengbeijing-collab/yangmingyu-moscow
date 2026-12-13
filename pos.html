@@ -1070,6 +1070,7 @@
           <label><input type="checkbox" id="posNewDishIsHot" /> 设为招牌热推</label>
           <label><input type="checkbox" id="posNewDishHasSpice" /> 可选辣度</label>
           <label><input type="checkbox" id="posNewDishIncludeStats" checked /> 计入销量与营收统计</label>
+          <label><input type="checkbox" id="posNewDishVisibleOnIndex" checked /> 顾客端 (index) 可见（取消仅 POS 可见）</label>
         </div>
 
         <div id="posNewDishStatus" style="font-size:12px;color:#64748b;margin-top:8px;min-height:16px;"></div>
@@ -1121,6 +1122,8 @@
             <button type="button" class="pos-btn-gray" style="height:32px;padding:0 12px;font-size:12px;" onclick="batchSetPosCategoryAvailability(false, editingCatKey)">整系列全部沽清</button>
             <button type="button" class="pos-btn-gray" style="height:32px;padding:0 12px;font-size:12px;" onclick="togglePosCategoryStats(editingCatKey, true)">整系列计入统计</button>
             <button type="button" class="pos-btn-gray" style="height:32px;padding:0 12px;font-size:12px;" onclick="togglePosCategoryStats(editingCatKey, false)">整系列不计统计</button>
+            <button type="button" class="pos-btn-gray" style="height:32px;padding:0 12px;font-size:12px;" onclick="togglePosCategoryIndexVisibility(editingCatKey, true)">整系列顾客端可见</button>
+            <button type="button" class="pos-btn-gray" style="height:32px;padding:0 12px;font-size:12px;" onclick="togglePosCategoryIndexVisibility(editingCatKey, false)">整系列仅POS可见</button>
           </div>
         </div>
 
@@ -1455,7 +1458,7 @@
   <script src="assets/config.js?v=20261212_03"></script>
   <script src="assets/receipt-template.js?v=20261213_06"></script>
   <script src="assets/feie-wifi-guide.js?v=20261213_07"></script>
-  <script src="assets/pos-app.js?v=20261213_08"></script>
+  <script src="assets/pos-app.js?v=20261213_09"></script>
   <script>
     (function () {
       var swState = window.__POS_SW_STATE__ = {
