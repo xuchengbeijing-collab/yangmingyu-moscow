@@ -466,10 +466,18 @@
                 <input id="receiptShopNameInput" style="width:100%;" placeholder="杨铭宇黄焖鸡莫斯科西南店" oninput="renderReceiptTemplatePreview()" />
               </div>
             </div>
-            <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px;">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:12px;">
               <div>
                 <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">菜品名称字号</label>
                 <select id="receiptItemNameSize" style="width:100%;" onchange="renderReceiptTemplatePreview()">
+                  <option value="normal">标准</option>
+                  <option value="bold">加粗</option>
+                  <option value="big">双倍大字（推荐）</option>
+                </select>
+              </div>
+              <div>
+                <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">菜品数量字号</label>
+                <select id="receiptItemQtySize" style="width:100%;" onchange="renderReceiptTemplatePreview()">
                   <option value="normal">标准</option>
                   <option value="bold">加粗</option>
                   <option value="big">双倍大字（推荐）</option>
@@ -1548,7 +1556,7 @@
   </div>
 
   <script src="assets/config.js?v=20261212_03"></script>
-  <script src="assets/receipt-template.js?v=20261213_01"></script>
+  <script src="assets/receipt-template.js?v=20261213_02"></script>
   <script src="assets/feie-wifi-guide.js?v=20261212_22"></script>
   <script src="assets/admin-audio.js?v=20261211_03"></script>
   <script src="assets/admin-orders.js?v=20261213_01"></script>
@@ -1558,6 +1566,6 @@
   <script src="assets/admin-accounting.js?v=20261212_11"></script>
   <script src="assets/admin-operators.js?v=20261212_25"></script>
   <script src="assets/admin-ai.js?v=20261211_04"></script>
-  <script src="assets/admin-app.js?v=20261213_01"></script>
+  <script src="assets/admin-app.js?v=20261213_02"></script>
 </body>
 </html>
