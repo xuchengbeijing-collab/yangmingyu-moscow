@@ -318,13 +318,56 @@
   }
 
   const FRESH_COOKED_SPLIT_RE = /黄焖|砂锅|Тушён/i;
+  const SPLIT_ROW_STORAGE_KEY = "ymg_split_row_categories_v1";
+
+  function normalizeSplitRowCategoryMap(raw) {
+    let src = raw;
+    if (typeof src === "string") {
+      try { src = JSON.parse(src); } catch (e) { src = null; }
+    }
+    if (!src || typeof src !== "object" || Array.isArray(src)) return {};
+    const out = {};
+    for (const [k, v] of Object.entries(src)) {
+      const cleanKey = String(k || "").trim();
+      if (!cleanKey) continue;
+      if (typeof v === "boolean") out[cleanKey] = v;
+    }
+    return out;
+  }
+
+  function getSplitRowCategoryMap() {
+    try {
+      const raw = localStorage.getItem(SPLIT_ROW_STORAGE_KEY);
+      if (raw) return normalizeSplitRowCategoryMap(raw);
+    } catch (e) {}
+    return {};
+  }
+
+  function setSplitRowCategoryMap(rawMap) {
+    const next = normalizeSplitRowCategoryMap(rawMap);
+    try {
+      localStorage.setItem(SPLIT_ROW_STORAGE_KEY, JSON.stringify(next));
+    } catch (e) {}
+    return next;
+  }
+
+  function isCategorySplitRowEnabled(catKey, catRu) {
+    const map = getSplitRowCategoryMap();
+    const k1 = String(catKey || "").trim();
+    const k2 = String(catRu || "").trim();
+    if (k1 && typeof map[k1] === "boolean") return map[k1];
+    if (k2 && typeof map[k2] === "boolean") return map[k2];
+    const combined = `${k1} ${k2}`.trim();
+    return combined ? FRESH_COOKED_SPLIT_RE.test(combined) : false;
+  }
 
   function isFreshCookedSplitItem(item) {
     if (!item || typeof item !== "object") return false;
     if (item.is_fee || item.name_zh === "打包费") return false;
-    const catText = `${item.category_zh || ""} ${item.category || ""}`.trim();
-    if (catText) {
-      return FRESH_COOKED_SPLIT_RE.test(catText);
+    const catZh = String(item.category_zh || "").trim();
+    const catRu = String(item.category || "").trim();
+    if (catZh || catRu) {
+      return isCategorySplitRowEnabled(catZh || catRu, catRu);
     }
     const nameText = `${item.name_zh || ""} ${item.name || ""}`.trim();
     return /黄焖|砂锅/i.test(nameText);
@@ -502,6 +545,8 @@
           cur.font_config = nextFc;
           changed = true;
         }
+      } else if (r.key === "split_row_categories" && r.value !== undefined) {
+        setSplitRowCategoryMap(r.value);
       }
     });
     if (changed) saveConfig(cur);
@@ -1091,12 +1136,16 @@
 
   global.ReceiptTemplate = {
     STORAGE_KEY,
+    SPLIT_ROW_STORAGE_KEY,
     DEFAULT_SHOP_NAME,
     DEFAULT_TEMPLATE,
     DEFAULT_FONT_CONFIG,
     VALID_FONT_SIZES: Array.from(VALID_FONT_SIZES),
     SAMPLE_ORDERS,
     normalizeFontConfig,
+    getSplitRowCategoryMap,
+    setSplitRowCategoryMap,
+    isCategorySplitRowEnabled,
     isFreshCookedSplitItem,
     expandFreshCookedItems,
     loadConfig,

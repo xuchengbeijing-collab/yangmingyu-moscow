@@ -268,12 +268,22 @@ function renderAdminMenuList() {
     const catHeadVisTag = visibleIndexCount === 0
       ? `<span class="tag" style="background:#F1F5F9;color:#475569;margin-left:4px;">${pencilIcon('eye-off', true)} 仅POS可见</span>`
       : (visibleIndexCount < grp.items.length ? `<span class="tag" style="background:#FEF3C7;color:#92400E;margin-left:4px;">${pencilIcon('eye-off', true)} ${grp.items.length - visibleIndexCount}道仅POS</span>` : "");
+    const isSplitRowOn = (window.ReceiptTemplate && typeof window.ReceiptTemplate.isCategorySplitRowEnabled === "function")
+      ? window.ReceiptTemplate.isCategorySplitRowEnabled(key, grp.catRu)
+      : /黄焖|砂锅|Тушён/i.test(`${key} ${grp.catRu || ""}`);
+    const splitRowBtnCls = isSplitRowOn ? "btn-green" : "btn-gray";
+    const splitRowLabel = isSplitRowOn
+      ? `${pencilIcon('split-rows', true)} 每份分行出单：开`
+      : `${pencilIcon('split-rows', true)} 每份分行出单：关`;
+    const catHeadSplitTag = isSplitRowOn
+      ? `<span class="tag" style="background:#ECFDF5;color:#065F46;margin-left:4px;">${pencilIcon('split-rows', true)} 分行出单</span>`
+      : "";
     html += `
       <div class="cat-group" data-cat-key="${escHtml(key)}">
         <div class="cat-group-head ${isCollapsed && !isCatManageOpen ? 'collapsed' : ''}" data-cat-key="${escHtml(key)}" onclick="toggleAdminCategory(this.dataset.catKey)">
           <div style="display:flex;align-items:center;gap:8px;min-width:0;">
             <span class="drag-handle cat-drag-handle" title="按住拖动分类顺序" onclick="event.stopPropagation()">⋮⋮</span>
-            <span style="word-break:break-word;">${isCollapsed ? '▸' : '▾'} ${escHtml(grp.label)} <span style="font-size:12px;color:#64748b;font-weight:600;">(${grp.items.length} 道)</span>${catHeadVisTag}</span>
+            <span style="word-break:break-word;">${isCollapsed ? '▸' : '▾'} ${escHtml(grp.label)} <span style="font-size:12px;color:#64748b;font-weight:600;">(${grp.items.length} 道)</span>${catHeadSplitTag}${catHeadVisTag}</span>
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;" onclick="event.stopPropagation()">
             <button type="button" class="btn ${isCatManageOpen ? 'btn-amber' : 'btn-gray'}" style="padding:4px 10px;font-size:12px;" data-cat-key="${escHtml(key)}" onclick="toggleCatManage(this.dataset.catKey)">${pencilIcon('settings', true)} 管理 ${isCatManageOpen ? '▴' : '▾'}</button>
@@ -281,6 +291,7 @@ function renderAdminMenuList() {
           </div>
         </div>
         <div class="cat-manage-bar ${isCatManageOpen ? 'open' : ''}" onclick="event.stopPropagation()">
+          <button type="button" class="btn ${splitRowBtnCls}" style="padding:5px 10px;font-size:12px;" data-cat-key="${escHtml(key)}" data-cat-ru="${escHtml(grp.catRu || '')}" onclick="toggleCategorySplitRow(this.dataset.catKey, this.dataset.catRu, ${!isSplitRowOn})">${splitRowLabel}</button>
           <button type="button" class="btn ${indexVisBtnCls}" style="padding:5px 10px;font-size:12px;" data-cat-key="${escHtml(key)}" onclick="toggleCategoryIndexVisibility(this.dataset.catKey, ${!allVisibleOnIndex})">${indexVisLabel}</button>
           <button type="button" class="btn ${statsBtnCls}" style="padding:5px 10px;font-size:12px;" data-cat-key="${escHtml(key)}" onclick="toggleCategoryStats(this.dataset.catKey, ${!allStatsOn})">${statsLabel}</button>
           <button type="button" class="btn btn-amber" style="padding:5px 10px;font-size:12px;" data-cat-key="${escHtml(key)}" data-cat-zh="${escHtml(grp.catZh || '')}" data-cat-ru="${escHtml(grp.catRu || '')}" onclick="openRenameCatModal(this.dataset.catKey, this.dataset.catZh, this.dataset.catRu)">${pencilIcon('edit', true)} 改名</button>
@@ -392,6 +403,15 @@ async function saveRenameCategory() {
     adminCategoryOrder[idx] = nextCatKey;
     saveSingleSetting("category_order", JSON.stringify(adminCategoryOrder)).catch(() => {});
   }
+  if (nextCatKey !== renamingCatKey && window.ReceiptTemplate && typeof window.ReceiptTemplate.getSplitRowCategoryMap === "function") {
+    const splitMap = window.ReceiptTemplate.getSplitRowCategoryMap();
+    if (typeof splitMap[renamingCatKey] === "boolean") {
+      splitMap[nextCatKey] = splitMap[renamingCatKey];
+      delete splitMap[renamingCatKey];
+      const savedMap = window.ReceiptTemplate.setSplitRowCategoryMap(splitMap);
+      saveSingleSetting("split_row_categories", JSON.stringify(savedMap)).catch(() => {});
+    }
+  }
   if (expandedAdminCats.has(renamingCatKey)) {
     expandedAdminCats.delete(renamingCatKey);
     expandedAdminCats.add(nextCatKey);
@@ -426,7 +446,7 @@ async function fetchAdminMenu(forceRefresh = true) {
   }
   let [menuRes, settingsRes] = await Promise.all([
     authFetch(`${SUPABASE_URL}/menu?select=*&order=sort_order.asc,id.asc`, { headers: HEADERS }),
-    authFetch(`${SUPABASE_URL}/settings?select=key,value&key=in.(category_order,menu_version)`, { headers: HEADERS })
+    authFetch(`${SUPABASE_URL}/settings?select=key,value&key=in.(category_order,menu_version,split_row_categories)`, { headers: HEADERS })
   ]);
   if (!menuRes.ok) {
     menuRes = await authFetch(`${SUPABASE_URL}/menu?select=*&order=id.asc`, { headers: HEADERS });
@@ -437,6 +457,9 @@ async function fetchAdminMenu(forceRefresh = true) {
     try {
       const rows = await settingsRes.json();
       if (Array.isArray(rows)) {
+        if (window.ReceiptTemplate && typeof window.ReceiptTemplate.applySettingsRows === "function") {
+          window.ReceiptTemplate.applySettingsRows(rows);
+        }
         const catRow = rows.find(r => r.key === "category_order");
         if (catRow && catRow.value) {
           const parsed = JSON.parse(catRow.value);
@@ -566,6 +589,32 @@ async function toggleMenuField(id, field, val) {
   }
   await bumpAdminMenuVersion(false);
   fetchAdminMenu();
+}
+
+async function toggleCategorySplitRow(catKey, catRu, enabledVal) {
+  if (!catKey) return;
+  const nextVal = Boolean(enabledVal);
+  const curMap = (window.ReceiptTemplate && typeof window.ReceiptTemplate.getSplitRowCategoryMap === "function")
+    ? window.ReceiptTemplate.getSplitRowCategoryMap()
+    : {};
+  curMap[String(catKey).trim()] = nextVal;
+  const cleanRu = String(catRu || "").trim();
+  if (cleanRu && cleanRu !== String(catKey).trim()) {
+    delete curMap[cleanRu];
+  }
+  const savedMap = (window.ReceiptTemplate && typeof window.ReceiptTemplate.setSplitRowCategoryMap === "function")
+    ? window.ReceiptTemplate.setSplitRowCategoryMap(curMap)
+    : curMap;
+  renderAdminMenuList();
+  setMenuSortStatus("正在同步分行出单开关...");
+  try {
+    await saveSingleSetting("split_row_categories", JSON.stringify(savedMap));
+    await bumpAdminMenuVersion(false);
+    setMenuSortStatus(`已将「${catKey}」设为${nextVal ? "每份分行出单" : "合并数量出单"}并同步 POS`);
+  } catch (e) {
+    setMenuSortStatus("保存分行出单开关失败", true);
+    alert(`保存分行出单开关失败：${(e && e.message) || "请检查网络或账号权限"}`);
+  }
 }
 
 async function toggleCategoryIndexVisibility(catKey, visibleVal) {

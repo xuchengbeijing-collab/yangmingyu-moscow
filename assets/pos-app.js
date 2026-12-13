@@ -2205,7 +2205,7 @@ async function checkMenuVersionUpdate(isManual = false, forceFetch = false) {
 
     // 超轻量级联合心跳：一次只查 public.settings 中的几个标量键（约百字节），兼顾菜单热更新、小票模板同步、实时汇率与线上来单监听
     const res = await posFetchWithTimeout(
-      `${SUPABASE_URL}/settings?select=key,value&key=in.(menu_version,latest_online_order_id,packaging_fee,cny_to_rub,category_order,receipt_shop_name,receipt_template,receipt_font_config,feie_wifi_ssid,feie_ap_gateway,feie_static_ip)`,
+      `${SUPABASE_URL}/settings?select=key,value&key=in.(menu_version,latest_online_order_id,packaging_fee,cny_to_rub,category_order,split_row_categories,receipt_shop_name,receipt_template,receipt_font_config,feie_wifi_ssid,feie_ap_gateway,feie_static_ip)`,
       { headers: HEADERS, cache: "no-store" },
       7000
     );
@@ -3528,6 +3528,7 @@ function openPosCategoryModal(catKey = "") {
     if (extraPanel) extraPanel.style.display = "block";
     if (countEl) countEl.textContent = String(dishCount);
     if (delBtn) delBtn.style.display = "inline-flex";
+    updatePosCategorySplitRowBtnUI(editingCatKey, (matched && matched.category) || (catObj && catObj.ru) || "");
   } else {
     if (titleEl) titleEl.textContent = "+ 新建菜品系列";
     if (zhEl) zhEl.value = "";
@@ -3652,6 +3653,15 @@ async function savePosCategoryModal() {
 
     posCategoryOrder = posCategories.map(c => (c.key === oldKey ? finalCatKey : c.key));
     await savePosCategoryOrderRemote();
+    if (finalCatKey !== oldKey && window.ReceiptTemplate && typeof window.ReceiptTemplate.getSplitRowCategoryMap === "function") {
+      const splitMap = window.ReceiptTemplate.getSplitRowCategoryMap();
+      if (typeof splitMap[oldKey] === "boolean") {
+        splitMap[finalCatKey] = splitMap[oldKey];
+        delete splitMap[oldKey];
+        const savedMap = window.ReceiptTemplate.setSplitRowCategoryMap(splitMap);
+        await savePosSplitRowCategoriesRemote(savedMap);
+      }
+    }
 
     currentCategory = finalCatKey;
     extractCategories();
@@ -3738,6 +3748,65 @@ async function togglePosCategoryIndexVisibility(catKey, val) {
   showPosToast(`已将该系列全部 ${affected.length} 道菜品设为「${val ? "顾客端可见" : "仅POS可见"}」`, "success", 2400);
 }
 
+function updatePosCategorySplitRowBtnUI(catKey, catRu = "") {
+  const btn = document.getElementById("btnPosCatSplitRow");
+  if (!btn || !catKey) return;
+  const enabled = (window.ReceiptTemplate && typeof window.ReceiptTemplate.isCategorySplitRowEnabled === "function")
+    ? window.ReceiptTemplate.isCategorySplitRowEnabled(catKey, catRu)
+    : /黄焖|砂锅|Тушён/i.test(`${catKey} ${catRu || ""}`);
+  btn.textContent = enabled ? "每份分行出单：开" : "每份分行出单：关";
+  btn.classList.toggle("pos-btn-green", enabled);
+  btn.classList.toggle("pos-btn-gray", !enabled);
+}
+
+async function savePosSplitRowCategoriesRemote(mapObj) {
+  if (navigator.onLine === false || !authSession) return false;
+  try {
+    const res = await authFetch(`${SUPABASE_URL}/settings`, {
+      method: "POST",
+      headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
+      body: JSON.stringify([{ key: "split_row_categories", value: JSON.stringify(mapObj || {}) }])
+    });
+    if (res.ok) {
+      await bumpPosMenuVersion();
+      return true;
+    }
+    const err = await res.json().catch(() => ({}));
+    if (res.status === 401 || res.status === 403 || err.code === "42501") {
+      alert(`同步分行出单开关失败：${err.message || "当前账号无修改系统设置权限"}`);
+    }
+  } catch (e) {}
+  return false;
+}
+
+async function togglePosCategorySplitRow(catKey) {
+  if (!catKey) return;
+  const matched = posMenuItems.find(d => getPosCategoryKey(d) === catKey);
+  const catObj = posCategories.find(c => c.key === catKey);
+  const catRu = String((matched && matched.category) || (catObj && catObj.ru) || "").trim();
+  const currentlyOn = (window.ReceiptTemplate && typeof window.ReceiptTemplate.isCategorySplitRowEnabled === "function")
+    ? window.ReceiptTemplate.isCategorySplitRowEnabled(catKey, catRu)
+    : /黄焖|砂锅|Тушён/i.test(`${catKey} ${catRu}`);
+  const nextVal = !currentlyOn;
+  const curMap = (window.ReceiptTemplate && typeof window.ReceiptTemplate.getSplitRowCategoryMap === "function")
+    ? window.ReceiptTemplate.getSplitRowCategoryMap()
+    : {};
+  curMap[String(catKey).trim()] = nextVal;
+  if (catRu && catRu !== String(catKey).trim()) {
+    delete curMap[catRu];
+  }
+  const savedMap = (window.ReceiptTemplate && typeof window.ReceiptTemplate.setSplitRowCategoryMap === "function")
+    ? window.ReceiptTemplate.setSplitRowCategoryMap(curMap)
+    : curMap;
+  updatePosCategorySplitRowBtnUI(catKey, catRu);
+  const synced = await savePosSplitRowCategoriesRemote(savedMap);
+  showPosToast(
+    `已将「${(catObj && catObj.label) || catKey}」设为${nextVal ? "每份分行出单" : "合并数量出单"}${synced ? "（已同步云端）" : "（已本地生效）"}`,
+    "success",
+    2400
+  );
+}
+
 async function deleteEditingPosCategory() {
   if (!editingCatKey) return;
   const ok = await deletePosCategory(editingCatKey);
@@ -3784,6 +3853,14 @@ async function deletePosCategory(catKey) {
   savePosCustomCategories();
   posCategoryOrder = posCategoryOrder.filter(k => k !== catKey);
   await savePosCategoryOrderRemote();
+  if (window.ReceiptTemplate && typeof window.ReceiptTemplate.getSplitRowCategoryMap === "function") {
+    const splitMap = window.ReceiptTemplate.getSplitRowCategoryMap();
+    if (typeof splitMap[catKey] === "boolean") {
+      delete splitMap[catKey];
+      const savedMap = window.ReceiptTemplate.setSplitRowCategoryMap(splitMap);
+      await savePosSplitRowCategoriesRemote(savedMap);
+    }
+  }
 
   extractCategories();
   renderCategoryTabs();
@@ -11421,7 +11498,7 @@ async function ensurePosReceiptTemplateSynced(force = false) {
   if (!force && posReceiptTemplateLastSyncAt > 0) return;
   try {
     const res = await posFetchWithTimeout(
-      `${SUPABASE_URL}/settings?select=key,value&key=in.(receipt_shop_name,receipt_template,receipt_font_config)`,
+      `${SUPABASE_URL}/settings?select=key,value&key=in.(receipt_shop_name,receipt_template,receipt_font_config,split_row_categories)`,
       { headers: HEADERS },
       2500
     );
