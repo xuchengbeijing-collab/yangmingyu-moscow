@@ -1663,3 +1663,130 @@ body.admin-debug-mode .tabs {
   color: #8C735B;
   line-height: 1.4;
 }
+
+/* 菜品与客流分析：各菜品系列独立饼图网格 */
+.cat-pie-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+.cat-pie-card {
+  border: 1px solid #E8D8C3;
+  border-radius: 10px;
+  background: #FFFDF9;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cat-pie-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #EFE4D4;
+}
+.cat-pie-card-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #2C1E14;
+}
+.cat-pie-card-meta {
+  font-size: 12px;
+  font-weight: 700;
+  color: #A6530A;
+  background: #FDF3E1;
+  border: 1px solid #EED5AE;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.cat-pie-card-body {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.cat-pie-legend {
+  flex: 1;
+  min-width: 190px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.cat-pie-empty {
+  margin-top: 12px;
+  padding: 20px 14px;
+  text-align: center;
+  color: #786452;
+  font-size: 13px;
+  background: #FBF6EE;
+  border: 1px dashed #DECBB4;
+  border-radius: 10px;
+}
+@media (max-width: 640px) {
+  .cat-pie-grid {
+    grid-template-columns: 1fr;
+  }
+  .cat-pie-card-body {
+    justify-content: center;
+  }
+}
+
+/* 一日波峰波谷：星期多选下拉与提示 */
+.hourly-header-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.analytics-weekday-dropdown .analytics-cat-trigger {
+  min-width: 175px;
+  padding: 5px 10px;
+  font-size: 12.5px;
+}
+.analytics-weekday-dropdown .analytics-cat-menu {
+  width: 270px;
+}
+.hourly-scope-note {
+  font-size: 12px;
+  color: #786452;
+  margin-bottom: 6px;
+}
+.hourly-scope-note.is-warn {
+  color: #B45309;
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  border-radius: 7px;
+  padding: 6px 10px;
+}
+
+/* 各菜系独立饼图卡片内：单品排除筛选下拉 */
+.cat-pie-card-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.cat-pie-dish-dropdown .cat-pie-dish-trigger {
+  min-width: 0;
+  max-width: 195px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  border-radius: 999px;
+}
+.cat-pie-dish-dropdown .cat-pie-dish-trigger.has-excluded {
+  border-color: #D97706;
+  background: #FFFBEB;
+  color: #B45309;
+}
+.cat-pie-dish-dropdown .analytics-cat-menu {
+  width: 260px;
+  right: 0;
+  left: auto;
+}

@@ -814,12 +814,123 @@ async function confirmOrderPaid(id) {
 // ================= 统计分析（周内均值 / 时段波峰波谷 / 菜品饼图与 Top5 & Bottom5） =================
 let analyticsDays = 30;
 let analyticsHourMetric = "orders";
+const ANALYTICS_WEEKDAY_LABELS = ["", "周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+let analyticsSelectedWeekdays = null; // null = 周一~周日全选；否则为 Set<number>(1..7)
+let analyticsWeekdayDropdownOpen = false;
 let analyticsSelectedCategories = null; // null = 全选；否则为 Set<string>
 let analyticsCatDropdownOpen = false;
 let analyticsAvailableCategoryKeys = [];
+const ANALYTICS_CAT_PIE_DEFAULT_NAMES = ["黄焖", "炒菜/凉菜"];
+let analyticsCatPieSelected = null; // null = 默认仅分析「黄焖」「炒菜/凉菜」；否则为 Set<string>
+let analyticsCatPieDropdownOpen = false;
+let analyticsCatPieAvailableCategories = [];
+let analyticsCatPieExcludedDishes = new Map(); // catKey -> Set<dishKey>（该菜系饼图中排除不参与分析的单品）
+let analyticsCatPieDishDropdownKey = null; // 当前展开单品筛选下拉框的 catKey
 let latestAnalyticsData = null;
 let lastAnalyticsOrdersSig = "";
 let isLoadingOrderAnalytics = false;
+
+const ANALYTICS_PIE_PALETTE = ["#C86D14", "#EA580C", "#F59E0B", "#16A34A", "#0EA5E9", "#8B5CF6", "#94A3B8", "#EC4899", "#14B8A6"];
+
+function getStatDishKey(d) {
+  if (d && d.dish_key) return String(d.dish_key);
+  if (d && Number(d.dish_id || 0) > 0) return `id:${Number(d.dish_id)}`;
+  return `name:${String(d && (d.name_zh || d.name_ru) || "unknown").trim().toLowerCase()}`;
+}
+
+function getAnalyticsWeekdaySelectedSet() {
+  if (analyticsSelectedWeekdays === null) {
+    return new Set([1, 2, 3, 4, 5, 6, 7]);
+  }
+  const next = new Set();
+  analyticsSelectedWeekdays.forEach(d => {
+    const n = Number(d);
+    if (n >= 1 && n <= 7) next.add(n);
+  });
+  return next;
+}
+
+function getAnalyticsCatPieExcludedSet(catKey) {
+  const existing = analyticsCatPieExcludedDishes.get(catKey);
+  return existing ? new Set(existing) : new Set();
+}
+
+function getStatDishCategoryKey(d) {
+  return String(d.category_zh || "").trim() || String(d.category_ru || "").trim() || "Другое";
+}
+
+function isDefaultCatPieCategory(cat) {
+  if (!cat) return false;
+  const norm = (s) => String(s || "").replace(/\s+/g, "").trim();
+  const targets = new Set(ANALYTICS_CAT_PIE_DEFAULT_NAMES.map(norm));
+  return targets.has(norm(cat.shortLabel)) || targets.has(norm(cat.key));
+}
+
+function buildAnalyticsDishCategories(dishStats) {
+  const rawDishes = Array.isArray(dishStats) ? dishStats : [];
+  const excludedCount = rawDishes.filter(d => d.include_in_stats === false).length;
+  const allDishes = rawDishes.filter(d => d.include_in_stats !== false);
+  const catMap = new Map();
+  allDishes.forEach(d => {
+    const key = getStatDishCategoryKey(d);
+    if (!catMap.has(key)) {
+      const ru = String(d.category_ru || "").trim();
+      const shortLabel = String(d.category_zh || "").trim() || key;
+      catMap.set(key, {
+        key,
+        shortLabel,
+        label: d.category_zh ? (ru && ru !== key ? `${d.category_zh} / ${ru}` : d.category_zh) : key,
+        qty: 0,
+        revenue: 0
+      });
+    }
+    const row = catMap.get(key);
+    row.qty += Number(d.qty || 0);
+    row.revenue += Number(d.revenue || 0);
+  });
+  const categories = Array.from(catMap.values()).sort((a, b) => (b.qty - a.qty) || a.label.localeCompare(b.label, "zh-CN"));
+  const allCatKeys = categories.map(c => c.key);
+  return { rawDishes, excludedCount, allDishes, catMap, categories, allCatKeys };
+}
+
+function buildDonutPieSvg(slices, totalSoldQty, palette, opts = {}) {
+  const cx = opts.cx || 104;
+  const cy = opts.cy || 104;
+  const r = opts.r || 86;
+  const innerR = opts.innerR || 46;
+  const emptyText = opts.emptyText || "暂无销量";
+  const centerTitle = opts.centerTitle || "总销量";
+  if (opts.forceEmptyText) {
+    return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#F3EAE0"/><circle cx="${cx}" cy="${cy}" r="${innerR}" fill="#fff"/><text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="12" fill="#9A8470">${escHtml(opts.forceEmptyText)}</text>`;
+  }
+  if (totalSoldQty <= 0 || !slices || slices.length === 0) {
+    return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#F3EAE0"/><circle cx="${cx}" cy="${cy}" r="${innerR}" fill="#fff"/><text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="12" fill="#9A8470">${escHtml(emptyText)}</text>`;
+  }
+  if (slices.length === 1) {
+    return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${palette[0]}"/><circle cx="${cx}" cy="${cy}" r="${innerR}" fill="#fff"/><text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="13" font-weight="800" fill="#2C1E14">${totalSoldQty}份</text>`;
+  }
+  let svg = "";
+  let angle = -Math.PI / 2;
+  slices.forEach((sl, idx) => {
+    const frac = sl.qty / totalSoldQty;
+    const nextAngle = angle + frac * Math.PI * 2;
+    const largeArc = frac > 0.5 ? 1 : 0;
+    const x1 = cx + r * Math.cos(angle);
+    const y1 = cy + r * Math.sin(angle);
+    const x2 = cx + r * Math.cos(nextAngle);
+    const y2 = cy + r * Math.sin(nextAngle);
+    const ix1 = cx + innerR * Math.cos(nextAngle);
+    const iy1 = cy + innerR * Math.sin(nextAngle);
+    const ix2 = cx + innerR * Math.cos(angle);
+    const iy2 = cy + innerR * Math.sin(angle);
+    const d = `M${x1.toFixed(2)},${y1.toFixed(2)} A${r},${r} 0 ${largeArc},1 ${x2.toFixed(2)},${y2.toFixed(2)} L${ix1.toFixed(2)},${iy1.toFixed(2)} A${innerR},${innerR} 0 ${largeArc},0 ${ix2.toFixed(2)},${iy2.toFixed(2)} Z`;
+    svg += `<path d="${d}" fill="${palette[idx % palette.length]}" stroke="#fff" stroke-width="1.5"/>`;
+    angle = nextAngle;
+  });
+  svg += `<text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="11" fill="#786452">${escHtml(centerTitle)}</text>`;
+  svg += `<text x="${cx}" y="${cy + 14}" text-anchor="middle" font-size="14" font-weight="800" fill="#2C1E14">${totalSoldQty} 份</text>`;
+  return svg;
+}
 
 function getAnalyticsSelectedSet(allKeys) {
   const keys = Array.isArray(allKeys) ? allKeys : [];
@@ -829,6 +940,19 @@ function getAnalyticsSelectedSet(allKeys) {
   const keySet = new Set(keys);
   const next = new Set();
   analyticsSelectedCategories.forEach(k => {
+    if (keySet.has(k)) next.add(k);
+  });
+  return next;
+}
+
+function getAnalyticsCatPieSelectedSet(categories) {
+  const list = Array.isArray(categories) ? categories : [];
+  if (analyticsCatPieSelected === null) {
+    return new Set(list.filter(isDefaultCatPieCategory).map(c => c.key));
+  }
+  const keySet = new Set(list.map(c => c.key));
+  const next = new Set();
+  analyticsCatPieSelected.forEach(k => {
     if (keySet.has(k)) next.add(k);
   });
   return next;
@@ -848,15 +972,51 @@ function setAnalyticsCategory(catKey) {
   if (latestAnalyticsData) renderOrderAnalytics();
 }
 
+function syncDropdownOpenDom(wrapId, isOpen) {
+  const wrap = document.getElementById(wrapId);
+  if (wrap) {
+    wrap.classList.toggle("open", isOpen);
+    const btn = wrap.querySelector(".analytics-cat-trigger");
+    if (btn) btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+  }
+}
+
+function syncAllCatPieDishDropdownsDom() {
+  if (typeof document === "undefined" || !document.querySelectorAll) return;
+  document.querySelectorAll(".cat-pie-dish-dropdown").forEach(wrap => {
+    const key = wrap.dataset ? wrap.dataset.catKey : "";
+    const isOpen = analyticsCatPieDishDropdownKey !== null && key === analyticsCatPieDishDropdownKey;
+    wrap.classList.toggle("open", isOpen);
+    const btn = wrap.querySelector(".analytics-cat-trigger");
+    if (btn) btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+  });
+}
+
+function closeAllAnalyticsDropdowns(except) {
+  if (except !== "cat" && analyticsCatDropdownOpen) {
+    analyticsCatDropdownOpen = false;
+    syncDropdownOpenDom("analyticsCatDropdownWrap", false);
+  }
+  if (except !== "catPie" && analyticsCatPieDropdownOpen) {
+    analyticsCatPieDropdownOpen = false;
+    syncDropdownOpenDom("analyticsCatPieDropdownWrap", false);
+  }
+  if (except !== "weekday" && analyticsWeekdayDropdownOpen) {
+    analyticsWeekdayDropdownOpen = false;
+    syncDropdownOpenDom("analyticsWeekdayDropdownWrap", false);
+  }
+  if (except !== "catPieDish" && analyticsCatPieDishDropdownKey !== null) {
+    analyticsCatPieDishDropdownKey = null;
+    syncAllCatPieDishDropdownsDom();
+  }
+}
+
 function toggleAnalyticsCatDropdown(ev) {
   if (ev) ev.stopPropagation();
-  analyticsCatDropdownOpen = !analyticsCatDropdownOpen;
-  const wrap = document.getElementById("analyticsCatDropdownWrap");
-  if (wrap) {
-    wrap.classList.toggle("open", analyticsCatDropdownOpen);
-    const btn = wrap.querySelector(".analytics-cat-trigger");
-    if (btn) btn.setAttribute("aria-expanded", analyticsCatDropdownOpen ? "true" : "false");
-  }
+  const nextOpen = !analyticsCatDropdownOpen;
+  closeAllAnalyticsDropdowns("cat");
+  analyticsCatDropdownOpen = nextOpen;
+  syncDropdownOpenDom("analyticsCatDropdownWrap", analyticsCatDropdownOpen);
 }
 
 function toggleAnalyticsCategoryItem(catKey, checked) {
@@ -886,17 +1046,186 @@ function selectAllAnalyticsCategories(selectAll) {
   if (nextListEl && prevScrollTop > 0) nextListEl.scrollTop = prevScrollTop;
 }
 
+function toggleAnalyticsCatPieDropdown(ev) {
+  if (ev) ev.stopPropagation();
+  const nextOpen = !analyticsCatPieDropdownOpen;
+  closeAllAnalyticsDropdowns("catPie");
+  analyticsCatPieDropdownOpen = nextOpen;
+  syncDropdownOpenDom("analyticsCatPieDropdownWrap", analyticsCatPieDropdownOpen);
+}
+
+function toggleAnalyticsCatPieItem(catKey, checked) {
+  const list = analyticsCatPieAvailableCategories || [];
+  const next = getAnalyticsCatPieSelectedSet(list);
+  if (checked) {
+    next.add(catKey);
+  } else {
+    next.delete(catKey);
+  }
+  analyticsCatPieSelected = next;
+  analyticsCatPieDropdownOpen = true;
+  const listEl = document.getElementById("analyticsCatPieMenuList");
+  const prevScrollTop = listEl ? listEl.scrollTop : 0;
+  if (latestAnalyticsData) renderOrderAnalytics();
+  const nextListEl = document.getElementById("analyticsCatPieMenuList");
+  if (nextListEl && prevScrollTop > 0) nextListEl.scrollTop = prevScrollTop;
+}
+
+function selectAllAnalyticsCatPie(selectAll) {
+  const list = analyticsCatPieAvailableCategories || [];
+  analyticsCatPieSelected = selectAll ? new Set(list.map(c => c.key)) : new Set();
+  analyticsCatPieDropdownOpen = true;
+  const listEl = document.getElementById("analyticsCatPieMenuList");
+  const prevScrollTop = listEl ? listEl.scrollTop : 0;
+  if (latestAnalyticsData) renderOrderAnalytics();
+  const nextListEl = document.getElementById("analyticsCatPieMenuList");
+  if (nextListEl && prevScrollTop > 0) nextListEl.scrollTop = prevScrollTop;
+}
+
+function resetDefaultAnalyticsCatPie() {
+  analyticsCatPieSelected = null;
+  analyticsCatPieDropdownOpen = true;
+  const listEl = document.getElementById("analyticsCatPieMenuList");
+  const prevScrollTop = listEl ? listEl.scrollTop : 0;
+  if (latestAnalyticsData) renderOrderAnalytics();
+  const nextListEl = document.getElementById("analyticsCatPieMenuList");
+  if (nextListEl && prevScrollTop > 0) nextListEl.scrollTop = prevScrollTop;
+}
+
+function toggleAnalyticsWeekdayDropdown(ev) {
+  if (ev) ev.stopPropagation();
+  const nextOpen = !analyticsWeekdayDropdownOpen;
+  closeAllAnalyticsDropdowns("weekday");
+  analyticsWeekdayDropdownOpen = nextOpen;
+  syncDropdownOpenDom("analyticsWeekdayDropdownWrap", analyticsWeekdayDropdownOpen);
+}
+
+function toggleAnalyticsWeekdayItem(dow, checked) {
+  const d = Number(dow);
+  if (!(d >= 1 && d <= 7)) return;
+  const next = getAnalyticsWeekdaySelectedSet();
+  if (checked) {
+    next.add(d);
+  } else {
+    next.delete(d);
+  }
+  analyticsSelectedWeekdays = next.size === 7 ? null : next;
+  analyticsWeekdayDropdownOpen = true;
+  if (latestAnalyticsData) renderOrderAnalytics();
+}
+
+function selectAnalyticsWeekdaysPreset(mode) {
+  if (mode === "all") {
+    analyticsSelectedWeekdays = null;
+  } else if (mode === "workday") {
+    analyticsSelectedWeekdays = new Set([1, 2, 3, 4, 5]);
+  } else if (mode === "weekend") {
+    analyticsSelectedWeekdays = new Set([6, 7]);
+  } else {
+    analyticsSelectedWeekdays = new Set();
+  }
+  analyticsWeekdayDropdownOpen = true;
+  if (latestAnalyticsData) renderOrderAnalytics();
+}
+
+function toggleAnalyticsCatPieDishDropdown(ev, catKey) {
+  if (ev) ev.stopPropagation();
+  const key = String(catKey || "");
+  const nextKey = analyticsCatPieDishDropdownKey === key ? null : key;
+  closeAllAnalyticsDropdowns("catPieDish");
+  analyticsCatPieDishDropdownKey = nextKey;
+  syncAllCatPieDishDropdownsDom();
+}
+
+function findCatPieDishListEl(catKey) {
+  if (typeof document === "undefined" || !document.querySelectorAll) return null;
+  const wraps = document.querySelectorAll(".cat-pie-dish-dropdown");
+  for (let i = 0; i < wraps.length; i++) {
+    if (wraps[i].dataset && wraps[i].dataset.catKey === catKey) {
+      return wraps[i].querySelector(".analytics-cat-list");
+    }
+  }
+  return null;
+}
+
+function toggleAnalyticsCatPieDishItem(catKey, dishKey, checked) {
+  const key = String(catKey || "");
+  const dKey = String(dishKey || "");
+  if (!key || !dKey) return;
+  const excluded = getAnalyticsCatPieExcludedSet(key);
+  if (checked) {
+    excluded.delete(dKey);
+  } else {
+    excluded.add(dKey);
+  }
+  if (excluded.size === 0) {
+    analyticsCatPieExcludedDishes.delete(key);
+  } else {
+    analyticsCatPieExcludedDishes.set(key, excluded);
+  }
+  analyticsCatPieDishDropdownKey = key;
+  const prevList = findCatPieDishListEl(key);
+  const prevScrollTop = prevList ? prevList.scrollTop : 0;
+  if (latestAnalyticsData) renderOrderAnalytics();
+  const nextList = findCatPieDishListEl(key);
+  if (nextList && prevScrollTop > 0) nextList.scrollTop = prevScrollTop;
+}
+
+function selectAllAnalyticsCatPieDishes(catKey, includeAll) {
+  const key = String(catKey || "");
+  if (!key) return;
+  if (includeAll) {
+    analyticsCatPieExcludedDishes.delete(key);
+  } else {
+    const rawDishes = latestAnalyticsData && Array.isArray(latestAnalyticsData.dish_stats) ? latestAnalyticsData.dish_stats : [];
+    const { allDishes } = buildAnalyticsDishCategories(rawDishes);
+    const allKeys = allDishes
+      .filter(d => getStatDishCategoryKey(d) === key && Number(d.qty || 0) > 0)
+      .map(getStatDishKey);
+    analyticsCatPieExcludedDishes.set(key, new Set(allKeys));
+  }
+  analyticsCatPieDishDropdownKey = key;
+  const prevList = findCatPieDishListEl(key);
+  const prevScrollTop = prevList ? prevList.scrollTop : 0;
+  if (latestAnalyticsData) renderOrderAnalytics();
+  const nextList = findCatPieDishListEl(key);
+  if (nextList && prevScrollTop > 0) nextList.scrollTop = prevScrollTop;
+}
+
 if (typeof document !== "undefined" && !window.__analyticsCatDropdownOutsideBound) {
   window.__analyticsCatDropdownOutsideBound = true;
   document.addEventListener("click", (ev) => {
-    if (!analyticsCatDropdownOpen) return;
-    const wrap = document.getElementById("analyticsCatDropdownWrap");
-    if (!wrap || !wrap.contains(ev.target)) {
-      analyticsCatDropdownOpen = false;
-      if (wrap) {
-        wrap.classList.remove("open");
-        const btn = wrap.querySelector(".analytics-cat-trigger");
-        if (btn) btn.setAttribute("aria-expanded", "false");
+    if (analyticsCatDropdownOpen) {
+      const wrap = document.getElementById("analyticsCatDropdownWrap");
+      if (!wrap || !wrap.contains(ev.target)) {
+        analyticsCatDropdownOpen = false;
+        syncDropdownOpenDom("analyticsCatDropdownWrap", false);
+      }
+    }
+    if (analyticsCatPieDropdownOpen) {
+      const wrap = document.getElementById("analyticsCatPieDropdownWrap");
+      if (!wrap || !wrap.contains(ev.target)) {
+        analyticsCatPieDropdownOpen = false;
+        syncDropdownOpenDom("analyticsCatPieDropdownWrap", false);
+      }
+    }
+    if (analyticsWeekdayDropdownOpen) {
+      const wrap = document.getElementById("analyticsWeekdayDropdownWrap");
+      if (!wrap || !wrap.contains(ev.target)) {
+        analyticsWeekdayDropdownOpen = false;
+        syncDropdownOpenDom("analyticsWeekdayDropdownWrap", false);
+      }
+    }
+    if (analyticsCatPieDishDropdownKey !== null) {
+      let insideOpen = false;
+      if (document.querySelectorAll) {
+        document.querySelectorAll(".cat-pie-dish-dropdown.open").forEach(w => {
+          if (w.contains(ev.target)) insideOpen = true;
+        });
+      }
+      if (!insideOpen) {
+        analyticsCatPieDishDropdownKey = null;
+        syncAllCatPieDishDropdownsDom();
       }
     }
   });
@@ -937,7 +1266,7 @@ async function loadOrderAnalytics(daysOverride, opts = {}) {
         bodyEl.innerHTML = `
           <div class="panel-card" style="border-color:#F59E0B;background:#FFFBEB;">
             <h3>${pencilIcon('chart-bar')} 尚未开启永久统计分析库表</h3>
-            <p style="font-size:13px;color:#78350F;line-height:1.6;">请在 Supabase Dashboard → <b>SQL Editor</b> 执行最新升级脚本 <code>supabase_upgrade_v47_realtime_analytics.sql</code>，即可启用「含今日实时订单的菜品/客流分析」。</p>
+            <p style="font-size:13px;color:#78350F;line-height:1.6;">请在 Supabase Dashboard → <b>SQL Editor</b> 执行最新升级脚本 <code>supabase_upgrade_v48_analytics_dow_and_retention.sql</code>，即可启用「永久保留历史统计 + 今日实时更新 + 按星期筛选波峰波谷」。</p>
           </div>
         `;
       }
@@ -1020,10 +1349,75 @@ function renderWeekdayBarChart(weekdayStats) {
   `;
 }
 
-function renderHourlyWaveChart(hourlyStats) {
-  const list = Array.isArray(hourlyStats) && hourlyStats.length > 0 ? hourlyStats : [];
+function formatAnalyticsWeekdayLabel(selectedSet) {
+  const arr = [1, 2, 3, 4, 5, 6, 7].filter(d => selectedSet.has(d));
+  if (arr.length === 7) return "全部星期（周一~周日）";
+  if (arr.length === 0) return "未选择星期（0/7）";
+  if (arr.length === 5 && arr.every((d, i) => d === i + 1)) return "工作日（周一~周五）";
+  if (arr.length === 2 && arr[0] === 6 && arr[1] === 7) return "周末（周六、周日）";
+  if (arr.length <= 3) return `已选：${arr.map(d => ANALYTICS_WEEKDAY_LABELS[d]).join("、")}`;
+  return `已选 ${arr.length}/7 天（${arr.slice(0, 2).map(d => ANALYTICS_WEEKDAY_LABELS[d]).join("、")}等）`;
+}
+
+function renderHourlyWaveChart(hourlyStats, hourlyByDow) {
+  const hasDowData = Array.isArray(hourlyByDow) && hourlyByDow.length > 0;
+  const selectedSet = getAnalyticsWeekdaySelectedSet();
+  const selectedArr = [1, 2, 3, 4, 5, 6, 7].filter(d => selectedSet.has(d));
+  let list = [];
+  let scopeNoteHtml = "";
+
+  if (hasDowData) {
+    if (selectedArr.length === 0) {
+      return `<p style="color:#64748b;font-size:13px;padding:14px 0;text-align:center;">请在右上角勾选至少一个星期（周一~周日）以查看对应时段的波峰波谷</p>`;
+    }
+    const dowMap = new Map();
+    hourlyByDow.forEach(item => {
+      const dow = Number(item && item.dow);
+      if (dow >= 1 && dow <= 7) dowMap.set(dow, item);
+    });
+    let selectedDaysCount = 0;
+    const hourAggMap = new Map();
+    selectedArr.forEach(dow => {
+      const row = dowMap.get(dow);
+      if (!row) return;
+      selectedDaysCount += Number(row.days_count || 0);
+      const hours = Array.isArray(row.hours) ? row.hours : [];
+      hours.forEach(h => {
+        const hr = Number(h.hour);
+        if (!Number.isFinite(hr)) return;
+        if (!hourAggMap.has(hr)) hourAggMap.set(hr, { hour: hr, total_orders: 0, total_revenue: 0 });
+        const acc = hourAggMap.get(hr);
+        acc.total_orders += Number(h.total_orders || 0);
+        acc.total_revenue += Number(h.total_revenue || 0);
+      });
+    });
+
+    const scopeNames = selectedArr.length === 7
+      ? "周一~周日"
+      : selectedArr.map(d => ANALYTICS_WEEKDAY_LABELS[d]).join("、");
+
+    if (selectedDaysCount <= 0) {
+      return `<p style="color:#64748b;font-size:13px;padding:14px 0;text-align:center;">所选星期（${escHtml(scopeNames)}）在当前统计周期内暂无营业数据</p>`;
+    }
+
+    list = Array.from(hourAggMap.values())
+      .sort((a, b) => a.hour - b.hour)
+      .map(x => ({
+        hour: x.hour,
+        total_orders: x.total_orders,
+        total_revenue: x.total_revenue,
+        avg_orders: Number((x.total_orders / selectedDaysCount).toFixed(2)),
+        avg_revenue: Math.round(x.total_revenue / selectedDaysCount)
+      }));
+
+    scopeNoteHtml = `<div class="hourly-scope-note">当前展示：<b>${escHtml(scopeNames)}</b>（共 <b>${selectedDaysCount}</b> 个有效营业日均值，按莫斯科时间 MSK 分时统计）</div>`;
+  } else {
+    list = Array.isArray(hourlyStats) && hourlyStats.length > 0 ? hourlyStats : [];
+    scopeNoteHtml = `<div class="hourly-scope-note is-warn">当前数据库尚未执行 <code>supabase_upgrade_v48_analytics_dow_and_retention.sql</code>，暂显示全周汇总；执行后即可按周一~周日多选分开查看波峰波谷。</div>`;
+  }
+
   if (list.length === 0) {
-    return `<p style="color:#64748b;font-size:13px;padding:12px 0;">暂无时段分布数据</p>`;
+    return `${scopeNoteHtml}<p style="color:#64748b;font-size:13px;padding:12px 0;">暂无时段分布数据</p>`;
   }
   const isRev = analyticsHourMetric === "revenue";
   const vals = list.map(x => Number(isRev ? (x.avg_revenue || 0) : (x.avg_orders || 0)));
@@ -1060,7 +1454,7 @@ function renderHourlyWaveChart(hourlyStats) {
     const isPeak = peakVal > 0 && p.v === peakVal;
     dotsAndLabels += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isPeak ? 5 : 3.5}" fill="${isPeak ? '#DC2626' : '#C86D14'}" stroke="#fff" stroke-width="1.5"/>`;
     if (isPeak && p.v > 0) {
-      dotsAndLabels += `<text x="${p.x.toFixed(1)}" y="${Math.max(14, p.y - 9).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="800" fill="#DC2626">🔥${p.v}${isRev ? '₽' : '单'}</text>`;
+      dotsAndLabels += `<text x="${p.x.toFixed(1)}" y="${Math.max(14, p.y - 9).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="800" fill="#DC2626">峰值 ${p.v}${isRev ? '₽' : '单'}</text>`;
     }
     if (n <= 15 || idx % 2 === 0 || idx === n - 1) {
       dotsAndLabels += `<text x="${p.x.toFixed(1)}" y="${padT + chartH + 18}" text-anchor="middle" font-size="11" fill="#5C432D">${p.hour}时</text>`;
@@ -1068,6 +1462,7 @@ function renderHourlyWaveChart(hourlyStats) {
   });
 
   return `
+    ${scopeNoteHtml}
     <div class="chart-svg-wrap">
       <svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:640px;height:auto;display:block;margin:0 auto;">
         ${gridSvg}
@@ -1080,27 +1475,7 @@ function renderHourlyWaveChart(hourlyStats) {
 }
 
 function renderDishPieAndRankings(dishStats) {
-  const rawDishes = Array.isArray(dishStats) ? dishStats : [];
-  const excludedCount = rawDishes.filter(d => d.include_in_stats === false).length;
-  const allDishes = rawDishes.filter(d => d.include_in_stats !== false);
-  const getStatCatKey = (d) => String(d.category_zh || "").trim() || String(d.category_ru || "").trim() || "Другое";
-  const catMap = new Map();
-  allDishes.forEach(d => {
-    const key = getStatCatKey(d);
-    if (!catMap.has(key)) {
-      const ru = String(d.category_ru || "").trim();
-      const shortLabel = String(d.category_zh || "").trim() || key;
-      catMap.set(key, {
-        key,
-        shortLabel,
-        label: d.category_zh ? (ru && ru !== key ? `${d.category_zh} / ${ru}` : d.category_zh) : key,
-        qty: 0
-      });
-    }
-    catMap.get(key).qty += Number(d.qty || 0);
-  });
-  const categories = Array.from(catMap.values()).sort((a, b) => (b.qty - a.qty) || a.label.localeCompare(b.label, "zh-CN"));
-  const allCatKeys = categories.map(c => c.key);
+  const { excludedCount, allDishes, catMap, categories, allCatKeys } = buildAnalyticsDishCategories(dishStats);
   analyticsAvailableCategoryKeys = allCatKeys;
 
   const selectedSet = getAnalyticsSelectedSet(allCatKeys);
@@ -1113,7 +1488,7 @@ function renderDishPieAndRankings(dishStats) {
   const singleSelectedKey = selectedCount === 1 ? Array.from(selectedSet)[0] : null;
   const scopedDishes = selectedCount === 0
     ? []
-    : allDishes.filter(d => selectedSet.has(getStatCatKey(d)));
+    : allDishes.filter(d => selectedSet.has(getStatDishCategoryKey(d)));
 
   let rawSlices = [];
   if (selectedCount === 0) {
@@ -1127,7 +1502,7 @@ function renderDishPieAndRankings(dishStats) {
     const catTotals = new Map();
     scopedDishes.forEach(d => {
       if (Number(d.qty || 0) <= 0) return;
-      const key = getStatCatKey(d);
+      const key = getStatDishCategoryKey(d);
       const label = String(d.category_zh || "").trim() || key;
       if (!catTotals.has(key)) catTotals.set(key, { label, qty: 0, revenue: 0 });
       const row = catTotals.get(key);
@@ -1150,36 +1525,16 @@ function renderDishPieAndRankings(dishStats) {
     slices = top6;
   }
 
-  const palette = ["#C86D14", "#EA580C", "#F59E0B", "#16A34A", "#0EA5E9", "#8B5CF6", "#94A3B8"];
-  const cx = 104, cy = 104, r = 86, innerR = 46;
-  let pieSvg = "";
-  if (selectedCount === 0) {
-    pieSvg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#F3EAE0"/><circle cx="${cx}" cy="${cy}" r="${innerR}" fill="#fff"/><text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="12" fill="#9A8470">未选系列</text>`;
-  } else if (totalSoldQty <= 0 || slices.length === 0) {
-    pieSvg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#F3EAE0"/><circle cx="${cx}" cy="${cy}" r="${innerR}" fill="#fff"/><text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="12" fill="#9A8470">暂无销量</text>`;
-  } else if (slices.length === 1) {
-    pieSvg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${palette[0]}"/><circle cx="${cx}" cy="${cy}" r="${innerR}" fill="#fff"/><text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="13" font-weight="800" fill="#2C1E14">${totalSoldQty}份</text>`;
-  } else {
-    let angle = -Math.PI / 2;
-    slices.forEach((sl, idx) => {
-      const frac = sl.qty / totalSoldQty;
-      const nextAngle = angle + frac * Math.PI * 2;
-      const largeArc = frac > 0.5 ? 1 : 0;
-      const x1 = cx + r * Math.cos(angle);
-      const y1 = cy + r * Math.sin(angle);
-      const x2 = cx + r * Math.cos(nextAngle);
-      const y2 = cy + r * Math.sin(nextAngle);
-      const ix1 = cx + innerR * Math.cos(nextAngle);
-      const iy1 = cy + innerR * Math.sin(nextAngle);
-      const ix2 = cx + innerR * Math.cos(angle);
-      const iy2 = cy + innerR * Math.sin(angle);
-      const d = `M${x1.toFixed(2)},${y1.toFixed(2)} A${r},${r} 0 ${largeArc},1 ${x2.toFixed(2)},${y2.toFixed(2)} L${ix1.toFixed(2)},${iy1.toFixed(2)} A${innerR},${innerR} 0 ${largeArc},0 ${ix2.toFixed(2)},${iy2.toFixed(2)} Z`;
-      pieSvg += `<path d="${d}" fill="${palette[idx % palette.length]}" stroke="#fff" stroke-width="1.5"/>`;
-      angle = nextAngle;
-    });
-    pieSvg += `<text x="${cx}" y="${cy - 2}" text-anchor="middle" font-size="11" fill="#786452">总销量</text>`;
-    pieSvg += `<text x="${cx}" y="${cy + 14}" text-anchor="middle" font-size="14" font-weight="800" fill="#2C1E14">${totalSoldQty} 份</text>`;
-  }
+  const palette = ANALYTICS_PIE_PALETTE;
+  const pieSvg = buildDonutPieSvg(slices, totalSoldQty, palette, {
+    cx: 104,
+    cy: 104,
+    r: 86,
+    innerR: 46,
+    forceEmptyText: selectedCount === 0 ? "未选系列" : "",
+    emptyText: "暂无销量",
+    centerTitle: "总销量"
+  });
 
   const legendHtml = slices.length > 0
     ? slices.map((sl, idx) => {
@@ -1290,6 +1645,197 @@ function renderDishPieAndRankings(dishStats) {
   `;
 }
 
+function renderCategoryBreakdownPies(dishStats) {
+  const { allDishes, categories } = buildAnalyticsDishCategories(dishStats);
+  analyticsCatPieAvailableCategories = categories.map(c => ({ key: c.key, shortLabel: c.shortLabel }));
+
+  const selectedSet = getAnalyticsCatPieSelectedSet(categories);
+  if (analyticsCatPieSelected !== null) {
+    analyticsCatPieSelected = selectedSet;
+  }
+
+  const totalCatCount = categories.length;
+  const selectedCategories = categories.filter(c => selectedSet.has(c.key));
+  const selectedCount = selectedCategories.length;
+  const isAllSelected = totalCatCount > 0 && selectedCount === totalCatCount;
+
+  let triggerLabel = "默认：黄焖、炒菜/凉菜";
+  if (totalCatCount === 0) {
+    triggerLabel = "暂无可选系列";
+  } else if (isAllSelected) {
+    triggerLabel = `全部系列（已选 ${totalCatCount}/${totalCatCount}）`;
+  } else if (selectedCount === 0) {
+    triggerLabel = `未选择系列（0/${totalCatCount}）`;
+  } else if (selectedCount <= 2) {
+    triggerLabel = `已选：${selectedCategories.map(c => c.shortLabel).join("、")}`;
+  } else {
+    triggerLabel = `已选 ${selectedCount}/${totalCatCount} 个系列`;
+  }
+
+  const chevronSvg = `<svg class="ui-ico sm analytics-cat-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
+  const dropdownItemsHtml = categories.length > 0
+    ? categories.map(c => {
+        const checked = selectedSet.has(c.key);
+        return `
+          <label class="analytics-cat-item${checked ? " is-checked" : ""}">
+            <input type="checkbox" data-cat-key="${escHtml(c.key)}" ${checked ? "checked" : ""} onchange="toggleAnalyticsCatPieItem(this.dataset.catKey, this.checked)" />
+            <span class="analytics-cat-item-name">${escHtml(c.label)}</span>
+            <span class="analytics-cat-item-qty">${c.qty}份</span>
+          </label>
+        `;
+      }).join("")
+    : `<div style="padding:12px;text-align:center;color:#9A8470;font-size:12.5px;">暂无可选系列</div>`;
+
+  const palette = ANALYTICS_PIE_PALETTE;
+  const cardsHtml = selectedCount === 0
+    ? `<div class="cat-pie-empty">请在右上角下拉菜单勾选需要进行单品销量饼图分析的菜品系列</div>`
+    : `<div class="cat-pie-grid">${selectedCategories.map(cat => {
+        const allCatDishes = allDishes
+          .filter(d => getStatDishCategoryKey(d) === cat.key && Number(d.qty || 0) > 0)
+          .map(d => ({
+            dishKey: getStatDishKey(d),
+            label: d.name_zh || d.name_ru || "菜品",
+            qty: Number(d.qty || 0),
+            revenue: Number(d.revenue || 0)
+          }))
+          .sort((a, b) => (b.qty - a.qty) || (b.revenue - a.revenue));
+
+        const excludedSet = getAnalyticsCatPieExcludedSet(cat.key);
+        const activeCatDishes = allCatDishes.filter(d => !excludedSet.has(d.dishKey));
+        const totalDishCount = allCatDishes.length;
+        const includedDishCount = activeCatDishes.length;
+        const excludedDishCount = totalDishCount - includedDishCount;
+        const isDishMenuOpen = analyticsCatPieDishDropdownKey === cat.key;
+
+        const catTotalQty = activeCatDishes.reduce((s, x) => s + x.qty, 0);
+        const catTotalRev = activeCatDishes.reduce((s, x) => s + x.revenue, 0);
+        let slices = activeCatDishes;
+        if (activeCatDishes.length > 8) {
+          const top7 = activeCatDishes.slice(0, 7);
+          const rest = activeCatDishes.slice(7);
+          top7.push({
+            label: `其他 (${rest.length} 道)`,
+            qty: rest.reduce((s, x) => s + x.qty, 0),
+            revenue: rest.reduce((s, x) => s + x.revenue, 0)
+          });
+          slices = top7;
+        }
+
+        const pieSvg = buildDonutPieSvg(slices, catTotalQty, palette, {
+          cx: 90,
+          cy: 90,
+          r: 74,
+          innerR: 40,
+          forceEmptyText: totalDishCount > 0 && includedDishCount === 0 ? "已全部排除" : "",
+          emptyText: "暂无销量",
+          centerTitle: "系列销量"
+        });
+
+        const legendHtml = slices.length > 0
+          ? slices.map((sl, idx) => {
+              const pct = catTotalQty > 0 ? ((sl.qty / catTotalQty) * 100).toFixed(1) : "0.0";
+              return `
+                <div class="pie-legend-row">
+                  <div style="display:flex;align-items:center;gap:7px;min-width:0;">
+                    <span class="pie-dot" style="background:${palette[idx % palette.length]};"></span>
+                    <span style="font-weight:700;color:#2C1E14;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(sl.label)}</span>
+                  </div>
+                  <div style="white-space:nowrap;font-weight:700;color:#5C432D;">${sl.qty}份 (${pct}%) · ${Math.round(sl.revenue)}₽</div>
+                </div>
+              `;
+            }).join("")
+          : `<div style="color:#64748b;font-size:12.5px;">${totalDishCount > 0 && includedDishCount === 0 ? "已排除本系列全部菜品，请在上方下拉菜单重新勾选参与分析的菜品" : "该系列在当前统计周期内暂无已售菜品"}</div>`;
+
+        let dishFilterBtnLabel = "筛选菜品（全部参与）";
+        if (totalDishCount === 0) {
+          dishFilterBtnLabel = "暂无已售菜品";
+        } else if (includedDishCount === 0) {
+          dishFilterBtnLabel = `已全部排除（0/${totalDishCount}）`;
+        } else if (excludedDishCount > 0) {
+          dishFilterBtnLabel = `已排除 ${excludedDishCount} 道菜`;
+        }
+
+        const dishFilterItemsHtml = totalDishCount > 0
+          ? allCatDishes.map(d => {
+              const checked = !excludedSet.has(d.dishKey);
+              return `
+                <label class="analytics-cat-item${checked ? " is-checked" : ""}">
+                  <input type="checkbox" data-cat-key="${escHtml(cat.key)}" data-dish-key="${escHtml(d.dishKey)}" ${checked ? "checked" : ""} onchange="toggleAnalyticsCatPieDishItem(this.dataset.catKey, this.dataset.dishKey, this.checked)" />
+                  <span class="analytics-cat-item-name">${escHtml(d.label)}</span>
+                  <span class="analytics-cat-item-qty">${d.qty}份</span>
+                </label>
+              `;
+            }).join("")
+          : `<div style="padding:12px;text-align:center;color:#9A8470;font-size:12px;">暂无已售菜品</div>`;
+
+        return `
+          <div class="cat-pie-card" data-cat-pie-key="${escHtml(cat.key)}">
+            <div class="cat-pie-card-head">
+              <div class="cat-pie-card-title">${escHtml(cat.label)}</div>
+              <div class="cat-pie-card-controls">
+                <span class="cat-pie-card-meta">${catTotalQty} 份 · ${Math.round(catTotalRev)} ₽</span>
+                ${totalDishCount > 0 ? `
+                  <div class="analytics-cat-dropdown cat-pie-dish-dropdown${isDishMenuOpen ? " open" : ""}" data-cat-key="${escHtml(cat.key)}">
+                    <button type="button" class="analytics-cat-trigger cat-pie-dish-trigger${excludedDishCount > 0 ? " has-excluded" : ""}" data-cat-key="${escHtml(cat.key)}" aria-haspopup="true" aria-expanded="${isDishMenuOpen ? "true" : "false"}" onclick="toggleAnalyticsCatPieDishDropdown(event, this.dataset.catKey)">
+                      <span class="analytics-cat-trigger-text">${escHtml(dishFilterBtnLabel)}</span>
+                      ${chevronSvg}
+                    </button>
+                    <div class="analytics-cat-menu" onclick="event.stopPropagation()">
+                      <div class="analytics-cat-menu-head">
+                        <span>参与 <b>${includedDishCount}</b> / ${totalDishCount} 道</span>
+                        <div class="analytics-cat-menu-actions">
+                          <button type="button" class="analytics-cat-action-btn" data-cat-key="${escHtml(cat.key)}" onclick="selectAllAnalyticsCatPieDishes(this.dataset.catKey, true)">全部参与</button>
+                          <button type="button" class="analytics-cat-action-btn" data-cat-key="${escHtml(cat.key)}" onclick="selectAllAnalyticsCatPieDishes(this.dataset.catKey, false)">清空</button>
+                        </div>
+                      </div>
+                      <div class="analytics-cat-list">
+                        ${dishFilterItemsHtml}
+                      </div>
+                      <div class="analytics-cat-menu-foot">取消勾选某道菜即可将其排除出本系列饼图分析</div>
+                    </div>
+                  </div>
+                ` : ""}
+              </div>
+            </div>
+            <div class="cat-pie-card-body">
+              <svg viewBox="0 0 180 180" width="164" height="164" style="flex-shrink:0;">${pieSvg}</svg>
+              <div class="cat-pie-legend">${legendHtml}</div>
+            </div>
+          </div>
+        `;
+      }).join("")}</div>`;
+
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px;">
+      <div>
+        <h3 style="margin:0;">${pencilIcon('pie-chart')} 各菜品系列单品销量占比</h3>
+        <div style="font-size:12px;color:#786452;margin-top:3px;">针对勾选的系列各自生成独立饼图，直观查看系列内每道菜的销量分布（默认仅分析「黄焖」「炒菜/凉菜」）</div>
+      </div>
+      <div id="analyticsCatPieDropdownWrap" class="analytics-cat-dropdown${analyticsCatPieDropdownOpen ? " open" : ""}">
+        <button type="button" class="analytics-cat-trigger" aria-haspopup="true" aria-expanded="${analyticsCatPieDropdownOpen ? "true" : "false"}" onclick="toggleAnalyticsCatPieDropdown(event)">
+          <span class="analytics-cat-trigger-text">${escHtml(triggerLabel)}</span>
+          ${chevronSvg}
+        </button>
+        <div class="analytics-cat-menu" onclick="event.stopPropagation()">
+          <div class="analytics-cat-menu-head">
+            <span>已选 <b>${selectedCount}</b> / ${totalCatCount} 项</span>
+            <div class="analytics-cat-menu-actions">
+              <button type="button" class="analytics-cat-action-btn" onclick="resetDefaultAnalyticsCatPie()">默认</button>
+              <button type="button" class="analytics-cat-action-btn" onclick="selectAllAnalyticsCatPie(true)">全选</button>
+              <button type="button" class="analytics-cat-action-btn" onclick="selectAllAnalyticsCatPie(false)">清空</button>
+            </div>
+          </div>
+          <div id="analyticsCatPieMenuList" class="analytics-cat-list">
+            ${dropdownItemsHtml}
+          </div>
+          <div class="analytics-cat-menu-foot">勾选的系列将在下方各自生成独立饼图；默认仅分析「黄焖」「炒菜/凉菜」</div>
+        </div>
+      </div>
+    </div>
+    ${cardsHtml}
+  `;
+}
+
 function renderOrderAnalytics() {
   const bodyEl = document.getElementById("analyticsBody");
   if (!bodyEl || !latestAnalyticsData) return;
@@ -1303,19 +1849,44 @@ function renderOrderAnalytics() {
 
   const closedDays = Number(s.closed_days || 0);
   const includesToday = s.includes_today === true;
+  const rawRetentionDays = Number(s.raw_order_retention_days || 30);
   const avgDailyOrders = closedDays > 0 ? (Number(s.total_orders || 0) / closedDays).toFixed(1) : "0.0";
   const canProfit = typeof hasPerm === "function" ? hasPerm("accounting_view_profit") : true;
+  const retentionBadge = `本页全部统计已按日永久归档留存，不受近 ${rawRetentionDays} 天原始客单明细过期清理影响`;
   const emptyDayNote = closedDays === 0
-    ? `<div style="margin-top:8px;font-size:12px;color:#B45309;font-weight:600;">${pencilIcon('lightbulb', true)} 说明：当前统计周期内暂无有效订单，产生新订单后将随时实时更新${includesToday ? "" : "（如刚升级前端，请先在 Supabase SQL Editor 执行 v47 脚本以纳入今日实时数据）"}。</div>`
+    ? `<div style="margin-top:8px;font-size:12px;color:#B45309;font-weight:600;">${pencilIcon('lightbulb', true)} 说明：当前统计周期内暂无有效订单，产生新订单后将随时实时更新（${retentionBadge}${includesToday ? "" : "；请先在 Supabase SQL Editor 执行 v48 脚本以启用今日实时汇总与按星期分析"}）。</div>`
     : includesToday
-      ? `<div style="margin-top:6px;font-size:12px;color:#786452;">统计周期：${escHtml(s.start_date || "-")} ~ ${escHtml(s.end_date || "-")}（共 ${closedDays} 天，<b>已含今日实时订单</b>，随时更新；已排除取消单与测试单）</div>`
-      : `<div style="margin-top:6px;font-size:12px;color:#B45309;">统计周期：${escHtml(s.start_date || "-")} ~ ${escHtml(s.end_date || "-")}（共 ${closedDays} 天；当前数据库尚未执行 <code>supabase_upgrade_v47_realtime_analytics.sql</code>，执行后即可随时纳入今日实时订单）</div>`;
+      ? `<div style="margin-top:6px;font-size:12px;color:#786452;">统计周期：${escHtml(s.start_date || "-")} ~ ${escHtml(s.end_date || "-")}（共 ${closedDays} 天，<b>已含今日实时订单</b>，随时更新；已排除取消单与测试单；${retentionBadge}）</div>`
+      : `<div style="margin-top:6px;font-size:12px;color:#B45309;">统计周期：${escHtml(s.start_date || "-")} ~ ${escHtml(s.end_date || "-")}（共 ${closedDays} 天；当前数据库尚未执行 <code>supabase_upgrade_v48_analytics_dow_and_retention.sql</code>，执行后即可随时纳入今日实时订单并按星期分开查看波峰波谷）</div>`;
+
+  const selectedWeekdays = getAnalyticsWeekdaySelectedSet();
+  const weekdayTriggerLabel = formatAnalyticsWeekdayLabel(selectedWeekdays);
+  const dowDaysMap = new Map();
+  const dowSource = Array.isArray(latestAnalyticsData.hourly_by_dow) && latestAnalyticsData.hourly_by_dow.length > 0
+    ? latestAnalyticsData.hourly_by_dow
+    : (Array.isArray(latestAnalyticsData.weekday_stats) ? latestAnalyticsData.weekday_stats : []);
+  dowSource.forEach(item => {
+    const dow = Number(item && item.dow);
+    if (dow >= 1 && dow <= 7) dowDaysMap.set(dow, Number(item.days_count || 0));
+  });
+  const chevronSvg = `<svg class="ui-ico sm analytics-cat-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
+  const weekdayDropdownItemsHtml = [1, 2, 3, 4, 5, 6, 7].map(d => {
+    const checked = selectedWeekdays.has(d);
+    const daysCnt = dowDaysMap.has(d) ? dowDaysMap.get(d) : 0;
+    return `
+      <label class="analytics-cat-item${checked ? " is-checked" : ""}">
+        <input type="checkbox" ${checked ? "checked" : ""} onchange="toggleAnalyticsWeekdayItem(${d}, this.checked)" />
+        <span class="analytics-cat-item-name">${ANALYTICS_WEEKDAY_LABELS[d]}</span>
+        <span class="analytics-cat-item-qty">${daysCnt}天</span>
+      </label>
+    `;
+  }).join("");
 
   bodyEl.innerHTML = `
     ${canProfit ? `
       <div class="panel-card" style="background:#FFFBF4;border:1.5px solid #E5C9A8;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
         <div style="font-size:12.5px;color:#5C432D;">
-          ${pencilIcon('chart-bar', true)} <b>日均营业额（周一~周日）、客单价深度分析、各项支出占营收比与净利润率</b>已统一整合至「收支与利润 → 经营利润总表」，本页聚焦前厅时段客流与菜品表现（实时更新）。
+          ${pencilIcon('chart-bar', true)} <b>日均营业额（周一~周日）、客单价深度分析、各项支出占营收比与净利润率</b>已统一整合至「收支与利润 → 经营利润总表」，本页聚焦前厅时段客流与菜品表现（永久留存、实时更新）。
         </div>
         <button type="button" class="btn btn-amber" style="padding:5px 11px;font-size:12px;" onclick="currentFinanceSubTab='profit';switchTab('finance')">前往经营利润总表 ›</button>
       </div>
@@ -1356,16 +1927,43 @@ function renderOrderAnalytics() {
     <div class="panel-card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
         <h3 style="margin:0;">${pencilIcon('trending-up')} 一日波峰波谷（莫斯科时间 MSK）</h3>
-        <div class="filter-pills" style="margin-bottom:0;">
-          <button type="button" class="pill-btn ${analyticsHourMetric === 'orders' ? 'active' : ''}" onclick="setAnalyticsHourMetric('orders')">按日均单量</button>
-          <button type="button" class="pill-btn ${analyticsHourMetric === 'revenue' ? 'active' : ''}" onclick="setAnalyticsHourMetric('revenue')">按日均营业额</button>
+        <div class="hourly-header-controls">
+          <div id="analyticsWeekdayDropdownWrap" class="analytics-cat-dropdown analytics-weekday-dropdown${analyticsWeekdayDropdownOpen ? " open" : ""}">
+            <button type="button" class="analytics-cat-trigger" aria-haspopup="true" aria-expanded="${analyticsWeekdayDropdownOpen ? "true" : "false"}" onclick="toggleAnalyticsWeekdayDropdown(event)">
+              <span class="analytics-cat-trigger-text">${escHtml(weekdayTriggerLabel)}</span>
+              ${chevronSvg}
+            </button>
+            <div class="analytics-cat-menu" onclick="event.stopPropagation()">
+              <div class="analytics-cat-menu-head">
+                <span>已选 <b>${selectedWeekdays.size}</b> / 7 天</span>
+                <div class="analytics-cat-menu-actions">
+                  <button type="button" class="analytics-cat-action-btn" onclick="selectAnalyticsWeekdaysPreset('all')">全选</button>
+                  <button type="button" class="analytics-cat-action-btn" onclick="selectAnalyticsWeekdaysPreset('workday')">工作日</button>
+                  <button type="button" class="analytics-cat-action-btn" onclick="selectAnalyticsWeekdaysPreset('weekend')">周末</button>
+                  <button type="button" class="analytics-cat-action-btn" onclick="selectAnalyticsWeekdaysPreset('none')">清空</button>
+                </div>
+              </div>
+              <div id="analyticsWeekdayMenuList" class="analytics-cat-list">
+                ${weekdayDropdownItemsHtml}
+              </div>
+              <div class="analytics-cat-menu-foot">支持多选周一~周日，自动按所选星期的有效营业天数重算各时段日均值</div>
+            </div>
+          </div>
+          <div class="filter-pills" style="margin-bottom:0;">
+            <button type="button" class="pill-btn ${analyticsHourMetric === 'orders' ? 'active' : ''}" onclick="setAnalyticsHourMetric('orders')">按日均单量</button>
+            <button type="button" class="pill-btn ${analyticsHourMetric === 'revenue' ? 'active' : ''}" onclick="setAnalyticsHourMetric('revenue')">按日均营业额</button>
+          </div>
         </div>
       </div>
-      ${renderHourlyWaveChart(latestAnalyticsData.hourly_stats)}
+      ${renderHourlyWaveChart(latestAnalyticsData.hourly_stats, latestAnalyticsData.hourly_by_dow)}
     </div>
 
     <div class="panel-card">
       ${renderDishPieAndRankings(latestAnalyticsData.dish_stats)}
+    </div>
+
+    <div class="panel-card">
+      ${renderCategoryBreakdownPies(latestAnalyticsData.dish_stats)}
     </div>
   `;
 }
