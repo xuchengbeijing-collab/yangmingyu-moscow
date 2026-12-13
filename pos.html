@@ -18,7 +18,7 @@
     .pos-boot-splash-title{font-size:18px;font-weight:800;letter-spacing:0.06em;color:#4A2511;text-align:center;}
     .pos-boot-splash-hint{font-size:12px;font-weight:600;color:#9A7B64;letter-spacing:0.04em;}
   </style>
-  <link id="posCssLink" rel="stylesheet" href="assets/pos.css?v=20261213_19" />
+  <link id="posCssLink" rel="stylesheet" href="assets/pos.css?v=20261213_20" />
 </head>
 <body class="pos-body">
   <!-- POS 开机迎宾动画（本地缓存秒开，轻触任意处可立即进入收银台） -->
@@ -1523,11 +1523,12 @@
     </div>
   </div>
 
-  <!-- 0ms 本地菜单预渲染：在脚本加载与后台离线自检完成前，先行读取本地缓存菜单支撑点单 -->
+  <!-- 0ms 本地菜单预渲染：在脚本加载与后台离线自检完成前，先行读取本地缓存菜单（含图片与点击兜底）支撑点单 -->
   <script>
     (function () {
       try {
         if (window.__POS_FULL_MENU_RENDERED__) return;
+        window.__POS_EARLY_CLICK_QUEUE__ = window.__POS_EARLY_CLICK_QUEUE__ || [];
         var rawMenu = localStorage.getItem("pos_cache_menu_items");
         if (!rawMenu) return;
         var items = JSON.parse(rawMenu);
@@ -1540,6 +1541,10 @@
           return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
             return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[c];
           });
+        };
+        var safeUrl = function (u) {
+          var s = String(u || "").trim();
+          return /^https?:\/\//i.test(s) ? s : "";
         };
         var getKey = function (it) {
           var zh = String((it && it.category_zh) || "").trim();
@@ -1565,19 +1570,78 @@
         });
         var activeCat = cats.length ? cats[0].key : "";
         var tabsEl = document.getElementById("posCategoryTabs");
-        if (tabsEl && cats.length && !tabsEl.children.length) {
-          tabsEl.innerHTML = cats.map(function (c) {
-            return '<button type="button" class="pos-cat-btn' + (c.key === activeCat ? ' active' : '') + '">' + esc(c.label) + '</button>';
-          }).join("");
-        }
         var gridEl = document.getElementById("posDishGrid");
-        if (gridEl && activeCat && !gridEl.children.length) {
+
+        var renderPrehydrateCats = function () {
+          if (!tabsEl || !cats.length || window.__POS_FULL_MENU_RENDERED__) return;
+          tabsEl.innerHTML = cats.map(function (c) {
+            return '<button type="button" class="pos-cat-btn' + (c.key === activeCat ? ' active' : '') + '" data-cat-key="' + esc(c.key) + '">' + esc(c.label) + '</button>';
+          }).join("");
+        };
+
+        var renderPrehydrateDishes = function () {
+          if (!gridEl || !activeCat || window.__POS_FULL_MENU_RENDERED__) return;
           var filtered = items.filter(function (it) { return getKey(it) === activeCat; });
           gridEl.innerHTML = filtered.map(function (it) {
-            var title = String((it && (it.name_zh || it.name)) || "未命名");
-            var price = Math.round(Number((it && it.price) || 0));
-            return '<div class="pos-dish-card"><div class="pos-dish-card-title">' + esc(title) + '</div><div class="pos-dish-card-price">' + price + ' ₽</div></div>';
+            var id = Number(it && it.id);
+            var isAvail = !it || it.available !== false;
+            var imgUrl = safeUrl(it && it.image_url);
+            var titleZh = String((it && (it.name_zh || it.name)) || "未命名");
+            var titleCompactCls = titleZh.length >= (imgUrl ? 6 : 9) ? " compact" : "";
+            var badgeHtml = !isAvail ? '<span class="dish-card-badge">已售罄</span>' : "";
+            return (
+              '<div class="pos-dish-card' + (isAvail ? "" : " soldout") + '" data-dish-id="' + id + '">' +
+                '<div class="pos-dish-card-top">' +
+                  '<div class="pos-dish-card-titlewrap">' +
+                    '<div class="dish-card-name-zh' + titleCompactCls + '">' + esc(titleZh) + '</div>' +
+                    '<div class="dish-card-name-ru">' + esc((it && it.name) || "") + '</div>' +
+                  '</div>' +
+                  (imgUrl ? '<img class="pos-dish-card-thumb" src="' + esc(imgUrl) + '" alt="" loading="lazy" />' : "") +
+                '</div>' +
+                '<div class="dish-card-footer">' +
+                  '<span class="dish-card-price">' + Number((it && it.price) || 0) + ' ₽</span>' +
+                  '<div class="pos-dish-footer-right">' + badgeHtml + '</div>' +
+                '</div>' +
+              '</div>'
+            );
           }).join("");
+        };
+
+        if (tabsEl && !tabsEl.children.length) renderPrehydrateCats();
+        if (gridEl && !gridEl.children.length) renderPrehydrateDishes();
+
+        if (tabsEl) {
+          tabsEl.addEventListener("click", function (e) {
+            if (window.__POS_FULL_MENU_RENDERED__) return;
+            var btn = e.target && e.target.closest ? e.target.closest(".pos-cat-btn[data-cat-key]") : null;
+            if (!btn) return;
+            var key = btn.getAttribute("data-cat-key");
+            if (!key) return;
+            if (typeof window.handlePosCategoryClick === "function") {
+              window.handlePosCategoryClick(key);
+              return;
+            }
+            activeCat = key;
+            renderPrehydrateCats();
+            renderPrehydrateDishes();
+          });
+        }
+
+        if (gridEl) {
+          gridEl.addEventListener("click", function (e) {
+            if (window.__POS_FULL_MENU_RENDERED__) return;
+            var card = e.target && e.target.closest ? e.target.closest(".pos-dish-card[data-dish-id]") : null;
+            if (!card) return;
+            var dishId = Number(card.getAttribute("data-dish-id"));
+            if (!Number.isFinite(dishId)) return;
+            if (typeof window.handleDishClick === "function") {
+              window.handleDishClick(dishId);
+              return;
+            }
+            window.__POS_EARLY_CLICK_QUEUE__.push(dishId);
+            card.style.outline = "2px solid #D97706";
+            setTimeout(function () { if (card) card.style.outline = ""; }, 260);
+          });
         }
       } catch (e) {}
     })();
@@ -1587,7 +1651,7 @@
   <script defer src="assets/config.js?v=20261212_03"></script>
   <script defer src="assets/receipt-template.js?v=20261213_06"></script>
   <script defer src="assets/feie-wifi-guide.js?v=20261213_07"></script>
-  <script defer src="assets/pos-app.js?v=20261213_19"></script>
+  <script defer src="assets/pos-app.js?v=20261213_20"></script>
   <script>
     (function () {
       var swState = window.__POS_SW_STATE__ = {
