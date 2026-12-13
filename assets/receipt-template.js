@@ -251,7 +251,7 @@
 
     const pushQtyPriceLine = () => {
       if (fc.item_qty === "big") {
-        const gap = Math.max(1, bigColW - getDisplayWidth(qtyRaw) - getDisplayWidth(priceRaw));
+        const gap = Math.max(1, bigColW - strDisplayWidth(qtyRaw) - strDisplayWidth(priceRaw));
         out.push(`<B>${qtyRaw}${" ".repeat(gap)}${priceRaw}</B>`);
       } else if (fc.item_qty === "bold") {
         out.push(`<BOLD>${padLeftWidth(`${qtyStr}${priceStr}`, lineWidth)}</BOLD>`);
