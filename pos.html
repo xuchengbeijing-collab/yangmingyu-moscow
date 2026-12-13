@@ -1208,6 +1208,7 @@
             <button type="button" class="pos-btn-gray" style="height:32px;padding:0 12px;font-size:12px;" onclick="togglePosCategoryStats(editingCatKey, false)">整系列不计统计</button>
             <button type="button" class="pos-btn-gray" style="height:32px;padding:0 12px;font-size:12px;" onclick="togglePosCategoryIndexVisibility(editingCatKey, true)">整系列顾客端可见</button>
             <button type="button" class="pos-btn-gray" style="height:32px;padding:0 12px;font-size:12px;" onclick="togglePosCategoryIndexVisibility(editingCatKey, false)">整系列仅POS可见</button>
+            <button type="button" class="pos-btn-gray" id="btnPosCatSplitRow" style="height:32px;padding:0 12px;font-size:12px;" onclick="togglePosCategorySplitRow(editingCatKey)">每份分行出单：关</button>
           </div>
         </div>
 
@@ -1664,9 +1665,9 @@
 
   <!-- 核心脚本依赖（defer 非阻塞解析，确保开机动画与本地菜单 0ms 呈现） -->
   <script defer src="assets/config.js?v=20261212_03"></script>
-  <script defer src="assets/receipt-template.js?v=20261213_09"></script>
+  <script defer src="assets/receipt-template.js?v=20261213_10"></script>
   <script defer src="assets/feie-wifi-guide.js?v=20261213_07"></script>
-  <script defer src="assets/pos-app.js?v=20261213_24"></script>
+  <script defer src="assets/pos-app.js?v=20261213_25"></script>
   <script>
     (function () {
       var swState = window.__POS_SW_STATE__ = {
