@@ -669,6 +669,10 @@ html, body {
   border-radius: 4px;
 }
 .pos-cat-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 12px 18px;
   min-width: 90px;
   background: #FFFFFF;
@@ -679,6 +683,7 @@ html, body {
   color: #5C432D;
   cursor: pointer;
   text-align: center;
+  white-space: nowrap;
 }
 .pos-cat-btn.active {
   background: #C86D14;
