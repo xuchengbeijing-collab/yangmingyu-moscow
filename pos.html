@@ -10,7 +10,7 @@
   <link rel="manifest" href="pos-manifest.json" />
   <link rel="icon" type="image/png" href="mascot.png" />
   <link rel="apple-touch-icon" href="mascot.png" />
-  <link rel="stylesheet" href="assets/pos.css?v=20261213_11" />
+  <link rel="stylesheet" href="assets/pos.css?v=20261213_14" />
 </head>
 <body class="pos-body">
   <div class="pos-screen" id="posApp">
@@ -185,6 +185,19 @@
         <!-- 菜品平铺触控大方格 -->
         <div class="pos-dish-grid" id="posDishGrid">
           <!-- 动态菜品方块 -->
+        </div>
+
+        <!-- 菜品横向宽滚动控制条（适配触控与鼠标，解决超屏菜品左右滑动） -->
+        <div class="pos-dish-scroll-bar" id="posDishScrollBar" aria-label="菜品横向滚动条">
+          <button type="button" class="pos-dish-scroll-btn" id="posDishScrollLeft" title="向左滑动菜品" aria-label="向左滑动">
+            <svg class="pos-ico" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
+          <div class="pos-dish-scroll-track" id="posDishScrollTrack">
+            <div class="pos-dish-scroll-thumb" id="posDishScrollThumb"></div>
+          </div>
+          <button type="button" class="pos-dish-scroll-btn" id="posDishScrollRight" title="向右滑动菜品" aria-label="向右滑动">
+            <svg class="pos-ico" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></svg>
+          </button>
         </div>
 
         <!-- 4. 底部常驻导航与结账核心条 -->
@@ -1458,7 +1471,7 @@
   <script src="assets/config.js?v=20261212_03"></script>
   <script src="assets/receipt-template.js?v=20261213_06"></script>
   <script src="assets/feie-wifi-guide.js?v=20261213_07"></script>
-  <script src="assets/pos-app.js?v=20261213_09"></script>
+  <script src="assets/pos-app.js?v=20261213_14"></script>
   <script>
     (function () {
       var swState = window.__POS_SW_STATE__ = {
