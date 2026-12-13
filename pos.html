@@ -10,9 +10,57 @@
   <link rel="manifest" href="pos-manifest.json" />
   <link rel="icon" type="image/png" href="mascot.png" />
   <link rel="apple-touch-icon" href="mascot.png" />
-  <link rel="stylesheet" href="assets/pos.css?v=20261213_14" />
+  <style>html,body{background-color:#FBF6EE;}</style>
+  <link rel="stylesheet" href="assets/pos.css?v=20261213_16" />
 </head>
 <body class="pos-body">
+  <!-- POS 开机迎宾动画（本地缓存秒开，轻触任意处可立即进入收银台） -->
+  <div class="pos-boot-splash" id="posBootSplash" role="button" tabindex="0" aria-label="开机动画，轻触立即进入收银台" style="position:fixed;inset:0;z-index:99999;background:#FBF6EE;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;cursor:pointer;user-select:none;opacity:1;transition:opacity 0.36s ease;">
+    <img class="pos-boot-splash-gif" id="posBootSplashGif" src="./%E6%9D%A8%E9%93%AD%E5%AE%87%E9%BB%84%E7%84%96%E9%B8%A1%E5%90%89%E7%A5%A5%E9%B8%A1%E5%BC%80%E5%9C%BA%E5%8A%A8%E7%94%BB.gif" alt="杨铭宇黄焖鸡吉祥鸡开场动画" onerror="this.style.display='none';if(window.dismissPosBootSplash)window.dismissPosBootSplash(true);" />
+    <div class="pos-boot-splash-title">杨铭宇黄焖鸡米饭 · POS 收银系统</div>
+    <div class="pos-boot-splash-hint">轻触任意位置立即进入</div>
+  </div>
+  <script>
+    (function () {
+      window.__POS_BOOT_START_TS__ = Date.now();
+      var dismissed = false;
+      var hideTimer = null;
+      window.dismissPosBootSplash = function (immediate) {
+        if (dismissed) return;
+        dismissed = true;
+        if (hideTimer) {
+          clearTimeout(hideTimer);
+          hideTimer = null;
+        }
+        var el = document.getElementById("posBootSplash");
+        if (!el) return;
+        el.style.pointerEvents = "none";
+        if (immediate) {
+          el.style.display = "none";
+          return;
+        }
+        el.classList.add("is-hiding");
+        el.style.opacity = "0";
+        setTimeout(function () {
+          if (el && el.parentNode) el.style.display = "none";
+        }, 380);
+      };
+      var splashEl = document.getElementById("posBootSplash");
+      if (splashEl) {
+        splashEl.addEventListener("click", function () { window.dismissPosBootSplash(true); });
+        splashEl.addEventListener("touchstart", function () { window.dismissPosBootSplash(true); }, { passive: true });
+        splashEl.addEventListener("keydown", function (e) {
+          if (e.key === "Enter" || e.key === " " || e.key === "Escape") {
+            window.dismissPosBootSplash(true);
+          }
+        });
+      }
+      // 兜底保护：无论脚本或网络状态如何，最长 3.2 秒必定自动关闭，绝不阻塞收银
+      hideTimer = setTimeout(function () {
+        window.dismissPosBootSplash(false);
+      }, 3200);
+    })();
+  </script>
   <div class="pos-screen" id="posApp">
     <!-- 顶部状态信息条 -->
     <header class="pos-top-bar">
@@ -1471,7 +1519,7 @@
   <script src="assets/config.js?v=20261212_03"></script>
   <script src="assets/receipt-template.js?v=20261213_06"></script>
   <script src="assets/feie-wifi-guide.js?v=20261213_07"></script>
-  <script src="assets/pos-app.js?v=20261213_14"></script>
+  <script src="assets/pos-app.js?v=20261213_16"></script>
   <script>
     (function () {
       var swState = window.__POS_SW_STATE__ = {
