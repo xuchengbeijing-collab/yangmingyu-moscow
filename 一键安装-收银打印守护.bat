@@ -142,6 +142,86 @@ function Save-GuardConfig {
   } catch {}
 }
 
+Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue
+if (-not ('Cod8RawPrinter' -as [type])) {
+  try {
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public class Cod8RawPrinter {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public struct DOCINFOW {
+    [MarshalAs(UnmanagedType.LPWStr)] public string pDocName;
+    [MarshalAs(UnmanagedType.LPWStr)] public string pOutputFile;
+    [MarshalAs(UnmanagedType.LPWStr)] public string pDataType;
+  }
+  [DllImport("winspool.drv", EntryPoint = "OpenPrinterW", SetLastError = true, CharSet = CharSet.Unicode)]
+  public static extern bool OpenPrinter(string szPrinter, out IntPtr hPrinter, IntPtr pd);
+  [DllImport("winspool.drv", SetLastError = true)]
+  public static extern bool ClosePrinter(IntPtr hPrinter);
+  [DllImport("winspool.drv", EntryPoint = "StartDocPrinterW", SetLastError = true, CharSet = CharSet.Unicode)]
+  public static extern int StartDocPrinter(IntPtr hPrinter, int level, ref DOCINFOW di);
+  [DllImport("winspool.drv", SetLastError = true)]
+  public static extern bool EndDocPrinter(IntPtr hPrinter);
+  [DllImport("winspool.drv", SetLastError = true)]
+  public static extern bool StartPagePrinter(IntPtr hPrinter);
+  [DllImport("winspool.drv", SetLastError = true)]
+  public static extern bool EndPagePrinter(IntPtr hPrinter);
+  [DllImport("winspool.drv", SetLastError = true)]
+  public static extern bool WritePrinter(IntPtr hPrinter, byte[] pBytes, int dwCount, out int dwWritten);
+  public static bool SendBytes(string printerName, byte[] bytes, out int errCode) {
+    errCode = 0;
+    IntPtr hPrinter;
+    if (!OpenPrinter(printerName, out hPrinter, IntPtr.Zero)) { errCode = Marshal.GetLastWin32Error(); return false; }
+    try {
+      DOCINFOW di = new DOCINFOW { pDocName = "COD8-POS58", pDataType = "RAW" };
+      if (StartDocPrinter(hPrinter, 1, ref di) == 0) { errCode = Marshal.GetLastWin32Error(); return false; }
+      try {
+        if (!StartPagePrinter(hPrinter)) { errCode = Marshal.GetLastWin32Error(); return false; }
+        try {
+          int written = 0;
+          if (!WritePrinter(hPrinter, bytes, bytes.Length, out written)) { errCode = Marshal.GetLastWin32Error(); return false; }
+          return written == bytes.Length;
+        } finally { EndPagePrinter(hPrinter); }
+      } finally { EndDocPrinter(hPrinter); }
+    } finally { ClosePrinter(hPrinter); }
+  }
+}
+"@ -ErrorAction SilentlyContinue
+  } catch {}
+}
+
+function Build-EscPosReceiptBytes($parsedLines, [int]$times) {
+  try { $enc = [System.Text.Encoding]::GetEncoding(936) } catch { $enc = [System.Text.Encoding]::UTF8 }
+  $ms = New-Object System.IO.MemoryStream
+  for ($cp = 1; $cp -le $times; $cp++) {
+    $ms.Write([byte[]](0x1B, 0x40), 0, 2)
+    $ms.Write([byte[]](0x1C, 0x26), 0, 2)
+    foreach ($item in $parsedLines) {
+      $st = $item.style
+      $align = [byte]0
+      $bold = [byte]0
+      $size = [byte]0
+      if ($st -eq 'cb') { $align = 1; $bold = 1; $size = 0x11 }
+      elseif ($st -eq 'b') { $align = 0; $bold = 1; $size = 0x11 }
+      elseif ($st -eq 'c') { $align = 1 }
+      elseif ($st -eq 'bold') { $bold = 1 }
+      elseif ($st -eq 'right') { $align = 2 }
+      $ms.Write([byte[]](0x1B, 0x61, $align), 0, 3)
+      $ms.Write([byte[]](0x1B, 0x45, $bold), 0, 3)
+      $ms.Write([byte[]](0x1D, 0x21, $size), 0, 3)
+      $tx = ([string]$item.text) -replace '₽', 'RUB' -replace 'Ё', 'Е' -replace 'ё', 'е'
+      $b = $enc.GetBytes($tx + "`n")
+      if ($b.Length -gt 0) { $ms.Write($b, 0, $b.Length) }
+    }
+    $ms.Write([byte[]](0x1D, 0x21, 0x00, 0x1B, 0x45, 0x00, 0x1B, 0x61, 0x00), 0, 9)
+    $feed = $enc.GetBytes("`n`n`n`n")
+    $ms.Write($feed, 0, $feed.Length)
+    $ms.Write([byte[]](0x1D, 0x56, 0x42, 0x00), 0, 4)
+  }
+  return $ms.ToArray()
+}
+
 function Send-JsonResponse($res, [int]$statusCode, [string]$jsonText) {
   try {
     $res.StatusCode = $statusCode
@@ -327,8 +407,9 @@ while ($listener.IsListening) {
         ok = $true
         service = 'cod8-feie-guard'
         mode = 'unified-guard'
-        version = '2.1'
+        version = '2.2'
         port = $port
+        local_print_supported = $true
         keepalive_enabled = [bool]($script:keepaliveIp)
         keepalive_ip = $script:keepaliveIp
         keepalive_interval = $script:intervalSec
@@ -376,6 +457,166 @@ while ($listener.IsListening) {
         Send-JsonResponse $res 200 ($respObj | ConvertTo-Json -Compress)
       } catch {
         Send-JsonResponse $res 400 '{"ok":false,"error":"Invalid JSON"}'
+      }
+      continue
+    }
+
+    if ($req.HttpMethod -eq 'GET' -and $path -eq '/printers') {
+      try {
+        Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue
+        $plist = New-Object System.Collections.Generic.List[string]
+        $defPos58 = ''
+        foreach ($pn in [System.Drawing.Printing.PrinterSettings]::InstalledPrinters) {
+          $s = [string]$pn
+          if ($s) {
+            $plist.Add($s)
+            if (-not $defPos58 -and $s -match '(?i)pos\s*58|58\s*mm|xp-?58|gp-?58') { $defPos58 = $s }
+          }
+        }
+        $pObj = [ordered]@{ ok = $true; printers = @($plist); default_pos58 = $defPos58 }
+        Send-JsonResponse $res 200 ($pObj | ConvertTo-Json -Compress)
+      } catch {
+        $errMsg = ($_.Exception.Message -replace '"', "'" -replace '[\r\n]+', ' ')
+        Send-JsonResponse $res 500 ('{"ok":false,"error":"' + $errMsg + '"}')
+      }
+      continue
+    }
+
+    if ($req.HttpMethod -eq 'POST' -and $path -eq '/local-print') {
+      $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
+      $body = $reader.ReadToEnd()
+      $reader.Close()
+      try {
+        $payload = $body | ConvertFrom-Json
+        $reqPrinter = if ($null -ne $payload.printer_name) { ([string]$payload.printer_name).Trim() } else { '' }
+        $rawContent = if ($null -ne $payload.raw_content) { [string]$payload.raw_content } else { '' }
+        $times = if ($null -ne $payload.times) { [Math]::Max(1, [Math]::Min(3, [int]$payload.times)) } else { 1 }
+        $paperW = if ($null -ne $payload.paper_width -and [int]$payload.paper_width -eq 80) { 80 } else { 58 }
+        if (-not $rawContent.Trim()) {
+          Send-JsonResponse $res 400 '{"ok":false,"error":"小票内容为空"}'
+          continue
+        }
+        Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue
+        $installed = @([System.Drawing.Printing.PrinterSettings]::InstalledPrinters | ForEach-Object { [string]$_ })
+        $targetPrinter = ''
+        if ($reqPrinter) {
+          $exact = $installed | Where-Object { $_ -ieq $reqPrinter } | Select-Object -First 1
+          if ($exact) { $targetPrinter = $exact }
+          else {
+            $partial = $installed | Where-Object { $_ -like "*$reqPrinter*" } | Select-Object -First 1
+            if ($partial) { $targetPrinter = $partial }
+          }
+          if (-not $targetPrinter) {
+            Send-JsonResponse $res 404 ('{"ok":false,"error":"未找到本机打印机：' + ($reqPrinter -replace '"', "'") + '"}')
+            continue
+          }
+        } else {
+          $targetPrinter = $installed | Where-Object { $_ -match '(?i)pos\s*58|58\s*mm|xp-?58|gp-?58' } | Select-Object -First 1
+          if (-not $targetPrinter) {
+            Send-JsonResponse $res 404 '{"ok":false,"error":"未检测到本机 POS58 打印机，请在设置中手动选择打印机"}'
+            continue
+          }
+        }
+        $norm = $rawContent -replace '(?i)<BR>', "`n" -replace "`r`n", "`n"
+        $rawLines = @($norm -split "`n")
+        $endIdx = $rawLines.Length - 1
+        while ($endIdx -ge 0 -and -not $rawLines[$endIdx].Trim()) { $endIdx-- }
+        $parsedLines = New-Object System.Collections.Generic.List[object]
+        for ($li = 0; $li -le $endIdx; $li++) {
+          $ln = [string]$rawLines[$li]
+          $st = 'normal'
+          $tx = $ln
+          if ($ln -match '(?i)^<CB>([\s\S]*)</CB>$') { $st = 'cb'; $tx = $Matches[1] }
+          elseif ($ln -match '(?i)^<B>([\s\S]*)</B>$') { $st = 'b'; $tx = $Matches[1] }
+          elseif ($ln -match '(?i)^<C>([\s\S]*)</C>$') { $st = 'c'; $tx = $Matches[1] }
+          elseif ($ln -match '(?i)^<BOLD>([\s\S]*)</BOLD>$') { $st = 'bold'; $tx = $Matches[1] }
+          elseif ($ln -match '(?i)^<RIGHT>([\s\S]*)</RIGHT>$') { $st = 'right'; $tx = $Matches[1] }
+          $tx = $tx -replace '(?i)</?(?:CB|B|C|BOLD|L|W|RIGHT|BR)>', ''
+          $parsedLines.Add([pscustomobject]@{ style = $st; text = $tx })
+        }
+        $rawOk = $false
+        if ('Cod8RawPrinter' -as [type]) {
+          try {
+            $escBytes = Build-EscPosReceiptBytes $parsedLines $times
+            $rawErr = 0
+            $rawOk = [Cod8RawPrinter]::SendBytes($targetPrinter, $escBytes, [ref]$rawErr)
+          } catch { $rawOk = $false }
+        }
+        if ($rawOk) {
+          $okObj = [ordered]@{ ok = $true; printer_name = $targetPrinter; times = $times; via = 'local_pos58_raw' }
+          Send-JsonResponse $res 200 ($okObj | ConvertTo-Json -Compress)
+          continue
+        }
+        if (-not $script:defaultFontName) {
+          $script:defaultFontName = 'NSimSun'
+          $famNames = @([System.Drawing.FontFamily]::Families | ForEach-Object { $_.Name })
+          if ($famNames -notcontains 'NSimSun') {
+            if ($famNames -contains 'SimSun') { $script:defaultFontName = 'SimSun' }
+            else { $script:defaultFontName = 'Microsoft YaHei' }
+          }
+        }
+        $fontName = $script:defaultFontName
+        $fontNormal = New-Object System.Drawing.Font($fontName, 8.5, [System.Drawing.FontStyle]::Regular)
+        $fontBold = New-Object System.Drawing.Font($fontName, 8.5, [System.Drawing.FontStyle]::Bold)
+        $fontBig = New-Object System.Drawing.Font($fontName, 12.5, [System.Drawing.FontStyle]::Bold)
+        $sfLeft = New-Object System.Drawing.StringFormat
+        $sfLeft.Alignment = [System.Drawing.StringAlignment]::Near
+        $sfCenter = New-Object System.Drawing.StringFormat
+        $sfCenter.Alignment = [System.Drawing.StringAlignment]::Center
+        $sfRight = New-Object System.Drawing.StringFormat
+        $sfRight.Alignment = [System.Drawing.StringAlignment]::Far
+        try {
+          for ($cp = 1; $cp -le $times; $cp++) {
+            $doc = New-Object System.Drawing.Printing.PrintDocument
+            $doc.PrinterSettings.PrinterName = $targetPrinter
+            $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
+            $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(2, 2, 4, 4)
+            $state = [pscustomobject]@{ idx = 0; lines = $parsedLines; paperW = $paperW; fn = $fontNormal; fb = $fontBold; fbig = $fontBig; sfl = $sfLeft; sfc = $sfCenter; sfr = $sfRight }
+            $handler = [System.Drawing.Printing.PrintPageEventHandler]{
+              param($sender, $e)
+              $g = $e.Graphics
+              $availW = [float]$e.PageSettings.PrintableArea.Width
+              if ($availW -le 20 -or $availW -gt 400) {
+                $availW = if ($state.paperW -eq 80) { 284.0 } else { 188.0 }
+              }
+              $maxH = [float]$e.PageSettings.PrintableArea.Height
+              if ($maxH -le 50) { $maxH = 1100.0 }
+              $y = [float]2.0
+              while ($state.idx -lt $state.lines.Count) {
+                $item = $state.lines[$state.idx]
+                $f = $state.fn
+                $sf = $state.sfl
+                if ($item.style -eq 'cb') { $f = $state.fbig; $sf = $state.sfc }
+                elseif ($item.style -eq 'b') { $f = $state.fbig; $sf = $state.sfl }
+                elseif ($item.style -eq 'c') { $f = $state.fn; $sf = $state.sfc }
+                elseif ($item.style -eq 'bold') { $f = $state.fb; $sf = $state.sfl }
+                elseif ($item.style -eq 'right') { $f = $state.fn; $sf = $state.sfr }
+                $drawText = if ($item.text) { $item.text } else { ' ' }
+                $sz = $g.MeasureString($drawText, $f, [int][Math]::Floor($availW), $sf)
+                $h = [Math]::Max([float]$f.GetHeight($g), [float]$sz.Height) + 1.5
+                if (($y + $h) -gt ($maxH - 4) -and $y -gt 10) {
+                  $e.HasMorePages = $true
+                  return
+                }
+                $rect = New-Object System.Drawing.RectangleF([float]0.0, [float]$y, [float]$availW, [float]($h + 2.0))
+                $g.DrawString($drawText, $f, [System.Drawing.Brushes]::Black, $rect, $sf)
+                $y += $h
+                $state.idx++
+              }
+              $e.HasMorePages = $false
+            }
+            $doc.add_PrintPage($handler)
+            try { $doc.Print() } finally { $doc.Dispose() }
+          }
+        } finally {
+          $fontNormal.Dispose(); $fontBold.Dispose(); $fontBig.Dispose()
+          $sfLeft.Dispose(); $sfCenter.Dispose(); $sfRight.Dispose()
+        }
+        $okObj = [ordered]@{ ok = $true; printer_name = $targetPrinter; times = $times; via = 'local_pos58' }
+        Send-JsonResponse $res 200 ($okObj | ConvertTo-Json -Compress)
+      } catch {
+        $errMsg = ($_.Exception.Message -replace '"', "'" -replace '[\r\n]+', ' ')
+        Send-JsonResponse $res 500 ('{"ok":false,"error":"本机打印失败：' + $errMsg + '"}')
       }
       continue
     }
@@ -432,7 +673,7 @@ while ($listener.IsListening) {
   }
 }
 '@
-[System.IO.File]::WriteAllText($guardPsPath, $daemonCode, (New-Object System.Text.UTF8Encoding($false)))
+[System.IO.File]::WriteAllText($guardPsPath, $daemonCode, (New-Object System.Text.UTF8Encoding($true)))
 
 # 4. Write silent VBS launcher & register Windows Startup
 Write-Host '[3/5] 正在配置无黑框后台启动与开机自启...' -ForegroundColor Gray
@@ -450,7 +691,7 @@ Start-Process -FilePath 'wscript.exe' -ArgumentList @('//B', '//Nologo', "`"$vbs
 
 Write-Host '[5/5] 正在校验服务状态 (127.0.0.1:19199)...' -ForegroundColor Gray
 $health = $null
-for ($i = 0; $i -lt 15; $i++) {
+for ($i = 0; $i -lt 25; $i++) {
   Start-Sleep -Milliseconds 350
   try {
     $health = Invoke-RestMethod -Uri "http://127.0.0.1:$port/health" -Method Get -TimeoutSec 2

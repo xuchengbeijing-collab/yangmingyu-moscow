@@ -453,21 +453,10 @@
         </div>
 
         <div id="receiptPrintSubSection" style="display:none;">
-          <div class="receipt-sub-nav" role="tablist" aria-label="小票与打印功能切换">
-            <button type="button" class="receipt-sub-btn active" id="btnReceiptSubTemplate" role="tab" aria-selected="true" onclick="switchReceiptPrintPane('template')">
-              <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg>
-              <span>飞鹅小票模板与内容管理（POS 与线上订单实时同步）</span>
-            </button>
-            <button type="button" class="receipt-sub-btn" id="btnReceiptSubPrinter" role="tab" aria-selected="false" onclick="switchReceiptPrintPane('printer')">
-              <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
-              <span>飞鹅打印机状态检测与 Wi-Fi 联网设置（同步至 POS 端）</span>
-            </button>
-          </div>
-
           <div class="panel-card" id="receiptTemplateCard">
-            <h3><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> 飞鹅小票模板与内容管理（POS 与线上订单实时同步）</h3>
+            <h3><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> 热敏小票模板与内容管理（默认 58mm · POS 与线上订单实时同步）</h3>
             <p style="font-size:13px;color:#64748b;margin-bottom:12px;">
-              在此自定义热敏小票的抬头店名、排版顺序与提示文案；保存后存入云端，POS 前台与后台确认收款自动打印均立即生效。
+              在此自定义 58mm 热敏小票的抬头店名、排版顺序与提示文案；保存后存入云端，POS 前台与后台确认收款自动打印均立即生效。
               顾客留了电话会自动显示电话，未留电话则自动隐藏该行；散客自动显示「顾客」，会员自动显示「会员」。
             </p>
 
@@ -488,6 +477,9 @@
               <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{customer_name}}')">顾客名</button>
               <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{customer_phone}}')">顾客电话</button>
               <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{items}}')">菜品明细</button>
+              <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{coupon_discount}}')">优惠券</button>
+              <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{discount}}')">会员折扣</button>
+              <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{member_paid}}')">会员账户支付</button>
               <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{total}}')">实收金额</button>
               <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{payment_method}}')">支付方式</button>
               <button type="button" class="receipt-var-chip" onclick="insertReceiptTemplateToken('{{note}}')">整单备注</button>
@@ -506,23 +498,14 @@
                 <textarea id="receiptTemplateInput" class="receipt-template-textarea" rows="20" spellcheck="false" oninput="renderReceiptTemplatePreview()"></textarea>
                 <div class="receipt-syntax-hint">
                   说明：<code>&lt;CB&gt;...&lt;/CB&gt;</code> 居中放大，<code>&lt;B&gt;...&lt;/B&gt;</code> 放大，<code>&lt;C&gt;...&lt;/C&gt;</code> 居中，<code>&lt;BOLD&gt;...&lt;/BOLD&gt;</code> 加粗。
-                  当订单没有电话、没有备注、无折扣或无打包费时，对应整行会自动隐藏，不会打出空行。
+                  当订单没有电话、没有备注、无折扣、无优惠券、无会员余额支付或无打包费时，对应整行会自动隐藏，不会打出空行。
                 </div>
               </div>
 
               <div class="receipt-preview-col">
                 <div class="receipt-col-head" style="justify-content:space-between;flex-wrap:wrap;gap:6px;">
-                  <span style="display:inline-flex;align-items:center;gap:5px;"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg> 实时小票效果预览（切换模拟样例）</span>
-                  <div style="display:flex;gap:4px;flex-wrap:wrap;">
-                    <button type="button" class="pill-btn active" id="rcptSampleWalkin" style="padding:3px 8px;font-size:11.5px;" onclick="setReceiptPreviewSample('walkin')">散客示例</button>
-                    <button type="button" class="pill-btn" id="rcptSampleMember" style="padding:3px 8px;font-size:11.5px;" onclick="setReceiptPreviewSample('member')">会员+电话</button>
-                    <button type="button" class="pill-btn" id="rcptSampleOnline" style="padding:3px 8px;font-size:11.5px;" onclick="setReceiptPreviewSample('online')">线上外卖</button>
-                    <button type="button" class="pill-btn active" id="rcptWidth58" style="padding:3px 8px;font-size:11.5px;" onclick="setReceiptPreviewWidth(58)">58mm</button>
-                    <button type="button" class="pill-btn" id="rcptWidth80" style="padding:3px 8px;font-size:11.5px;" onclick="setReceiptPreviewWidth(80)">80mm</button>
-                  </div>
-                </div>
-                <div style="font-size:11.5px;color:#64748b;margin:0 0 6px;">
-                  注：上方「散客示例 / 会员+电话 / 线上外卖」仅用于预览和测试打印；真实出票时会自动读取订单实际信息（订单有电话就打印电话，无电话则自动隐藏）。
+                  <span style="display:inline-flex;align-items:center;gap:5px;"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg> 58mm 热敏小票实时预览</span>
+                  <span class="tag" style="background:#FFF7ED;color:#C2410C;border:1px solid #FDBA74;">统一 58mm 规格</span>
                 </div>
                 <div class="receipt-paper-stage">
                   <div id="receiptTemplatePreviewPaper" class="receipt-paper-preview w58"></div>
@@ -532,81 +515,10 @@
 
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;">
               <button type="button" class="btn btn-blue" onclick="saveReceiptTemplateSettings()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg> 保存小票模板</button>
-              <button type="button" class="btn btn-amber" id="btnTestPrintReceiptTemplate" onclick="testPrintReceiptTemplate()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> 按当前预览打印测试小票</button>
+              <button type="button" class="btn btn-amber" id="btnTestPrintReceiptTemplate" onclick="testPrintReceiptTemplate()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> 打印 58mm 测试小票</button>
               <button type="button" class="btn btn-gray" onclick="resetReceiptTemplateToDefault()">恢复默认模板</button>
               <span id="receiptTemplateSaveMsg" style="font-size:13px;color:#16a34a;font-weight:600;"></span>
             </div>
-          </div>
-
-          <div class="panel-card" id="feieWifiSetupCard" style="display:none;margin-bottom:14px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-              <h3 style="margin:0;"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg> 飞鹅打印机状态检测与 Wi-Fi 联网设置（同步至 POS 端）</h3>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button type="button" class="btn btn-gray" id="btnAdminFeieCheckStatus" onclick="checkAdminFeiePrinterStatus()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> 查询在线状态</button>
-                <button type="button" class="btn btn-blue" onclick="openAdminFeieGateway()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg> 打开打印机配网网页</button>
-                <button type="button" class="btn btn-amber" id="btnAdminFeieVerifyOnline" onclick="verifyAdminFeieOnlineAndTest()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg> 验证上线并打测试票</button>
-              </div>
-            </div>
-
-            <div class="feie-admin-wifi-note">
-              <b><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> 配网须知：</b>飞鹅打印机仅支持 <b>2.4GHz Wi-Fi</b>（不支持 5G 频段）。当打印机离线时云端无法远程改 Wi-Fi，需先将当前手机/平板/电脑连接到打印机自身热点（如 <code>Printer_xxxx</code>），再点击「打开打印机配网网页」完成配网；也可直接使用微信「飞鹅云打印」小程序配网。下方仅保存非敏感的 Wi-Fi 名称与网关备忘，<b>不存储 Wi-Fi 密码</b>。
-            </div>
-
-            <div class="form-grid" style="margin-bottom:10px;">
-              <div>
-                <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">门店 2.4G Wi-Fi 名称（仅备忘，同步到 POS 端）</label>
-                <div style="display:flex;gap:6px;">
-                  <input id="adminFeieWifiSsidInput" style="flex:1;min-width:0;" placeholder="例如：YMG_2.4G（方便配网时一键复制）" autocomplete="off" />
-                  <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="copyAdminFeieWifiSsid()">复制</button>
-                </div>
-              </div>
-              <div>
-                <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">打印机配网网页地址（以打印机吐出的小票 IP 为准）</label>
-                <div style="display:flex;gap:6px;">
-                  <input id="adminFeieGatewayInput" style="flex:1;min-width:0;" value="http://10.10.100.254" autocomplete="off" />
-                  <button type="button" class="btn btn-blue" style="padding:6px 12px;font-size:12px;" onclick="saveAdminFeieWifiPrefs()">保存并同步</button>
-                </div>
-                <div class="feie-admin-chip-row">
-                  <button type="button" class="feie-admin-chip" onclick="setAdminFeieGatewayPreset('http://10.10.100.254')">10.10.100.254（常见）</button>
-                  <button type="button" class="feie-admin-chip" onclick="setAdminFeieGatewayPreset('http://192.168.4.1')">192.168.4.1（新款）</button>
-                  <button type="button" class="feie-admin-chip" onclick="copyAdminFeieAdminCred()">复制默认账号 admin</button>
-                </div>
-              </div>
-            </div>
-
-            <ol class="feie-admin-wifi-steps">
-              <li><b>进入配网模式：</b>打印机通电后短按一下「设置」键查看机型说明；再<b>长按「设置」键 5 秒</b>，直到吐出“网页配置模式”小票后松开。</li>
-              <li><b>连接打印机热点：</b>在当前设备的系统 Wi-Fi 列表中，连接以 <code>Printer_</code> 开头的打印机热点（具体热点名与网关 IP 以小票提示为准）。</li>
-              <li><b>网页配置 Wi-Fi：</b>连上热点后点击上方「打开打印机配网网页」，登录（默认账号密码通常为 <code>admin</code> / <code>admin</code>），选择门店 <b>2.4G Wi-Fi</b> 并输入密码保存重启。</li>
-              <li><b>切回门店 Wi-Fi 验证：</b>将本设备切回门店正常 Wi-Fi，等待 10~20 秒后点击「验证上线并打测试票」。</li>
-            </ol>
-
-            <div class="feie-admin-antidrop-box">
-              <div class="feie-admin-antidrop-head" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                <b><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> Windows 收银打印守护（3秒极速出票 + 防掉网合二为一 · 无黑框开机自启）</b>
-                <span id="adminFeieBridgeBadge" style="font-size:12px;font-weight:700;color:#64748b;">未检测</span>
-              </div>
-              <div class="form-grid" style="margin:8px 0;">
-                <div>
-                  <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">打印机固定内网 IP（路由器静态绑定后填入，保存即同步至守护与 POS 端）</label>
-                  <div style="display:flex;gap:6px;">
-                    <input id="adminFeieStaticIpInput" style="flex:1;min-width:0;" placeholder="例如：192.168.43.52" autocomplete="off" />
-                    <button type="button" class="btn btn-blue" style="padding:6px 12px;font-size:12px;" onclick="saveAdminFeieWifiPrefs()">保存并同步 IP</button>
-                  </div>
-                </div>
-                <div style="display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap;">
-                  <button type="button" class="btn btn-green" onclick="downloadAdminFeieBridgeBat()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> 下载一键静默安装程序 (.bat)</button>
-                  <button type="button" class="btn btn-gray" onclick="refreshAdminFeieBridgeStatus(true)"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> 重新检测守护</button>
-                </div>
-              </div>
-              <ol class="feie-admin-antidrop-steps">
-                <li><b>一次安装、永久省心：</b>在 Windows 收银电脑上双击安装一次后，自动在后台无黑框运行并写入开机自启，以后店员每天开机只需直接打开 POS 网页即可（无需管理多个窗口或手动配置 <code>shell:startup</code>）。</li>
-                <li><b>3 秒极速出票 + 密钥零泄露：</b>飞鹅密钥仍保存在 Supabase 云端仅做签名，由收银电脑本机直连飞鹅云接口（<code>127.0.0.1:19199</code>），彻底解决海外云端超时。</li>
-                <li><b>静默防掉网：</b>后台每 45 秒静默心跳上方打印机固定 IP（不走纸），防止路由器空闲踢人；在路由器后台绑定静态 IP 并独立 2.4G Wi-Fi 效果最佳。</li>
-              </ol>
-            </div>
-
-            <div id="adminFeieWifiStatusBox" class="feie-admin-status-box" style="display:none;"></div>
           </div>
         </div>
 
@@ -1295,6 +1207,37 @@
     </div>
   </div>
 
+  <!-- 店主账户信息编辑弹窗（仅店主可用） -->
+  <div class="modal-bg" id="ownerSelfEditModal" onclick="if(event.target===this) closeOwnerSelfEditModal()">
+    <div class="modal-box" style="max-width:460px;">
+      <h3>编辑店主账户信息</h3>
+      <div class="edit-field">
+        <label>账号名称 *</label>
+        <input id="ownerSelfNameInput" placeholder="例如：店主 / 张店长" autocomplete="off" />
+      </div>
+      <div class="edit-field">
+        <label>新登录密码（选填，留空则不修改，至少 6 位）</label>
+        <div class="pwd-input-wrap">
+          <input id="ownerSelfNewPwdInput" type="password" autocomplete="new-password" placeholder="如需修改密码请在此输入新密码" />
+          <button type="button" class="pwd-eye-btn" aria-label="显示或隐藏密码" title="显示/隐藏密码" onclick="togglePasswordVisibility('ownerSelfNewPwdInput', this)"></button>
+        </div>
+      </div>
+      <div class="edit-field">
+        <label>确认新密码</label>
+        <div class="pwd-input-wrap">
+          <input id="ownerSelfConfirmPwdInput" type="password" autocomplete="new-password" placeholder="再次输入新密码" />
+          <button type="button" class="pwd-eye-btn" aria-label="显示或隐藏密码" title="显示/隐藏密码" onclick="togglePasswordVisibility('ownerSelfConfirmPwdInput', this)"></button>
+        </div>
+      </div>
+      <div id="ownerSelfEditMsg" style="min-height:18px;font-size:12.5px;font-weight:700;margin-bottom:8px;"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-gray" onclick="closeOwnerSelfEditModal()">取消</button>
+        <button type="button" class="btn btn-blue" id="btnSaveOwnerSelfEdit" onclick="saveOwnerSelfEdit()">保存修改</button>
+      </div>
+    </div>
+  </div>
+  </div>
+
   <!-- 新增 / 编辑 AI 接口路线弹窗（画笔风） -->
   <div class="modal-bg" id="aiProviderModal" onclick="if(event.target===this) closeAiProviderModal()">
     <div class="modal-box ai-sketch-modal" style="max-width:520px;">
@@ -1579,16 +1522,16 @@
   </div>
 
   <script src="assets/config.js?v=20261212_03"></script>
-  <script src="assets/receipt-template.js?v=20261212_10"></script>
-  <script src="assets/feie-wifi-guide.js?v=20261211_27"></script>
+  <script src="assets/receipt-template.js?v=20261212_27"></script>
+  <script src="assets/feie-wifi-guide.js?v=20261212_22"></script>
   <script src="assets/admin-audio.js?v=20261211_03"></script>
-  <script src="assets/admin-orders.js?v=20261212_14"></script>
-  <script src="assets/admin-menu-lottery.js?v=20261212_09"></script>
+  <script src="assets/admin-orders.js?v=20261212_23"></script>
+  <script src="assets/admin-menu-lottery.js?v=20261212_10"></script>
   <script src="assets/admin-members.js?v=20261212_10"></script>
   <script src="assets/admin-xlsx.js?v=20261212_04"></script>
   <script src="assets/admin-accounting.js?v=20261212_11"></script>
-  <script src="assets/admin-operators.js?v=20261212_10"></script>
+  <script src="assets/admin-operators.js?v=20261212_25"></script>
   <script src="assets/admin-ai.js?v=20261211_04"></script>
-  <script src="assets/admin-app.js?v=20261212_08"></script>
+  <script src="assets/admin-app.js?v=20261212_25"></script>
 </body>
 </html>

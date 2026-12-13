@@ -10,7 +10,7 @@
   <link rel="manifest" href="pos-manifest.json" />
   <link rel="icon" type="image/png" href="mascot.png" />
   <link rel="apple-touch-icon" href="mascot.png" />
-  <link rel="stylesheet" href="assets/pos.css?v=20261212_10" />
+  <link rel="stylesheet" href="assets/pos.css?v=20261212_29" />
 </head>
 <body class="pos-body">
   <div class="pos-screen" id="posApp">
@@ -35,9 +35,9 @@
         <button type="button" class="pos-btn-top pos-listen-btn on" id="btnPosOrderListen" data-auth-required="1" onclick="togglePosOrderListen()" title="默认开启：自动听单播报顾客线上来单">
           <svg class="pos-ico" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg> 听单播报：开
         </button>
-        <button type="button" class="pos-btn-top pos-printer-btn on" id="btnPosPrinterConfig" data-auth-required="1" onclick="openFeiePrinterModal()" title="配置飞鹅云小票打印机（下单自动打印、待补打队列、Wi-Fi 配网）">
+        <button type="button" class="pos-btn-top pos-printer-btn on" id="btnPosPrinterConfig" data-auth-required="1" onclick="openFeiePrinterModal()" title="配置小票打印机（优先本机 POS58，支持飞鹅云双机、待补打队列）">
           <svg class="pos-ico" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-          <span id="posPrinterBtnText">小票打印：开</span>
+          <span id="posPrinterBtnText">POS58 打印：开</span>
           <span class="pos-printer-pending-badge" id="posPrinterPendingBadge" style="display:none;">0</span>
         </button>
         <span class="pos-op-name" id="posOpName" onclick="openPosLoginModal(false)" title="点击切换或登录收银员账号">收银员：未登录</span>
@@ -435,15 +435,23 @@
     </div>
   </div>
 
-  <!-- 1B. 方案 B：现场秒充并扣款核算弹窗（一屏全览，自带数字键盘，无滚轮） -->
-  <div class="pos-modal-mask" id="quickRechargeModal">
-    <div class="pos-modal-box modal-checkout">
-      <div class="pos-modal-head">
-        <div style="display:flex;align-items:center;gap:10px;">
-          <button type="button" class="pos-btn-back" onclick="closeCheckoutRechargeModal()">← 返回重选</button>
-          <h3 id="quickRecModalTitle">方案 B：会员现场秒充并核销本单</h3>
+  <!-- 1B. 方案 B：现场秒充并扣款核算弹窗（黑金风格，一屏全览，自带数字键盘） -->
+  <div class="pos-modal-mask pos-bgold-mask" id="quickRechargeModal">
+    <div class="pos-modal-box modal-checkout pos-bgold-box pos-bgold-quickrec-box">
+      <div class="pos-bgold-head">
+        <div class="pos-bgold-brand">
+          <button type="button" class="pos-bgold-back" onclick="closeCheckoutRechargeModal()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            <span>返回重选</span>
+          </button>
+          <div>
+            <div class="pos-bgold-eyebrow">BLACK GOLD INSTANT RECHARGE</div>
+            <h3 id="quickRecModalTitle">方案 B：会员现场秒充并核销本单</h3>
+          </div>
         </div>
-        <button type="button" class="pos-modal-close" onclick="closeCheckoutRechargeModal()">✕</button>
+        <button type="button" class="pos-bgold-close" onclick="closeCheckoutRechargeModal()" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
       <div class="pos-checkout-body">
         <div class="checkout-left" style="gap:8px;">
@@ -457,11 +465,11 @@
           <div class="form-grid" style="gap:8px;">
             <div class="form-group">
               <label>本次实收充值 (₽) *</label>
-              <input type="number" id="quickRecActual" class="pos-input" style="font-size:16px;font-weight:800;padding:6px 8px;" onfocus="setRechargeKeypadTarget('quickRecActual')" oninput="updateQuickRechargePreview()" />
+              <input type="number" id="quickRecActual" class="pos-input pos-bgold-input" style="font-size:16px;font-weight:800;padding:6px 8px;" onfocus="setRechargeKeypadTarget('quickRecActual')" oninput="updateQuickRechargePreview()" />
             </div>
             <div class="form-group">
               <label>本次赠送金额 (₽)</label>
-              <input type="number" id="quickRecGift" class="pos-input" style="font-size:16px;font-weight:800;padding:6px 8px;" value="0" onfocus="setRechargeKeypadTarget('quickRecGift')" oninput="updateQuickRechargePreview()" />
+              <input type="number" id="quickRecGift" class="pos-input pos-bgold-input" style="font-size:16px;font-weight:800;padding:6px 8px;" value="0" onfocus="setRechargeKeypadTarget('quickRecGift')" oninput="updateQuickRechargePreview()" />
             </div>
           </div>
 
@@ -477,8 +485,8 @@
           <div class="cash-calc-box" id="quickRecCashBox" style="padding:8px 10px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
               <span style="font-size:12.5px;font-weight:700;">顾客实付现金:</span>
-              <input type="number" id="quickRecCashPaid" class="pos-cash-input" style="width:130px;padding:4px 8px;font-size:15px;" placeholder="实付金额" onfocus="setRechargeKeypadTarget('quickRecCashPaid')" oninput="updateQuickRechargePreview()" />
-              <span style="font-size:12.5px;">找零: <b id="quickRecCashChangeText" style="color:#16A34A;font-family:monospace;">0.0 ₽</b></span>
+              <input type="number" id="quickRecCashPaid" class="pos-cash-input pos-bgold-input" style="width:130px;padding:4px 8px;font-size:15px;" placeholder="实付金额" onfocus="setRechargeKeypadTarget('quickRecCashPaid')" oninput="updateQuickRechargePreview()" />
+              <span style="font-size:12.5px;">找零: <b id="quickRecCashChangeText" style="color:#4ADE80;font-family:monospace;">0.0 ₽</b></span>
             </div>
             <div class="quick-cash-row" style="margin-bottom:0;">
               <button type="button" class="quick-cash-btn" onclick="fillQuickRecCash(1000)">1000</button>
@@ -489,12 +497,25 @@
             </div>
           </div>
 
+          <!-- 微信/支付宝自动换算人民币（抹除小数点后数字） -->
+          <div class="rmb-convert-box" id="quickRecRmbBox" style="display:none;">
+            <div class="rmb-convert-head">
+              <span id="quickRecRmbTitle">微信人民币收款</span>
+              <span class="rmb-rate-pill" id="quickRecRmbRatePill">当前汇率 1 ¥ = 12 ₽</span>
+            </div>
+            <div class="rmb-convert-main">
+              <span class="rmb-convert-lbl">实收人民币：</span>
+              <b class="rmb-convert-val" id="quickRecRmbAmount">¥ 0</b>
+            </div>
+            <div class="rmb-convert-sub" id="quickRecRmbSub">原充值 0 ₽ · 已自动抹除小数点后数字</div>
+          </div>
+
           <!-- 三步账目预览：充值多少 -> 共计剩余 -> 扣本单后还剩多少 -->
           <div class="rec-ledger-preview" id="quickRecLedgerPreview" style="margin-top:0;padding:8px 10px;gap:4px;">
             <div class="ledger-step"><span>① 原卡内余额：</span><b id="qRecOrigBal">0.0 ₽</b></div>
-            <div class="ledger-step"><span>② 本次实充 + 赠送：</span><b style="color:#0284C7;" id="qRecAddAmt">+0.0 ₽</b></div>
-            <div class="ledger-step ledger-subtotal"><span>= 充值后共计余额：</span><b style="color:#0F172A;font-size:15px;" id="qRecAfterRecBal">0.0 ₽</b></div>
-            <div class="ledger-step"><span>③ 下一步扣除本次消费：</span><b style="color:#DC2626;" id="qRecOrderCost">-0.0 ₽</b></div>
+            <div class="ledger-step"><span>② 本次实充 + 赠送：</span><b style="color:#F5D06F;" id="qRecAddAmt">+0.0 ₽</b></div>
+            <div class="ledger-step ledger-subtotal"><span>= 充值后共计余额：</span><b style="color:#FFF7D6;font-size:15px;" id="qRecAfterRecBal">0.0 ₽</b></div>
+            <div class="ledger-step"><span>③ 下一步扣除本次消费：</span><b style="color:#F87171;" id="qRecOrderCost">-0.0 ₽</b></div>
             <div class="ledger-step ledger-final" style="font-size:15px;"><span>= 扣款后卡内还剩余：</span><b id="qRecFinalRemain">0.0 ₽</b></div>
             <div id="qRecShortWarn" class="ledger-warn" style="display:none;"></div>
           </div>
@@ -515,7 +536,7 @@
             <button type="button" class="kp-btn" onclick="rechargeKeypadPress('.')">.</button>
             <button type="button" class="kp-btn kp-back" onclick="rechargeKeypadPress('back')">⌫</button>
           </div>
-          <button type="button" class="btn-confirm-pay" id="btnSubmitQuickRec" onclick="submitQuickRecharge()">
+          <button type="button" class="btn-confirm-pay pos-bgold-btn-primary" id="btnSubmitQuickRec" onclick="submitQuickRecharge()">
             确认充值并扣除本单
           </button>
         </div>
@@ -678,25 +699,35 @@
     </div>
   </div>
 
-  <!-- 4. 单独充值弹窗 -->
-  <div class="pos-modal-mask" id="memberRechargeModal">
-    <div class="pos-modal-box modal-sm">
-      <div class="pos-modal-head">
-        <h3 id="rechargeTargetTitle">会员日常充值</h3>
-        <button type="button" class="pos-modal-close" onclick="closeMemberRechargeModal()">✕</button>
+  <!-- 4. 单独充值弹窗（黑金风格） -->
+  <div class="pos-modal-mask pos-bgold-mask" id="memberRechargeModal" onclick="if(event.target===this) closeMemberRechargeModal()">
+    <div class="pos-modal-box modal-sm pos-bgold-box pos-bgold-recharge-box">
+      <div class="pos-bgold-head">
+        <div class="pos-bgold-brand">
+          <span class="pos-bgold-crown" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+          </span>
+          <div>
+            <div class="pos-bgold-eyebrow">BLACK GOLD RECHARGE</div>
+            <h3 id="rechargeTargetTitle">会员日常充值</h3>
+          </div>
+        </div>
+        <button type="button" class="pos-bgold-close" onclick="closeMemberRechargeModal()" aria-label="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
-      <div class="pos-modal-body">
-        <div class="form-group" style="margin-bottom:10px;">
+      <div class="pos-bgold-body">
+        <div class="form-group pos-bgold-field" style="margin-bottom:12px;">
           <label>实收充值金额 (₽) *</label>
-          <input type="number" id="recFormActual" class="pos-input" placeholder="输入收款金额" />
+          <input type="number" id="recFormActual" class="pos-input pos-bgold-input" placeholder="输入收款金额" oninput="updateNormalRechargePreview()" />
         </div>
-        <div class="form-group" style="margin-bottom:10px;">
+        <div class="form-group pos-bgold-field" style="margin-bottom:12px;">
           <label>本次赠送金额 (₽)</label>
-          <input type="number" id="recFormGift" class="pos-input" value="0" />
+          <input type="number" id="recFormGift" class="pos-input pos-bgold-input" value="0" oninput="updateNormalRechargePreview()" />
         </div>
-        <div class="form-group">
+        <div class="form-group pos-bgold-field">
           <label>收款方式</label>
-          <select id="recFormMethod" class="pos-input">
+          <select id="recFormMethod" class="pos-input pos-bgold-input" onchange="updateNormalRechargePreview()">
             <option value="卢布现金">卢布现金</option>
             <option value="卢布刷卡">卢布刷卡</option>
             <option value="卢布转账">卢布转账</option>
@@ -704,9 +735,20 @@
             <option value="支付宝">支付宝</option>
           </select>
         </div>
-        <div class="form-actions">
-          <button type="button" class="pos-btn-gray" onclick="closeMemberRechargeModal()">取消</button>
-          <button type="button" class="pos-btn-action pos-btn-green" id="btnNormalRecharge" onclick="submitNormalRecharge()">确认充值入账</button>
+        <div id="memRecRmbBox" class="rmb-convert-box" style="display:none;margin-top:12px;">
+          <div class="rmb-convert-head">
+            <span id="memRecRmbTitle">微信人民币充值</span>
+            <span class="rmb-rate-pill" id="memRecRmbRatePill">当前汇率 1 ¥ = 12 ₽</span>
+          </div>
+          <div class="rmb-convert-main">
+            <span class="rmb-convert-lbl">请向顾客收取人民币</span>
+            <span class="rmb-convert-val" id="memRecRmbAmount">¥ 0</span>
+          </div>
+          <div class="rmb-convert-sub" id="memRecRmbSub">实充 0 ₽ ÷ 12（已自动抹除小数点后数字）</div>
+        </div>
+        <div class="form-actions" style="margin-top:18px;">
+          <button type="button" class="pos-bgold-btn-ghost" onclick="closeMemberRechargeModal()">取消</button>
+          <button type="button" class="pos-bgold-btn-primary" id="btnNormalRecharge" onclick="submitNormalRecharge()">确认充值入账</button>
         </div>
       </div>
     </div>
@@ -1167,37 +1209,112 @@
   </div>
 
   <!-- 16. 飞鹅云小票打印机配置弹窗 -->
+  <!-- 小票待补打弹窗（主入口） -->
   <div class="pos-modal-mask" id="feiePrinterModal">
     <div class="pos-modal-box modal-md">
       <div class="pos-modal-head">
-        <h3>飞鹅云小票打印机设置</h3>
-        <button type="button" class="pos-modal-close" onclick="closeFeiePrinterModal()">✕</button>
+        <h3 id="posPrinterModalTitle">小票待补打</h3>
+        <div class="pos-modal-head-actions">
+          <button type="button" class="pos-btn-gray feie-mini-btn" id="btnOpenPosPrinterSettings" onclick="openPosPrinterSettingsModal()" title="配置默认小票打印机与打印参数">
+            <svg class="pos-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>打印机设置</span>
+          </button>
+          <button type="button" class="pos-modal-close" onclick="closeFeiePrinterModal()">✕</button>
+        </div>
       </div>
       <div class="pos-modal-body">
-        <div class="feie-modal-tabs" role="tablist">
-          <button type="button" class="feie-modal-tab active" id="feieTabBtnBasic" onclick="switchPosFeieModalTab('basic')"><svg class="pos-ico" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg><span>打印设置</span></button>
-          <button type="button" class="feie-modal-tab" id="feieTabBtnPending" onclick="switchPosFeieModalTab('pending')"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg><span>待补打</span><span class="feie-tab-badge" id="feieTabPendingBadge" style="display:none;">0</span></button>
-          <button type="button" class="feie-modal-tab" id="feieTabBtnWifi" onclick="switchPosFeieModalTab('wifi')"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg><span>Wi-Fi 与防掉网</span></button>
+        <div id="feieModalPanePending">
+          <div class="feie-pending-toolbar">
+            <span id="posFeiePendingSummary" class="feie-pending-summary">当前暂无待补打小票</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="pos-btn-action pos-btn-green feie-mini-btn" id="btnPosFeieReprintAll" onclick="reprintAllPendingFeieTickets()"><svg class="pos-ico" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg><span>全部一键补打</span></button>
+              <button type="button" class="pos-btn-gray feie-mini-btn" id="btnPosFeieClearPending" onclick="clearAllPendingFeieTickets()">清空列表</button>
+            </div>
+          </div>
+          <div class="feie-pending-list" id="posFeiePendingList">
+            <div class="feie-pending-empty">当主打印机不可用或网络波动导致未能出票时，漏打小票会自动暂存到这里；开启本机 POS58 或恢复打印机后可一键补打。</div>
+          </div>
         </div>
 
-        <!-- Tab 1: 打印设置 -->
+        <div class="feie-status-box" id="feiePrinterStatusBox" style="display:none;"></div>
+
+        <div class="modal-foot-split" style="margin-top:14px;">
+          <div class="modal-foot-left" style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="pos-btn-action" onclick="sendFeieTestPrint()">打印测试小票</button>
+          </div>
+          <div class="modal-foot-right">
+            <button type="button" class="pos-btn-gray" onclick="closeFeiePrinterModal()">关闭</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 小票打印机设置独立子弹窗 -->
+  <div class="pos-modal-mask pos-modal-mask-stacked" id="posPrinterSettingsModal">
+    <div class="pos-modal-box modal-md">
+      <div class="pos-modal-head">
+        <h3>小票打印机设置</h3>
+        <button type="button" class="pos-modal-close" onclick="closePosPrinterSettingsModal()">✕</button>
+      </div>
+      <div class="pos-modal-body">
+        <div class="feie-modal-tabs" id="posPrinterSettingsTabs" role="tablist" style="display:none;">
+          <button type="button" class="feie-modal-tab active" id="feieTabBtnBasic" onclick="switchPosFeieModalTab('basic')"><svg class="pos-ico" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg><span>打印设置</span></button>
+          <button type="button" class="feie-modal-tab" id="feieTabBtnWifi" style="display:none;" onclick="switchPosFeieModalTab('wifi')"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg><span>飞鹅 Wi-Fi 配网</span></button>
+        </div>
+
+        <!-- 子面板 1: 打印设置 -->
         <div id="feieModalPaneBasic">
-          <div class="feie-printer-tip">
-            POS 结账下单后将自动通过云端安全调用飞鹅打印机出票（USER / UKEY 保存在 Supabase Secrets 中，不暴露在前端）。
+          <div class="feie-printer-tip" id="posPrinterModeTip">
+            POS 结账出单后默认自动打印小票；当前使用<b>本机 POS58 打印机</b>极速出票，断网可用。
           </div>
 
           <div class="feie-form-list">
-            <label class="feie-switch-row">
-              <span>
-                <b>下单后自动打印小票</b>
-                <small>开启后，每次 POS 结账出单自动向飞鹅打印机发送小票</small>
-              </span>
-              <input type="checkbox" id="feieAutoPrintToggle" checked />
-            </label>
-
             <div class="form-group">
-              <label for="feiePrinterSnInput">打印机编号 (SN)</label>
-              <input type="text" id="feiePrinterSnInput" class="pos-input" placeholder="留空则使用云端默认 FEIE_SN（或输入机身底部 9 位编号）" autocomplete="off" />
+              <label for="posPrinterModeSelect">选择小票打印机</label>
+              <select id="posPrinterModeSelect" class="pos-input" onchange="onPosPrinterModeChange()">
+                <option value="local" selected>本机 POS58 打印机（默认）</option>
+                <option value="dual">双机同时打印（本机 POS58 + 飞鹅云）</option>
+                <option value="feie">仅飞鹅云 Wi-Fi 打印机</option>
+              </select>
+            </div>
+
+            <div id="localPrinterSection" class="feie-antidrop-box" style="margin-top:2px;padding:10px 12px;">
+              <div class="form-group" style="margin-bottom:8px;">
+                <label for="localPos58PrinterSelect">本机打印机名称</label>
+                <div class="feie-inline-row">
+                  <select id="localPos58PrinterSelect" class="pos-input">
+                    <option value="">自动识别 POS58 打印机</option>
+                  </select>
+                  <button type="button" class="pos-btn-gray feie-mini-btn" onclick="refreshPosLocalPrintersList(true)">刷新列表</button>
+                </div>
+              </div>
+
+              <div id="posGuardBox" style="border-top:1px dashed #cbd5e1;padding-top:8px;">
+                <div class="feie-antidrop-title" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                  <span style="display:inline-flex;align-items:center;gap:6px;"><svg class="pos-ico" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg><span>本机打印守护服务</span></span>
+                  <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <span id="posFeieBridgeBadge" style="font-size:12px;font-weight:700;color:#64748b;">检测中...</span>
+                    <button type="button" class="pos-btn-gray feie-mini-btn" id="posGuardExpandBtn" onclick="togglePosGuardSetupDetails()" style="display:none;padding:3px 8px;font-size:11.5px;">重装守护</button>
+                  </div>
+                </div>
+                <div id="posGuardSetupDetails">
+                  <div style="font-size:12px;color:#475569;line-height:1.5;margin:4px 0 8px;">
+                    因浏览器安全限制，网页无法直接向 Windows USB 打印机发送指令；首次使用需双击运行一次静默安装脚本，之后每次开机自动后台运行（无黑框）。
+                  </div>
+                  <div class="feie-wifi-actions" style="margin-top:0;">
+                    <button type="button" class="pos-btn-action pos-btn-green" onclick="downloadPosFeieBridgeBat()"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>下载一键静默安装程序 (.bat)</span></button>
+                    <button type="button" class="pos-btn-gray" onclick="refreshPosFeieBridgeStatus(true)"><svg class="pos-ico" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg><span>重新检测</span></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div id="feiePrinterSection" style="display:none;">
+              <div class="form-group">
+                <label for="feiePrinterSnInput">飞鹅打印机编号 (SN)</label>
+                <input type="text" id="feiePrinterSnInput" class="pos-input" placeholder="留空则使用云端默认 FEIE_SN（或输入机身底部 9 位编号）" autocomplete="off" />
+              </div>
             </div>
 
             <div class="form-grid">
@@ -1225,38 +1342,10 @@
               </span>
               <input type="checkbox" id="feiePrintDebugToggle" />
             </label>
-
-            <div class="feie-antidrop-box" style="margin-top:8px;">
-              <div class="feie-antidrop-title" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span style="display:inline-flex;align-items:center;gap:6px;"><svg class="pos-ico" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg><span>Windows 收银打印守护（极速出票 + 防掉网合二为一）</span></span>
-                <span id="posFeieBridgeBadge" style="font-size:12px;font-weight:700;color:#64748b;">未检测</span>
-              </div>
-              <div style="font-size:12px;color:#475569;line-height:1.5;margin:4px 0 8px;">
-                双击安装一次即可自动后台静默运行并开机自启（<b>完全无黑框</b>，无需手动操作 <code>shell:startup</code>）。安装后日常收银只需直接打开 POS 网页，约 2~3 秒极速出票且自动防打印机掉网。
-              </div>
-              <div class="feie-wifi-actions" style="margin-top:0;">
-                <button type="button" class="pos-btn-action pos-btn-green" onclick="downloadPosFeieBridgeBat()"><svg class="pos-ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>下载一键静默安装程序 (.bat)</span></button>
-                <button type="button" class="pos-btn-gray" onclick="refreshPosFeieBridgeStatus(true)"><svg class="pos-ico" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg><span>重新检测</span></button>
-              </div>
-            </div>
           </div>
         </div>
 
-        <!-- Tab 2: 离线漏票待补打队列 -->
-        <div id="feieModalPanePending" style="display:none;">
-          <div class="feie-pending-toolbar">
-            <span id="posFeiePendingSummary" class="feie-pending-summary">当前暂无待补打小票</span>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button type="button" class="pos-btn-action pos-btn-green feie-mini-btn" id="btnPosFeieReprintAll" onclick="reprintAllPendingFeieTickets()"><svg class="pos-ico" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg><span>全部一键补打</span></button>
-              <button type="button" class="pos-btn-gray feie-mini-btn" id="btnPosFeieClearPending" onclick="clearAllPendingFeieTickets()">清空列表</button>
-            </div>
-          </div>
-          <div class="feie-pending-list" id="posFeiePendingList">
-            <div class="feie-pending-empty">打印机离线或网络波动导致的漏打小票会自动暂存到这里；打印机恢复在线后系统会提醒并支持一键补打。</div>
-          </div>
-        </div>
-
-        <!-- Tab 3: Wi-Fi 联网设置与防掉网加固 -->
+        <!-- 子面板 2: 飞鹅 Wi-Fi 配网（仅选择飞鹅时显示） -->
         <div id="feieModalPaneWifi" style="display:none;">
           <div class="feie-wifi-note">
             <b><svg class="pos-ico" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> 配网须知：</b>飞鹅打印机仅支持 <b>2.4GHz Wi-Fi</b>（不支持 5G 频段），且离线时云端无法远程下发 Wi-Fi 密码。请按下方步骤通过打印机热点完成配网，或使用微信「飞鹅云打印」小程序配网。
@@ -1318,15 +1407,15 @@
           </div>
         </div>
 
-        <div class="feie-status-box" id="feiePrinterStatusBox" style="display:none;"></div>
+        <div class="feie-status-box" id="posPrinterSettingsStatusBox" style="display:none;"></div>
 
         <div class="modal-foot-split" style="margin-top:14px;">
           <div class="modal-foot-left" style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="pos-btn-gray" id="btnFeieCheckStatus" onclick="checkFeiePrinterStatus()">查询在线状态</button>
+            <button type="button" class="pos-btn-gray" id="btnFeieCheckStatus" style="display:none;" onclick="checkFeiePrinterStatus()">查询飞鹅状态</button>
             <button type="button" class="pos-btn-action" id="btnFeieTestPrint" onclick="sendFeieTestPrint()">打印测试小票</button>
           </div>
           <div class="modal-foot-right">
-            <button type="button" class="pos-btn-gray" onclick="closeFeiePrinterModal()">取消</button>
+            <button type="button" class="pos-btn-gray" onclick="closePosPrinterSettingsModal()">取消</button>
             <button type="button" class="pos-btn-action pos-btn-green" onclick="saveFeiePrinterConfig()">保存设置</button>
           </div>
         </div>
@@ -1336,9 +1425,9 @@
 
   <!-- 核心脚本依赖 -->
   <script src="assets/config.js?v=20261212_03"></script>
-  <script src="assets/receipt-template.js?v=20261212_10"></script>
-  <script src="assets/feie-wifi-guide.js?v=20261211_27"></script>
-  <script src="assets/pos-app.js?v=20261212_19"></script>
+  <script src="assets/receipt-template.js?v=20261212_27"></script>
+  <script src="assets/feie-wifi-guide.js?v=20261212_22"></script>
+  <script src="assets/pos-app.js?v=20261212_29"></script>
   <script>
     (function () {
       var swState = window.__POS_SW_STATE__ = {
