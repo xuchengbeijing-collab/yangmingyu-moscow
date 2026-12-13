@@ -6,12 +6,60 @@
   const STORAGE_KEY = "ymg_receipt_template_cfg_v1";
   const DEFAULT_SHOP_NAME = "杨铭宇黄焖鸡莫斯科西南店";
   const DEFAULT_FONT_CONFIG = {
-    item_name: "big",
-    item_qty: "big",
-    item_remark: "big",
-    order_note: "big"
+    item_name: "tall_bold",
+    item_qty: "tall_bold",
+    item_remark: "bold",
+    order_note: "tall_bold",
+    item_remark_format: "[备注：{{remark}}]"
   };
-  const VALID_FONT_SIZES = new Set(["normal", "bold", "big"]);
+  const FONT_SIZE_RANK = {
+    normal: 0,
+    bold: 1,
+    tall: 2,
+    tall_bold: 3,
+    tall3: 4,
+    tall3_bold: 5,
+    wide: 6,
+    wide_bold: 7,
+    big_regular: 8,
+    big: 9,
+    big_tall: 10,
+    xlarge: 11
+  };
+  const VALID_FONT_SIZES = new Set(Object.keys(FONT_SIZE_RANK));
+
+  function getFontWidthMultiplier(size) {
+    if (size === "xlarge") return 3;
+    if (
+      size === "wide" ||
+      size === "wide_bold" ||
+      size === "big_regular" ||
+      size === "big" ||
+      size === "big_tall"
+    ) {
+      return 2;
+    }
+    return 1;
+  }
+
+  function isWideFontSize(size) {
+    return getFontWidthMultiplier(size) > 1;
+  }
+
+  function tagForFontSize(text, size) {
+    if (size === "bold") return `<BOLD>${text}</BOLD>`;
+    if (size === "tall") return `<L>${text}</L>`;
+    if (size === "tall_bold") return `<L><BOLD>${text}</BOLD></L>`;
+    if (size === "tall3") return `<L3>${text}</L3>`;
+    if (size === "tall3_bold") return `<L3><BOLD>${text}</BOLD></L3>`;
+    if (size === "wide") return `<W>${text}</W>`;
+    if (size === "wide_bold") return `<W><BOLD>${text}</BOLD></W>`;
+    if (size === "big_regular") return `<B1>${text}</B1>`;
+    if (size === "big") return `<B>${text}</B>`;
+    if (size === "big_tall") return `<B2>${text}</B2>`;
+    if (size === "xlarge") return `<B3>${text}</B3>`;
+    return text;
+  }
   const DEFAULT_TEMPLATE = [
     "<CB>{{shop_name}}</CB>",
     "<C>{{source_tag}}{{reprint_tag}}</C>",
@@ -44,6 +92,32 @@
   ].join("\n");
 
   const SAMPLE_ORDERS = {
+    showcase: {
+      order_no: "POS01-261213-0028",
+      table_num: "5号桌",
+      dining_mode: "dinein",
+      source: "pos",
+      cashier_name: "前台收银",
+      member_id: 1008,
+      member_name: "张先生",
+      customer_phone: "+7 916 123-45-67",
+      items: [
+        { name_zh: "黄焖鸡米饭（大份）", qty: 1, price: 790, spice: "微辣" },
+        { name_zh: "卤蛋", qty: 2, price: 80, spice: "" },
+        { name_zh: "王老吉凉茶", qty: 1, price: 180, spice: "少冰" }
+      ],
+      items_subtotal: 1130,
+      coupon_discount_amount: 100,
+      member_discount_amount: 113,
+      discount_amount: 213,
+      packaging_fee: 50,
+      total_price: 967,
+      member_deduct_amount: 500,
+      member_balance_after: 1280,
+      payment_method: "组合支付(会员卡余额 500₽ + 卢布现金 467₽)",
+      note: "多加汤汁，不要香菜",
+      created_at: new Date().toISOString()
+    },
     walkin: {
       order_no: "POS01-261211-0018",
       table_num: "3号桌",
@@ -223,15 +297,27 @@
       }
     }
     const src = obj && typeof obj === "object" ? obj : {};
+    const rawRemarkFmt = typeof src.item_remark_format === "string" ? src.item_remark_format.trim() : "";
     return {
       item_name: VALID_FONT_SIZES.has(src.item_name) ? src.item_name : DEFAULT_FONT_CONFIG.item_name,
       item_qty: VALID_FONT_SIZES.has(src.item_qty) ? src.item_qty : DEFAULT_FONT_CONFIG.item_qty,
       item_remark: VALID_FONT_SIZES.has(src.item_remark) ? src.item_remark : DEFAULT_FONT_CONFIG.item_remark,
-      order_note: VALID_FONT_SIZES.has(src.order_note) ? src.order_note : DEFAULT_FONT_CONFIG.order_note
+      order_note: VALID_FONT_SIZES.has(src.order_note) ? src.order_note : DEFAULT_FONT_CONFIG.order_note,
+      item_remark_format: rawRemarkFmt || DEFAULT_FONT_CONFIG.item_remark_format
     };
   }
 
-  function formatItemRows(item, lineWidth, fontCfg) {
+  function formatItemRemarkLine(remark, formatStr, isWide) {
+    const cleanRemark = sanitizeFeieText(remark);
+    if (!cleanRemark) return "";
+    const tpl = (typeof formatStr === "string" && formatStr.trim()) ? formatStr.trim() : DEFAULT_FONT_CONFIG.item_remark_format;
+    const formatted = /\{\{\s*remark\s*\}\}/i.test(tpl)
+      ? tpl.replace(/\{\{\s*remark\s*\}\}/gi, cleanRemark)
+      : `${tpl}${cleanRemark}`;
+    return isWide ? formatted : `  ${formatted}`;
+  }
+
+  function formatItemRows(item, lineWidth, fontCfg, metaOut) {
     const fc = normalizeFontConfig(fontCfg);
     const name = sanitizeFeieText(item.name_zh || item.name || "菜品");
     const qty = Number(item.qty) || 1;
@@ -247,57 +333,58 @@
     const qtyStr = padLeftWidth(qtyRaw, qtyColW);
     const priceStr = padLeftWidth(priceRaw, priceColW);
     const out = [];
-    const bigColW = Math.max(8, Math.floor(lineWidth / 2));
+    const pushLine = (lineStr, meta) => {
+      out.push(lineStr);
+      if (Array.isArray(metaOut)) metaOut.push(meta || { kind: "item" });
+    };
+    const nameMult = getFontWidthMultiplier(fc.item_name);
+    const qtyMult = getFontWidthMultiplier(fc.item_qty);
+    const nameWideW = Math.max(6, Math.floor(lineWidth / nameMult));
+    const qtyWideW = Math.max(6, Math.floor(lineWidth / qtyMult));
 
     const pushQtyPriceLine = () => {
-      if (fc.item_qty === "big") {
-        const gap = Math.max(1, bigColW - strDisplayWidth(qtyRaw) - strDisplayWidth(priceRaw));
-        out.push(`<B>${qtyRaw}${" ".repeat(gap)}${priceRaw}</B>`);
-      } else if (fc.item_qty === "bold") {
-        out.push(`<BOLD>${padLeftWidth(`${qtyStr}${priceStr}`, lineWidth)}</BOLD>`);
+      if (qtyMult > 1) {
+        const gap = Math.max(1, qtyWideW - strDisplayWidth(qtyRaw) - strDisplayWidth(priceRaw));
+        pushLine(tagForFontSize(`${qtyRaw}${" ".repeat(gap)}${priceRaw}`, fc.item_qty), { kind: "item" });
       } else {
-        out.push(padLeftWidth(`${qtyStr}${priceStr}`, lineWidth));
+        pushLine(tagForFontSize(padLeftWidth(`${qtyStr}${priceStr}`, lineWidth), fc.item_qty), { kind: "item" });
       }
     };
 
-    if (fc.item_name === "big") {
-      const wrappedBig = wrapTextByWidth(name, bigColW);
+    if (nameMult > 1) {
+      const wrappedBig = wrapTextByWidth(name, nameWideW);
       for (let i = 0; i < wrappedBig.length; i++) {
-        out.push(`<B>${wrappedBig[i]}</B>`);
+        pushLine(tagForFontSize(wrappedBig[i], fc.item_name), { kind: "item" });
       }
       pushQtyPriceLine();
-    } else if (fc.item_qty === "big") {
+    } else if (qtyMult > 1) {
       const wrapped = wrapTextByWidth(name, lineWidth);
-      const wrapTag = (s) => (fc.item_name === "bold" ? `<BOLD>${s}</BOLD>` : s);
       for (let i = 0; i < wrapped.length; i++) {
-        out.push(wrapTag(wrapped[i]));
+        pushLine(tagForFontSize(wrapped[i], fc.item_name), { kind: "item" });
       }
       pushQtyPriceLine();
     } else {
       const wrapped = wrapTextByWidth(name, nameColW);
-      const useBold = fc.item_name === "bold" || fc.item_qty === "bold";
-      const wrapTag = (s) => (useBold ? `<BOLD>${s}</BOLD>` : s);
-      out.push(wrapTag(`${padRightWidth(wrapped[0], nameColW)}${qtyStr}${priceStr}`));
+      const rowSize = (FONT_SIZE_RANK[fc.item_qty] || 0) > (FONT_SIZE_RANK[fc.item_name] || 0)
+        ? fc.item_qty
+        : fc.item_name;
+      pushLine(tagForFontSize(`${padRightWidth(wrapped[0], nameColW)}${qtyStr}${priceStr}`, rowSize), { kind: "item" });
       for (let i = 1; i < wrapped.length; i++) {
-        out.push(wrapTag(wrapped[i]));
+        pushLine(tagForFontSize(wrapped[i], fc.item_name), { kind: "item" });
       }
     }
 
     const remark = sanitizeFeieText(item.spice || item.remark || "");
     if (remark) {
-      if (fc.item_remark === "big") {
-        const bigColW = Math.max(8, Math.floor(lineWidth / 2));
-        const wrappedRemark = wrapTextByWidth(`[备注:${remark}]`, bigColW);
-        for (let i = 0; i < wrappedRemark.length; i++) {
-          out.push(`<B>${wrappedRemark[i]}</B>`);
-        }
-      } else if (fc.item_remark === "bold") {
-        const wrappedRemark = wrapTextByWidth(`  [备注: ${remark}]`, lineWidth);
-        for (let i = 0; i < wrappedRemark.length; i++) {
-          out.push(`<BOLD>${wrappedRemark[i]}</BOLD>`);
-        }
-      } else {
-        out.push(`  [备注: ${remark}]`);
+      const remarkMult = getFontWidthMultiplier(fc.item_remark);
+      const remarkColW = Math.max(6, Math.floor(lineWidth / remarkMult));
+      const remarkText = formatItemRemarkLine(remark, fc.item_remark_format, remarkMult > 1);
+      const wrappedRemark = wrapTextByWidth(remarkText, remarkColW);
+      for (let i = 0; i < wrappedRemark.length; i++) {
+        pushLine(tagForFontSize(wrappedRemark[i], fc.item_remark), {
+          kind: "item_remark",
+          sampleRemark: remark
+        });
       }
     }
     return out;
@@ -443,11 +530,12 @@
     const items = Array.isArray(o.items) ? o.items : [];
     let totalQty = 0;
     const itemLines = [];
+    const itemMeta = [];
     for (const item of items) {
       if (!item.is_fee && item.name_zh !== "打包费") {
         totalQty += Number(item.qty) || 1;
       }
-      itemLines.push(...formatItemRows(item, lineWidth, cfg.font_config));
+      itemLines.push(...formatItemRows(item, lineWidth, cfg.font_config, itemMeta));
     }
 
     const subtotalNum = Number(o.items_subtotal || 0);
@@ -565,7 +653,7 @@
       note: meta.cleanedNote
     };
 
-    return { cfg, vars, lineWidth, isPureCnyPay };
+    return { cfg, vars, lineWidth, isPureCnyPay, itemMeta };
   }
 
   // 当整行依赖某个可选字段且该字段为空时，自动隐藏该行，避免打印出“电话：”或“整单备注：”空行
@@ -587,7 +675,7 @@
   ]);
 
   function renderLines(order, paperWidth, configOverride) {
-    const { cfg, vars, lineWidth, isPureCnyPay } = buildTemplateContext(order, paperWidth, configOverride);
+    const { cfg, vars, lineWidth, isPureCnyPay, itemMeta } = buildTemplateContext(order, paperWidth, configOverride);
     const rawTemplateStr = String(cfg.template || DEFAULT_TEMPLATE).replace(/\r\n/g, "\n");
     const hasFxToken = /\{\{\s*fx_rate_line\s*\}\}/.test(rawTemplateStr);
     const hasReprintBannerToken = /\{\{\s*reprint_banner\s*\}\}/.test(rawTemplateStr);
@@ -596,13 +684,19 @@
     const hasMemberBalanceToken = /\{\{\s*member_balance\s*\}\}/.test(rawTemplateStr);
     const rawLines = rawTemplateStr.split("\n");
     const outLines = [];
+    const outMeta = [];
+    const pushOut = (lineStr, meta) => {
+      outLines.push(lineStr);
+      outMeta.push(meta || null);
+    };
     let fxInserted = false;
     let reprintBannerInserted = false;
     let couponInserted = false;
     let memberPaidInserted = false;
     let memberBalanceInserted = false;
 
-    for (const origLine of rawLines) {
+    for (let rawIdx = 0; rawIdx < rawLines.length; rawIdx++) {
+      const origLine = rawLines[rawIdx];
       let rawLine = origLine;
       if (isPureCnyPay && /\{\{\s*total\s*\}\}/.test(rawLine)) {
         rawLine = rawLine.replace(/(\{\{\s*total\s*\}\})\s*(?:RUB|₽)/gi, "$1 RMB");
@@ -626,15 +720,15 @@
 
       // 兼容旧版自定义模板：在会员折扣/实收前自动补打印优惠券、会员账户支付或账户余额行
       if (!hasCouponToken && !couponInserted && vars.coupon_discount && (tokens.includes("discount") || tokens.includes("total"))) {
-        outLines.push(`优惠券：-${vars.coupon_discount} RUB`);
+        pushOut(`优惠券：-${vars.coupon_discount} RUB`, { kind: "auto_line" });
         couponInserted = true;
       }
       if (!hasMemberPaidToken && !memberPaidInserted && vars.member_paid && tokens.includes("total")) {
-        outLines.push(`会员账户支付：-${vars.member_paid} RUB`);
+        pushOut(`会员账户支付：-${vars.member_paid} RUB`, { kind: "auto_line" });
         memberPaidInserted = true;
       }
       if (!hasMemberBalanceToken && !memberBalanceInserted && vars.member_balance && tokens.includes("total")) {
-        outLines.push(`账户余额：${vars.member_balance} RUB`);
+        pushOut(`账户余额：${vars.member_balance} RUB`, { kind: "auto_line" });
         memberBalanceInserted = true;
       }
 
@@ -652,47 +746,56 @@
       }
 
       if (tokens.includes("note")) {
-        const plainNote = rendered.replace(/^<(?:BOLD|B)>([\s\S]*)<\/(?:BOLD|B)>$/i, "$1");
+        const plainNote = rendered.replace(/<\/?(?:CB|B|B1|B2|B3|C|BOLD|L|L3|W|RIGHT|BR)>/gi, "");
         const noteSize = cfg.font_config ? cfg.font_config.order_note : DEFAULT_FONT_CONFIG.order_note;
-        if (noteSize === "big") {
-          const bigColW = Math.max(8, Math.floor(lineWidth / 2));
-          rendered = wrapTextByWidth(plainNote, bigColW).map((l) => `<B>${l}</B>`).join("\n");
-        } else if (noteSize === "bold") {
-          rendered = wrapTextByWidth(plainNote, lineWidth).map((l) => `<BOLD>${l}</BOLD>`).join("\n");
-        } else {
-          rendered = wrapTextByWidth(plainNote, lineWidth).join("\n");
-        }
+        const noteMult = getFontWidthMultiplier(noteSize);
+        const noteColW = Math.max(6, Math.floor(lineWidth / noteMult));
+        rendered = wrapTextByWidth(plainNote, noteColW).map((l) => tagForFontSize(l, noteSize)).join("\n");
       }
 
       // 拆开多行变量（如 {{items}}）
-      if (rendered.includes("\n")) {
-        rendered.split("\n").forEach((sub) => outLines.push(sub));
+      if (tokens.length === 1 && tokens[0] === "items") {
+        const subLines = rendered ? rendered.split("\n") : [];
+        subLines.forEach((sub, subIdx) => {
+          pushOut(sub, itemMeta[subIdx] || { kind: "item" });
+        });
+      } else if (rendered.includes("\n")) {
+        const lineMeta = tokens.includes("shop_name")
+          ? { kind: "shop_name" }
+          : { kind: "template_line", lineIndex: rawIdx, rawLine: origLine };
+        rendered.split("\n").forEach((sub) => pushOut(sub, lineMeta));
       } else {
-        outLines.push(rendered);
+        const lineMeta = tokens.includes("shop_name")
+          ? { kind: "shop_name" }
+          : (tokens.length === 1 && tokens[0] === "divider")
+            ? { kind: "divider", lineIndex: rawIdx, rawLine: origLine }
+            : { kind: "template_line", lineIndex: rawIdx, rawLine: origLine };
+        pushOut(rendered, lineMeta);
       }
 
       // 重复打印（二联/三联）自动在标题下方追加大字醒目标注，确保厨打与收银一眼区分
       if (!hasReprintBannerToken && !reprintBannerInserted && vars.reprint_banner && (tokens.includes("reprint_tag") || tokens.includes("source_tag"))) {
-        outLines.push(vars.reprint_banner);
+        pushOut(vars.reprint_banner, { kind: "auto_line" });
         reprintBannerInserted = true;
       }
 
       // 兼容旧版自定义小票模板：若模板未包含 {{fx_rate_line}}，在支付方式行后自动补打印汇率行
       if (!hasFxToken && !fxInserted && vars.fx_rate_line && tokens.includes("payment_method")) {
-        outLines.push(vars.fx_rate_line);
+        pushOut(vars.fx_rate_line, { kind: "auto_line" });
         fxInserted = true;
       }
     }
 
     if (!hasReprintBannerToken && !reprintBannerInserted && vars.reprint_banner) {
       outLines.unshift(vars.reprint_banner);
+      outMeta.unshift({ kind: "auto_line" });
     }
 
     if (!hasFxToken && !fxInserted && vars.fx_rate_line) {
-      outLines.push(vars.fx_rate_line);
+      pushOut(vars.fx_rate_line, { kind: "auto_line" });
     }
 
-    return { lines: outLines, lineWidth };
+    return { lines: outLines, lineWidth, meta: outMeta };
   }
 
   function renderFeieContent(order, paperWidth, configOverride) {
@@ -771,17 +874,83 @@
     return `${body}<BR>`;
   }
 
-  function renderPreviewHtml(order, paperWidth, configOverride) {
-    const { lines } = renderLines(order, paperWidth, configOverride);
-    const htmlLines = lines.map((line) => {
+  function renderFontComparisonFeieContent(paperWidth) {
+    const width = Number(paperWidth) === 80 ? 80 : 58;
+    const lineWidth = width === 80 ? 48 : 32;
+    const divider = "-".repeat(lineWidth);
+    const lines = [
+      "<CB>字号大小对照样张(12档)</CB>",
+      "<C>打印后请在后台选择最合适档位</C>",
+      divider,
+      "1.标准 normal (1x1)",
+      "黄焖鸡米饭(小)   x1  380.00",
+      "<BOLD>2.加粗 bold (1x1加粗)</BOLD>",
+      "<BOLD>黄焖鸡米饭(小)   x1  380.00</BOLD>",
+      "<L>3.倍高 tall (1x2拉高)</L>",
+      "<L>黄焖鸡米饭(小)   x1  380.00</L>",
+      "<L><BOLD>4.倍高加粗 tall_bold (1x2)</BOLD></L>",
+      "<L><BOLD>黄焖鸡米饭(小)   x1  380.00</BOLD></L>",
+      "<L3>5.三倍高 tall3 (1x3)</L3>",
+      "<L3>黄焖鸡米饭(小)   x1  380.00</L3>",
+      "<L3><BOLD>6.三倍高粗 tall3_bold (1x3)</BOLD></L3>",
+      "<L3><BOLD>黄焖鸡米饭(小)   x1  380.00</BOLD></L3>",
+      "<W>7.倍宽 wide (2x1)</W>",
+      "<W>黄焖鸡米饭   x1</W>",
+      "<W><BOLD>8.倍宽加粗 wide_bold</BOLD></W>",
+      "<W><BOLD>黄焖鸡米饭   x1</BOLD></W>",
+      "<B1>9.双倍常规 big_reg (2x2)</B1>",
+      "<B1>黄焖鸡米饭   x1</B1>",
+      "<B>10.双倍大加粗 big (2x2)</B>",
+      "<B>黄焖鸡米饭   x1</B>",
+      "<B2>11.二宽三高 big_tall (2x3)</B2>",
+      "<B2>黄焖鸡米饭   x1</B2>",
+      "<B3>12.三倍特大(3x3)</B3>",
+      "<B3>黄焖鸡 x1</B3>",
+      divider,
+      "<C>小票与打印设置 -> 字号下拉框</C>"
+    ];
+    return `${lines.map((l) => `${l}<BR>`).join("")}<BR>`;
+  }
+
+  function renderPreviewHtml(order, paperWidth, configOverride, options) {
+    const { lines, meta } = renderLines(order, paperWidth, configOverride);
+    const interactive = Boolean(options && options.interactive);
+    const htmlLines = lines.map((line, idx) => {
       let cls = ["rcpt-line"];
       let inner = line;
       if (/^<CB>([\s\S]*)<\/CB>$/i.test(inner)) {
         cls.push("rcpt-center", "rcpt-big", "rcpt-bold");
         inner = inner.replace(/^<CB>([\s\S]*)<\/CB>$/i, "$1");
+      } else if (/^<B3>([\s\S]*)<\/B3>$/i.test(inner)) {
+        cls.push("rcpt-xlarge", "rcpt-bold");
+        inner = inner.replace(/^<B3>([\s\S]*)<\/B3>$/i, "$1");
+      } else if (/^<B2>([\s\S]*)<\/B2>$/i.test(inner)) {
+        cls.push("rcpt-big-tall", "rcpt-bold");
+        inner = inner.replace(/^<B2>([\s\S]*)<\/B2>$/i, "$1");
+      } else if (/^<B1>([\s\S]*)<\/B1>$/i.test(inner)) {
+        cls.push("rcpt-big");
+        inner = inner.replace(/^<B1>([\s\S]*)<\/B1>$/i, "$1");
       } else if (/^<B>([\s\S]*)<\/B>$/i.test(inner)) {
         cls.push("rcpt-big", "rcpt-bold");
         inner = inner.replace(/^<B>([\s\S]*)<\/B>$/i, "$1");
+      } else if (/^<L3><BOLD>([\s\S]*)<\/BOLD><\/L3>$/i.test(inner)) {
+        cls.push("rcpt-tall3", "rcpt-bold");
+        inner = inner.replace(/^<L3><BOLD>([\s\S]*)<\/BOLD><\/L3>$/i, "$1");
+      } else if (/^<L3>([\s\S]*)<\/L3>$/i.test(inner)) {
+        cls.push("rcpt-tall3");
+        inner = inner.replace(/^<L3>([\s\S]*)<\/L3>$/i, "$1");
+      } else if (/^<L><BOLD>([\s\S]*)<\/BOLD><\/L>$/i.test(inner)) {
+        cls.push("rcpt-tall", "rcpt-bold");
+        inner = inner.replace(/^<L><BOLD>([\s\S]*)<\/BOLD><\/L>$/i, "$1");
+      } else if (/^<L>([\s\S]*)<\/L>$/i.test(inner)) {
+        cls.push("rcpt-tall");
+        inner = inner.replace(/^<L>([\s\S]*)<\/L>$/i, "$1");
+      } else if (/^<W><BOLD>([\s\S]*)<\/BOLD><\/W>$/i.test(inner)) {
+        cls.push("rcpt-wide", "rcpt-bold");
+        inner = inner.replace(/^<W><BOLD>([\s\S]*)<\/BOLD><\/W>$/i, "$1");
+      } else if (/^<W>([\s\S]*)<\/W>$/i.test(inner)) {
+        cls.push("rcpt-wide");
+        inner = inner.replace(/^<W>([\s\S]*)<\/W>$/i, "$1");
       } else if (/^<C>([\s\S]*)<\/C>$/i.test(inner)) {
         cls.push("rcpt-center");
         inner = inner.replace(/^<C>([\s\S]*)<\/C>$/i, "$1");
@@ -793,9 +962,26 @@
         inner = inner.replace(/^<RIGHT>([\s\S]*)<\/RIGHT>$/i, "$1");
       }
       // 清除嵌套残留标签
-      inner = inner.replace(/<\/?(?:CB|B|C|BOLD|L|W|RIGHT|BR)>/gi, "");
+      inner = inner.replace(/<\/?(?:CB|B|B1|B2|B3|C|BOLD|L|L3|W|RIGHT|BR)>/gi, "");
       const safe = escapeHtml(inner).replace(/ /g, "&nbsp;");
-      return `<div class="${cls.join(" ")}">${safe || "&nbsp;"}</div>`;
+      let attrs = "";
+      if (interactive && meta && meta[idx]) {
+        const m = meta[idx];
+        if (m.kind === "item_remark" || m.kind === "template_line" || m.kind === "shop_name") {
+          cls.push("rcpt-editable");
+          attrs += ` data-rcpt-kind="${escapeHtml(m.kind)}"`;
+          if (typeof m.lineIndex === "number") attrs += ` data-tpl-idx="${m.lineIndex}"`;
+          if (m.sampleRemark) attrs += ` data-sample-remark="${escapeHtml(m.sampleRemark)}"`;
+          if (m.kind === "item_remark") {
+            attrs += ` title="点击直接编辑单品备注格式（例如删除“备注：”）"`;
+          } else if (m.kind === "shop_name") {
+            attrs += ` title="点击直接编辑抬头店名"`;
+          } else {
+            attrs += ` title="点击直接编辑这一行模板内容"`;
+          }
+        }
+      }
+      return `<div class="${cls.join(" ")}"${attrs}>${safe || "&nbsp;"}</div>`;
     });
     return htmlLines.join("");
   }
@@ -805,6 +991,7 @@
     DEFAULT_SHOP_NAME,
     DEFAULT_TEMPLATE,
     DEFAULT_FONT_CONFIG,
+    VALID_FONT_SIZES: Array.from(VALID_FONT_SIZES),
     SAMPLE_ORDERS,
     normalizeFontConfig,
     loadConfig,
@@ -812,6 +999,7 @@
     applySettingsRows,
     renderFeieContent,
     renderRechargeFeieContent,
+    renderFontComparisonFeieContent,
     renderPreviewHtml
   };
 })(window);

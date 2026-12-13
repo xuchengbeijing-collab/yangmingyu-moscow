@@ -4741,7 +4741,7 @@ function renderPosMemberBlackGoldModal(m) {
   const discText = disc < 100 ? `${(disc / 10).toFixed(disc % 10 === 0 ? 0 : 1)}折会员` : "尊享标准价";
   const isActivated = m.must_change_password === false;
   const onlinePayOn = m.online_pay_enabled === true;
-  const reqConfirm = m.require_frontdesk_confirm !== false;
+  const reqConfirm = m.require_frontdesk_confirm === true;
   const isFrozen = m.status === "frozen";
   const winExpMs = m.first_login_expires_at ? new Date(m.first_login_expires_at).getTime() : 0;
   const winRemainMin = winExpMs > Date.now() ? Math.max(1, Math.ceil((winExpMs - Date.now()) / 60000)) : 0;

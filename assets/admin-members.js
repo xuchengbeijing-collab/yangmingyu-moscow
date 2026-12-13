@@ -112,7 +112,7 @@ function renderMembersList() {
     const isActivated = m.must_change_password === false;
     const winExpMs = m.first_login_expires_at ? new Date(m.first_login_expires_at).getTime() : 0;
     const winRemainMin = winExpMs > Date.now() ? Math.max(1, Math.ceil((winExpMs - Date.now()) / 60000)) : 0;
-    const reqConfirm = m.require_frontdesk_confirm !== false;
+    const reqConfirm = m.require_frontdesk_confirm === true;
     const onlinePayOn = m.online_pay_enabled === true;
 
     const acctStatusTag = isActivated
@@ -708,7 +708,7 @@ async function quickMemberConsume(memberId) {
   if (amount > bal) {
     return alert(`余额不足：当前剩余 ${bal} ₽，无法扣除 ${amount} ₽`);
   }
-  const reqConfirm = !m || m.require_frontdesk_confirm !== false;
+  const reqConfirm = Boolean(m && m.require_frontdesk_confirm === true);
   const tip = reqConfirm
     ? `确定向「${m ? m.name : memberId}」发起 ${amount} ₽ 扣款确认请求？（顾客在手机点击确认后才扣款）`
     : `确定为「${m ? m.name : memberId}」免密直接扣款 ${amount} ₽？（扣款后剩余 ${bal - amount} ₽）`;

@@ -979,10 +979,60 @@ body.admin-debug-mode .tabs {
 .receipt-paper-preview .rcpt-bold {
   font-weight: 800;
 }
+.receipt-paper-preview .rcpt-tall {
+  font-size: 13.5px;
+  line-height: 1.75;
+  letter-spacing: -0.3px;
+  margin: 1px 0;
+}
+.receipt-paper-preview .rcpt-tall3 {
+  font-size: 14.5px;
+  line-height: 2.05;
+  letter-spacing: -0.4px;
+  margin: 2px 0;
+}
+.receipt-paper-preview .rcpt-wide {
+  font-size: 13.5px;
+  letter-spacing: 1.2px;
+  margin: 1px 0;
+}
 .receipt-paper-preview .rcpt-big {
   font-size: 15px;
   line-height: 1.55;
   margin: 2px 0;
+}
+.receipt-paper-preview .rcpt-big-tall {
+  font-size: 15.5px;
+  line-height: 1.95;
+  margin: 2px 0;
+}
+.receipt-paper-preview .rcpt-xlarge {
+  font-size: 18px;
+  line-height: 1.85;
+  letter-spacing: 1px;
+  margin: 3px 0;
+}
+.receipt-paper-preview .rcpt-editable {
+  cursor: pointer;
+  border-radius: 3px;
+  transition: background-color 0.14s ease, outline-color 0.14s ease;
+}
+.receipt-paper-preview .rcpt-editable:hover {
+  background: #EFF6FF;
+  outline: 1px dashed #60A5FA;
+}
+.receipt-paper-preview .rcpt-inline-edit-input {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  padding: 2px 4px;
+  border: 1.5px solid #2563EB;
+  border-radius: 4px;
+  background: #FFFFFF;
+  color: #0F172A;
+  outline: none;
 }
 
 /* ================= 小票与打印一级功能切换栏 ================= */

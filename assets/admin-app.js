@@ -969,25 +969,29 @@ function applyReceiptFontConfigToInputs(fontCfg) {
   const itemQtyEl = document.getElementById("receiptItemQtySize");
   const itemRemarkEl = document.getElementById("receiptItemRemarkSize");
   const orderNoteEl = document.getElementById("receiptOrderNoteSize");
+  const remarkFmtEl = document.getElementById("receiptItemRemarkFormatInput");
   if (itemNameEl) itemNameEl.value = fc.item_name;
   if (itemQtyEl) itemQtyEl.value = fc.item_qty;
   if (itemRemarkEl) itemRemarkEl.value = fc.item_remark;
   if (orderNoteEl) orderNoteEl.value = fc.order_note;
+  if (remarkFmtEl) remarkFmtEl.value = fc.item_remark_format || "[备注：{{remark}}]";
 }
 
 function readReceiptFontConfigFromInputs(fallbackFontCfg) {
   const fb = window.ReceiptTemplate
     ? window.ReceiptTemplate.normalizeFontConfig(fallbackFontCfg)
-    : { item_name: "big", item_qty: "big", item_remark: "big", order_note: "big" };
+    : { item_name: "tall_bold", item_qty: "tall_bold", item_remark: "bold", order_note: "tall_bold", item_remark_format: "[备注：{{remark}}]" };
   const itemNameEl = document.getElementById("receiptItemNameSize");
   const itemQtyEl = document.getElementById("receiptItemQtySize");
   const itemRemarkEl = document.getElementById("receiptItemRemarkSize");
   const orderNoteEl = document.getElementById("receiptOrderNoteSize");
+  const remarkFmtEl = document.getElementById("receiptItemRemarkFormatInput");
   const raw = {
     item_name: itemNameEl ? itemNameEl.value : fb.item_name,
     item_qty: itemQtyEl ? itemQtyEl.value : fb.item_qty,
     item_remark: itemRemarkEl ? itemRemarkEl.value : fb.item_remark,
-    order_note: orderNoteEl ? orderNoteEl.value : fb.order_note
+    order_note: orderNoteEl ? orderNoteEl.value : fb.order_note,
+    item_remark_format: remarkFmtEl && remarkFmtEl.value.trim() ? remarkFmtEl.value.trim() : fb.item_remark_format
   };
   return window.ReceiptTemplate ? window.ReceiptTemplate.normalizeFontConfig(raw) : raw;
 }
@@ -1019,16 +1023,109 @@ function renderReceiptTemplatePreview() {
   if (!window.ReceiptTemplate) return;
   const paperEl = document.getElementById("receiptTemplatePreviewPaper");
   if (!paperEl) return;
+  bindReceiptPreviewInlineEditor(paperEl);
   const draft = getDraftReceiptTemplateConfig();
   const samples = window.ReceiptTemplate.SAMPLE_ORDERS || {};
-  const sampleOrder = samples.walkin || {};
+  const sampleOrder = samples.showcase || samples.walkin || {};
   paperEl.classList.add("w58");
   paperEl.classList.remove("w80");
   paperEl.innerHTML = window.ReceiptTemplate.renderPreviewHtml(
     sampleOrder,
     ADMIN_RECEIPT_PAPER_WIDTH,
-    draft
+    draft,
+    { interactive: true }
   );
+}
+
+function bindReceiptPreviewInlineEditor(paperEl) {
+  if (!paperEl || paperEl.dataset.inlineEditBound === "1") return;
+  paperEl.dataset.inlineEditBound = "1";
+  paperEl.addEventListener("click", (ev) => {
+    const lineEl = ev.target && ev.target.closest ? ev.target.closest(".rcpt-editable") : null;
+    if (!lineEl || lineEl.querySelector(".rcpt-inline-edit-input")) return;
+    const kind = lineEl.dataset.rcptKind || "";
+    const shopNameEl = document.getElementById("receiptShopNameInput");
+    const tplEl = document.getElementById("receiptTemplateInput");
+    const remarkFmtEl = document.getElementById("receiptItemRemarkFormatInput");
+    const fc = readReceiptFontConfigFromInputs();
+
+    let initVal = "";
+    let hintTitle = "按 Enter 确认修改，Esc 取消";
+    if (kind === "item_remark") {
+      const sampleRemark = lineEl.dataset.sampleRemark || "微辣";
+      const curFmt = fc.item_remark_format || "[备注：{{remark}}]";
+      initVal = /\{\{\s*remark\s*\}\}/i.test(curFmt)
+        ? curFmt.replace(/\{\{\s*remark\s*\}\}/gi, sampleRemark)
+        : `${curFmt}${sampleRemark}`;
+      hintTitle = `直接删改文字（保留「${sampleRemark}」代表具体备注），Enter 确认`;
+    } else if (kind === "shop_name") {
+      initVal = (shopNameEl && shopNameEl.value) || "";
+    } else if (kind === "template_line") {
+      const tplIdx = Number(lineEl.dataset.tplIdx);
+      const rawLines = (tplEl ? tplEl.value : "").replace(/\r\n/g, "\n").split("\n");
+      if (!Number.isInteger(tplIdx) || tplIdx < 0 || tplIdx >= rawLines.length) return;
+      initVal = rawLines[tplIdx];
+    } else {
+      return;
+    }
+
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "rcpt-inline-edit-input";
+    input.value = initVal;
+    input.title = hintTitle;
+    lineEl.textContent = "";
+    lineEl.appendChild(input);
+    input.focus();
+    input.select();
+
+    let finished = false;
+    const finish = (commit) => {
+      if (finished) return;
+      finished = true;
+      const val = input.value;
+      if (commit) {
+        if (kind === "item_remark" && remarkFmtEl) {
+          const sampleRemark = lineEl.dataset.sampleRemark || "微辣";
+          const trimmed = val.trim();
+          let nextFmt = trimmed;
+          if (!trimmed) {
+            nextFmt = "{{remark}}";
+          } else if (sampleRemark && trimmed.includes(sampleRemark)) {
+            nextFmt = trimmed.replace(sampleRemark, "{{remark}}");
+          } else if (!/\{\{\s*remark\s*\}\}/i.test(trimmed)) {
+            nextFmt = `${trimmed}{{remark}}`;
+          }
+          remarkFmtEl.value = nextFmt;
+        } else if (kind === "shop_name" && shopNameEl) {
+          if (val.trim()) shopNameEl.value = val.trim();
+        } else if (kind === "template_line" && tplEl) {
+          const tplIdx = Number(lineEl.dataset.tplIdx);
+          const rawLines = tplEl.value.replace(/\r\n/g, "\n").split("\n");
+          if (Number.isInteger(tplIdx) && tplIdx >= 0 && tplIdx < rawLines.length) {
+            if (val.trim() === "") {
+              rawLines.splice(tplIdx, 1);
+            } else {
+              rawLines[tplIdx] = val;
+            }
+            tplEl.value = rawLines.join("\n");
+          }
+        }
+      }
+      renderReceiptTemplatePreview();
+    };
+
+    input.addEventListener("keydown", (kev) => {
+      if (kev.key === "Enter") {
+        kev.preventDefault();
+        finish(true);
+      } else if (kev.key === "Escape") {
+        kev.preventDefault();
+        finish(false);
+      }
+    });
+    input.addEventListener("blur", () => finish(true));
+  });
 }
 
 function insertReceiptTemplateToken(token) {
@@ -1084,25 +1181,35 @@ function resetReceiptTemplateToDefault() {
   }
 }
 
-async function testPrintReceiptTemplate() {
-  if (!window.ReceiptTemplate) return;
-  const btn = document.getElementById("btnTestPrintReceiptTemplate");
+const RECEIPT_FONT_PRESETS = {
+  compact: { item_name: "normal", item_qty: "normal", item_remark: "normal", order_note: "bold" },
+  tall: { item_name: "tall_bold", item_qty: "tall_bold", item_remark: "bold", order_note: "tall_bold" },
+  tall3: { item_name: "tall3_bold", item_qty: "tall3_bold", item_remark: "tall_bold", order_note: "tall3_bold" },
+  big: { item_name: "big", item_qty: "big", item_remark: "tall_bold", order_note: "big" }
+};
+
+function applyReceiptFontPreset(presetKey) {
+  const preset = RECEIPT_FONT_PRESETS[presetKey];
+  if (!preset) return;
+  const cur = readReceiptFontConfigFromInputs();
+  applyReceiptFontConfigToInputs({
+    ...cur,
+    ...preset
+  });
+  renderReceiptTemplatePreview();
+}
+
+async function sendLocalReceiptPrintJob(btnId, rawContent, pendingText, successPrefix) {
+  const btn = document.getElementById(btnId);
   const msg = document.getElementById("receiptTemplateSaveMsg");
   const cfg = typeof loadAdminFeiePrinterConfig === "function"
     ? loadAdminFeiePrinterConfig()
     : { local_printer_name: "" };
-  const draft = getDraftReceiptTemplateConfig();
-  const samples = window.ReceiptTemplate.SAMPLE_ORDERS || {};
-  const sampleOrder = {
-    ...(samples.walkin || {}),
-    is_test: true
-  };
-  const rawContent58 = window.ReceiptTemplate.renderFeieContent(sampleOrder, ADMIN_RECEIPT_PAPER_WIDTH, draft);
 
   if (btn) btn.disabled = true;
   if (msg) {
     msg.style.color = "#2563eb";
-    msg.textContent = "正在发送 58mm 测试小票到本机 POS58 打印机...";
+    msg.textContent = pendingText;
   }
   try {
     if (!window.FeieWifiGuide || typeof window.FeieWifiGuide.invokeLocalPrint !== "function") {
@@ -1110,7 +1217,7 @@ async function testPrintReceiptTemplate() {
     }
     const data = await window.FeieWifiGuide.invokeLocalPrint({
       printer_name: cfg.local_printer_name || "",
-      raw_content: rawContent58,
+      raw_content: rawContent,
       times: 1,
       paper_width: ADMIN_RECEIPT_PAPER_WIDTH
     });
@@ -1119,7 +1226,7 @@ async function testPrintReceiptTemplate() {
     }
     if (msg) {
       msg.style.color = "#16a34a";
-      msg.textContent = `已发送 58mm 测试小票到本机(${data.printer_name || "POS58"})！`;
+      msg.textContent = `${successPrefix}(${data.printer_name || "POS58"})！`;
     }
   } catch (e) {
     const errText = (e && e.message) ? e.message : "测试打印失败";
@@ -1130,6 +1237,34 @@ async function testPrintReceiptTemplate() {
   } finally {
     if (btn) btn.disabled = false;
   }
+}
+
+async function testPrintReceiptTemplate() {
+  if (!window.ReceiptTemplate) return;
+  const draft = getDraftReceiptTemplateConfig();
+  const samples = window.ReceiptTemplate.SAMPLE_ORDERS || {};
+  const sampleOrder = {
+    ...(samples.showcase || samples.walkin || {}),
+    is_test: true
+  };
+  const rawContent58 = window.ReceiptTemplate.renderFeieContent(sampleOrder, ADMIN_RECEIPT_PAPER_WIDTH, draft);
+  await sendLocalReceiptPrintJob(
+    "btnTestPrintReceiptTemplate",
+    rawContent58,
+    "正在发送 58mm 测试小票到本机 POS58 打印机...",
+    "已发送 58mm 测试小票到本机"
+  );
+}
+
+async function testPrintFontComparison() {
+  if (!window.ReceiptTemplate || typeof window.ReceiptTemplate.renderFontComparisonFeieContent !== "function") return;
+  const rawContent = window.ReceiptTemplate.renderFontComparisonFeieContent(ADMIN_RECEIPT_PAPER_WIDTH);
+  await sendLocalReceiptPrintJob(
+    "btnTestPrintFontComparison",
+    rawContent,
+    "正在打印 7 档字号对照样张...",
+    "已发送字号对照样张到本机"
+  );
 }
 
 init();
