@@ -191,6 +191,48 @@ public class Cod8RawPrinter {
   } catch {}
 }
 
+function Get-LocalPrinterStatusInfo([string]$printerName) {
+  $resObj = [ordered]@{ state = 'online'; ok = $true; code = ''; status_text = '正常' }
+  if (-not $printerName) { return $resObj }
+  try {
+    Add-Type -AssemblyName System.Printing -ErrorAction SilentlyContinue
+    if ('System.Printing.LocalPrintServer' -as [type]) {
+      $srv = New-Object System.Printing.LocalPrintServer
+      $q = $srv.GetPrintQueue($printerName)
+      if ($q) {
+        $q.Refresh()
+        if ($q.IsOutOfPaper) { return [ordered]@{ state = 'abnormal'; ok = $false; code = 'PRINTER_OUT_OF_PAPER'; status_text = '缺纸' } }
+        if ($q.IsDoorOpened) { return [ordered]@{ state = 'abnormal'; ok = $false; code = 'PRINTER_ABNORMAL'; status_text = '纸仓未合盖' } }
+        if ($q.IsPaperJammed) { return [ordered]@{ state = 'abnormal'; ok = $false; code = 'PRINTER_ABNORMAL'; status_text = '卡纸' } }
+        if ($q.IsOffline) { return [ordered]@{ state = 'offline'; ok = $false; code = 'PRINTER_OFFLINE'; status_text = '打印机脱机' } }
+        if ($q.IsInError) { return [ordered]@{ state = 'abnormal'; ok = $false; code = 'PRINTER_ABNORMAL'; status_text = '打印机状态异常' } }
+      }
+    }
+  } catch {}
+  try {
+    $escName = $printerName.Replace("'", "''")
+    $wp = Get-CimInstance Win32_Printer -Filter "Name='$escName'" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($wp) {
+      if ($wp.DetectedErrorState -eq 4 -or $wp.ExtendedDetectedErrorState -eq 4 -or $wp.PrinterStatus -eq 7) {
+        return [ordered]@{ state = 'abnormal'; ok = $false; code = 'PRINTER_OUT_OF_PAPER'; status_text = '缺纸' }
+      }
+      if ($wp.DetectedErrorState -eq 7 -or $wp.ExtendedDetectedErrorState -eq 7) {
+        return [ordered]@{ state = 'abnormal'; ok = $false; code = 'PRINTER_ABNORMAL'; status_text = '纸仓未合盖' }
+      }
+      if ($wp.DetectedErrorState -eq 3 -or $wp.ExtendedDetectedErrorState -eq 3) {
+        return [ordered]@{ state = 'abnormal'; ok = $false; code = 'PRINTER_ABNORMAL'; status_text = '卡纸' }
+      }
+      if ($wp.WorkOffline -or $wp.PrinterStatus -eq 6) {
+        return [ordered]@{ state = 'offline'; ok = $false; code = 'PRINTER_OFFLINE'; status_text = '打印机脱机' }
+      }
+      if ($wp.DetectedErrorState -in @(1, 2, 5, 6, 8, 9, 10, 11) -or $wp.PrinterStatus -eq 1) {
+        return [ordered]@{ state = 'abnormal'; ok = $false; code = 'PRINTER_ABNORMAL'; status_text = '打印机状态异常' }
+      }
+    }
+  } catch {}
+  return $resObj
+}
+
 function Build-EscPosReceiptBytes($parsedLines, [int]$times) {
   try { $enc = [System.Text.Encoding]::GetEncoding(936) } catch { $enc = [System.Text.Encoding]::UTF8 }
   $ms = New-Object System.IO.MemoryStream
@@ -203,7 +245,16 @@ function Build-EscPosReceiptBytes($parsedLines, [int]$times) {
       $bold = [byte]0
       $size = [byte]0
       if ($st -eq 'cb') { $align = 1; $bold = 1; $size = 0x11 }
+      elseif ($st -eq 'b3') { $align = 0; $bold = 1; $size = 0x22 }
+      elseif ($st -eq 'b2') { $align = 0; $bold = 1; $size = 0x12 }
+      elseif ($st -eq 'b1') { $align = 0; $bold = 0; $size = 0x11 }
       elseif ($st -eq 'b') { $align = 0; $bold = 1; $size = 0x11 }
+      elseif ($st -eq 'l3b') { $align = 0; $bold = 1; $size = 0x02 }
+      elseif ($st -eq 'l3') { $align = 0; $bold = 0; $size = 0x02 }
+      elseif ($st -eq 'lb') { $align = 0; $bold = 1; $size = 0x01 }
+      elseif ($st -eq 'l') { $align = 0; $bold = 0; $size = 0x01 }
+      elseif ($st -eq 'wb') { $align = 0; $bold = 1; $size = 0x10 }
+      elseif ($st -eq 'w') { $align = 0; $bold = 0; $size = 0x10 }
       elseif ($st -eq 'c') { $align = 1 }
       elseif ($st -eq 'bold') { $bold = 1 }
       elseif ($st -eq 'right') { $align = 2 }
@@ -465,16 +516,18 @@ while ($listener.IsListening) {
       try {
         Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue
         $plist = New-Object System.Collections.Generic.List[string]
+        $statuses = [ordered]@{}
         $defPos58 = ''
         foreach ($pn in [System.Drawing.Printing.PrinterSettings]::InstalledPrinters) {
           $s = [string]$pn
           if ($s) {
             $plist.Add($s)
             if (-not $defPos58 -and $s -match '(?i)pos\s*58|58\s*mm|xp-?58|gp-?58') { $defPos58 = $s }
+            $statuses[$s] = Get-LocalPrinterStatusInfo $s
           }
         }
-        $pObj = [ordered]@{ ok = $true; printers = @($plist); default_pos58 = $defPos58 }
-        Send-JsonResponse $res 200 ($pObj | ConvertTo-Json -Compress)
+        $pObj = [ordered]@{ ok = $true; printers = @($plist); default_pos58 = $defPos58; statuses = $statuses }
+        Send-JsonResponse $res 200 ($pObj | ConvertTo-Json -Depth 4 -Compress)
       } catch {
         $errMsg = ($_.Exception.Message -replace '"', "'" -replace '[\r\n]+', ' ')
         Send-JsonResponse $res 500 ('{"ok":false,"error":"' + $errMsg + '"}')
@@ -517,6 +570,18 @@ while ($listener.IsListening) {
             continue
           }
         }
+        $printerSt = Get-LocalPrinterStatusInfo $targetPrinter
+        if (-not $printerSt.ok) {
+          $failObj = [ordered]@{
+            ok = $false
+            printer_name = $targetPrinter
+            code = $printerSt.code
+            status_text = $printerSt.status_text
+            error = "本机打印机($targetPrinter)$($printerSt.status_text)，请检查纸卷与机盖"
+          }
+          Send-JsonResponse $res 200 ($failObj | ConvertTo-Json -Compress)
+          continue
+        }
         $norm = $rawContent -replace '(?i)<BR>', "`n" -replace "`r`n", "`n"
         $rawLines = @($norm -split "`n")
         $endIdx = $rawLines.Length - 1
@@ -527,11 +592,20 @@ while ($listener.IsListening) {
           $st = 'normal'
           $tx = $ln
           if ($ln -match '(?i)^<CB>([\s\S]*)</CB>$') { $st = 'cb'; $tx = $Matches[1] }
+          elseif ($ln -match '(?i)^<B3>([\s\S]*)</B3>$') { $st = 'b3'; $tx = $Matches[1] }
+          elseif ($ln -match '(?i)^<B2>([\s\S]*)</B2>$') { $st = 'b2'; $tx = $Matches[1] }
+          elseif ($ln -match '(?i)^<B1>([\s\S]*)</B1>$') { $st = 'b1'; $tx = $Matches[1] }
           elseif ($ln -match '(?i)^<B>([\s\S]*)</B>$') { $st = 'b'; $tx = $Matches[1] }
+          elseif ($ln -match '(?i)^<L3><BOLD>([\s\S]*)</BOLD></L3>$') { $st = 'l3b'; $tx = $Matches[1] }
+          elseif ($ln -match '(?i)^<L3>([\s\S]*)</L3>$') { $st = 'l3'; $tx = $Matches[1] }
+          elseif ($ln -match '(?i)^<L><BOLD>([\s\S]*)</BOLD></L>$') { $st = 'lb'; $tx = $Matches[1] }
+          elseif ($ln -match '(?i)^<L>([\s\S]*)</L>$') { $st = 'l'; $tx = $Matches[1] }
+          elseif ($ln -match '(?i)^<W><BOLD>([\s\S]*)</BOLD></W>$') { $st = 'wb'; $tx = $Matches[1] }
+          elseif ($ln -match '(?i)^<W>([\s\S]*)</W>$') { $st = 'w'; $tx = $Matches[1] }
           elseif ($ln -match '(?i)^<C>([\s\S]*)</C>$') { $st = 'c'; $tx = $Matches[1] }
           elseif ($ln -match '(?i)^<BOLD>([\s\S]*)</BOLD>$') { $st = 'bold'; $tx = $Matches[1] }
           elseif ($ln -match '(?i)^<RIGHT>([\s\S]*)</RIGHT>$') { $st = 'right'; $tx = $Matches[1] }
-          $tx = $tx -replace '(?i)</?(?:CB|B|C|BOLD|L|W|RIGHT|BR)>', ''
+          $tx = $tx -replace '(?i)</?(?:CB|B|B1|B2|B3|C|BOLD|L|L3|W|RIGHT|BR)>', ''
           $parsedLines.Add([pscustomobject]@{ style = $st; text = $tx })
         }
         $rawOk = $false
@@ -558,7 +632,16 @@ while ($listener.IsListening) {
         $fontName = $script:defaultFontName
         $fontNormal = New-Object System.Drawing.Font($fontName, 8.5, [System.Drawing.FontStyle]::Regular)
         $fontBold = New-Object System.Drawing.Font($fontName, 8.5, [System.Drawing.FontStyle]::Bold)
+        $fontTall = New-Object System.Drawing.Font($fontName, 10.5, [System.Drawing.FontStyle]::Regular)
+        $fontTallBold = New-Object System.Drawing.Font($fontName, 10.5, [System.Drawing.FontStyle]::Bold)
+        $fontTall3 = New-Object System.Drawing.Font($fontName, 11.5, [System.Drawing.FontStyle]::Regular)
+        $fontTall3Bold = New-Object System.Drawing.Font($fontName, 11.5, [System.Drawing.FontStyle]::Bold)
+        $fontWide = New-Object System.Drawing.Font($fontName, 11.5, [System.Drawing.FontStyle]::Regular)
+        $fontWideBold = New-Object System.Drawing.Font($fontName, 11.5, [System.Drawing.FontStyle]::Bold)
+        $fontBigReg = New-Object System.Drawing.Font($fontName, 12.5, [System.Drawing.FontStyle]::Regular)
         $fontBig = New-Object System.Drawing.Font($fontName, 12.5, [System.Drawing.FontStyle]::Bold)
+        $fontBigTall = New-Object System.Drawing.Font($fontName, 14.0, [System.Drawing.FontStyle]::Bold)
+        $fontXLarge = New-Object System.Drawing.Font($fontName, 16.0, [System.Drawing.FontStyle]::Bold)
         $sfLeft = New-Object System.Drawing.StringFormat
         $sfLeft.Alignment = [System.Drawing.StringAlignment]::Near
         $sfCenter = New-Object System.Drawing.StringFormat
@@ -571,7 +654,7 @@ while ($listener.IsListening) {
             $doc.PrinterSettings.PrinterName = $targetPrinter
             $doc.PrintController = New-Object System.Drawing.Printing.StandardPrintController
             $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(2, 2, 4, 4)
-            $state = [pscustomobject]@{ idx = 0; lines = $parsedLines; paperW = $paperW; fn = $fontNormal; fb = $fontBold; fbig = $fontBig; sfl = $sfLeft; sfc = $sfCenter; sfr = $sfRight }
+            $state = [pscustomobject]@{ idx = 0; lines = $parsedLines; paperW = $paperW; fn = $fontNormal; fb = $fontBold; ftall = $fontTall; ftallb = $fontTallBold; ftall3 = $fontTall3; ftall3b = $fontTall3Bold; fwide = $fontWide; fwideb = $fontWideBold; fbreg = $fontBigReg; fbig = $fontBig; fbig2 = $fontBigTall; fxbig = $fontXLarge; sfl = $sfLeft; sfc = $sfCenter; sfr = $sfRight }
             $handler = [System.Drawing.Printing.PrintPageEventHandler]{
               param($sender, $e)
               $g = $e.Graphics
@@ -587,7 +670,16 @@ while ($listener.IsListening) {
                 $f = $state.fn
                 $sf = $state.sfl
                 if ($item.style -eq 'cb') { $f = $state.fbig; $sf = $state.sfc }
+                elseif ($item.style -eq 'b3') { $f = $state.fxbig; $sf = $state.sfl }
+                elseif ($item.style -eq 'b2') { $f = $state.fbig2; $sf = $state.sfl }
+                elseif ($item.style -eq 'b1') { $f = $state.fbreg; $sf = $state.sfl }
                 elseif ($item.style -eq 'b') { $f = $state.fbig; $sf = $state.sfl }
+                elseif ($item.style -eq 'l3b') { $f = $state.ftall3b; $sf = $state.sfl }
+                elseif ($item.style -eq 'l3') { $f = $state.ftall3; $sf = $state.sfl }
+                elseif ($item.style -eq 'lb') { $f = $state.ftallb; $sf = $state.sfl }
+                elseif ($item.style -eq 'l') { $f = $state.ftall; $sf = $state.sfl }
+                elseif ($item.style -eq 'wb') { $f = $state.fwideb; $sf = $state.sfl }
+                elseif ($item.style -eq 'w') { $f = $state.fwide; $sf = $state.sfl }
                 elseif ($item.style -eq 'c') { $f = $state.fn; $sf = $state.sfc }
                 elseif ($item.style -eq 'bold') { $f = $state.fb; $sf = $state.sfl }
                 elseif ($item.style -eq 'right') { $f = $state.fn; $sf = $state.sfr }
@@ -609,7 +701,7 @@ while ($listener.IsListening) {
             try { $doc.Print() } finally { $doc.Dispose() }
           }
         } finally {
-          $fontNormal.Dispose(); $fontBold.Dispose(); $fontBig.Dispose()
+          $fontNormal.Dispose(); $fontBold.Dispose(); $fontTall.Dispose(); $fontTallBold.Dispose(); $fontTall3.Dispose(); $fontTall3Bold.Dispose(); $fontWide.Dispose(); $fontWideBold.Dispose(); $fontBigReg.Dispose(); $fontBig.Dispose(); $fontBigTall.Dispose(); $fontXLarge.Dispose()
           $sfLeft.Dispose(); $sfCenter.Dispose(); $sfRight.Dispose()
         }
         $okObj = [ordered]@{ ok = $true; printer_name = $targetPrinter; times = $times; via = 'local_pos58' }

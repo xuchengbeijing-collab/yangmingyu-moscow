@@ -10,7 +10,7 @@
   <link rel="manifest" href="pos-manifest.json" />
   <link rel="icon" type="image/png" href="mascot.png" />
   <link rel="apple-touch-icon" href="mascot.png" />
-  <link rel="stylesheet" href="assets/pos.css?v=20261212_29" />
+  <link rel="stylesheet" href="assets/pos.css?v=20261213_07" />
 </head>
 <body class="pos-body">
   <div class="pos-screen" id="posApp">
@@ -1423,11 +1423,39 @@
     </div>
   </div>
 
+  <!-- 打印机缺纸/异常醒目提醒弹窗 -->
+  <div class="pos-modal-mask pos-modal-mask-stacked" id="posPrinterAlertModal">
+    <div class="pos-modal-box modal-sm pos-printer-alert-box">
+      <div class="pos-modal-head pos-printer-alert-head">
+        <h3 style="display:flex;align-items:center;gap:8px;">
+          <svg class="pos-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <span id="posPrinterAlertTitle">打印机缺纸提醒</span>
+        </h3>
+        <button type="button" class="pos-modal-close" onclick="closePosPrinterAlertModal()">✕</button>
+      </div>
+      <div class="pos-modal-body">
+        <div class="pos-printer-alert-badge" id="posPrinterAlertChannel">打印机</div>
+        <div class="pos-printer-alert-main" id="posPrinterAlertMessage">检测到打印机缺纸，请及时更换热敏纸卷并合紧机盖。</div>
+        <div class="pos-printer-alert-meta" id="posPrinterAlertPendingHint" style="display:none;"></div>
+        <div class="pos-printer-alert-check" id="posPrinterAlertCheckMsg" style="display:none;"></div>
+        <div class="modal-foot-split" style="margin-top:16px;">
+          <div class="modal-foot-left" style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="pos-btn-action pos-btn-green" id="btnPosPrinterAlertRecheck" onclick="recheckPrinterFromAlertModal()">装好纸，重新检测</button>
+            <button type="button" class="pos-btn-gray" id="btnPosPrinterAlertPending" style="display:none;" onclick="openPendingFromPrinterAlertModal()">查看待补打</button>
+          </div>
+          <div class="modal-foot-right">
+            <button type="button" class="pos-btn-gray" onclick="closePosPrinterAlertModal()">暂时关闭</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 核心脚本依赖 -->
   <script src="assets/config.js?v=20261212_03"></script>
   <script src="assets/receipt-template.js?v=20261213_06"></script>
-  <script src="assets/feie-wifi-guide.js?v=20261213_06"></script>
-  <script src="assets/pos-app.js?v=20261213_05"></script>
+  <script src="assets/feie-wifi-guide.js?v=20261213_07"></script>
+  <script src="assets/pos-app.js?v=20261213_08"></script>
   <script>
     (function () {
       var swState = window.__POS_SW_STATE__ = {
