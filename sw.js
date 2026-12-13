@@ -2,7 +2,7 @@
 // 仅缓存 POS 同源静态核心文件，绝不拦截 Supabase 等跨域 API 请求。
 
 const POS_CACHE_PREFIX = "cod8-pos-shell-";
-const POS_CACHE_NAME = `${POS_CACHE_PREFIX}v20261213_17`;
+const POS_CACHE_NAME = `${POS_CACHE_PREFIX}v20261213_18`;
 
 // 离线打开 POS 必需的 6 个核心运行文件
 const POS_ESSENTIAL_ASSETS = [
@@ -18,7 +18,7 @@ const POS_ESSENTIAL_ASSETS = [
 const POS_OPTIONAL_ASSETS = [
   "./mascot.png",
   "./pos-manifest.json",
-  "./杨铭宇黄焖鸡吉祥鸡开场动画.gif"
+  "./杨铭宇黄焖鸡吉祥鸡开场动画.webp"
 ];
 
 const POS_ALL_ASSETS = [...POS_ESSENTIAL_ASSETS, ...POS_OPTIONAL_ASSETS];
@@ -40,7 +40,7 @@ function isPosShellPath(pathname) {
     pathname.endsWith("/assets/pos-app.js") ||
     pathname.endsWith("/mascot.png") ||
     pathname.endsWith("/pos-manifest.json") ||
-    decodedPath.endsWith("/杨铭宇黄焖鸡吉祥鸡开场动画.gif")
+    decodedPath.endsWith("/杨铭宇黄焖鸡吉祥鸡开场动画.webp")
   );
 }
 
