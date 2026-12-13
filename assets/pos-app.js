@@ -8398,7 +8398,7 @@ function bindPosDebugSecretTap() {
 }
 
 // ================= 离线收银能力显性自检模块 =================
-const POS_OFFLINE_CACHE_VERSION = "cod8-pos-shell-v20261213_18";
+const POS_OFFLINE_CACHE_VERSION = "cod8-pos-shell-v20261213_19";
 const POS_OFFLINE_CORE_ASSETS = [
   "./pos.html",
   "./assets/pos.css",
