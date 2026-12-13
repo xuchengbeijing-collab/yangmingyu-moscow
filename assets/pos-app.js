@@ -8398,7 +8398,7 @@ function bindPosDebugSecretTap() {
 }
 
 // ================= 离线收银能力显性自检模块 =================
-const POS_OFFLINE_CACHE_VERSION = "cod8-pos-shell-v20261213_19";
+const POS_OFFLINE_CACHE_VERSION = "cod8-pos-shell-v20261213_20";
 const POS_OFFLINE_CORE_ASSETS = [
   "./pos.html",
   "./assets/pos.css",
@@ -10749,12 +10749,24 @@ async function reprintOnlineOrder(orderId) {
 
 // ================= 系统启动入场 =================
 async function initPOS() {
-  authSession = loadStoredSession();
-  currentPosProfile = authSession ? loadStoredProfile() : null;
-  updateNetworkStatusUI();
+  try {
+    authSession = loadStoredSession();
+    currentPosProfile = authSession ? loadStoredProfile() : null;
+    updateNetworkStatusUI();
+  } catch (e) {
+    console.warn("初始化会话状态异常:", e);
+  }
   loadPersistedStates();
   // 0 毫秒优先渲染本地已保存菜单与分类，弱网/断网也能先点单收款
   loadLocalMenuAndRender();
+  if (Array.isArray(window.__POS_EARLY_CLICK_QUEUE__) && window.__POS_EARLY_CLICK_QUEUE__.length) {
+    const earlyClicks = window.__POS_EARLY_CLICK_QUEUE__.splice(0);
+    earlyClicks.forEach((dishId) => {
+      if (Number.isFinite(Number(dishId))) {
+        handleDishClick(Number(dishId));
+      }
+    });
+  }
   if (typeof window.dismissPosBootSplash === "function") {
     const elapsed = Date.now() - (Number(window.__POS_BOOT_START_TS__) || Date.now());
     const remainMs = Math.max(200, 1600 - elapsed);
@@ -11204,4 +11216,8 @@ function initPosDishScrollbar(gridEl) {
   requestAnimationFrame(updatePosDishScrollbar);
 }
 
-window.addEventListener("DOMContentLoaded", initPOS);
+if (document.readyState === "loading") {
+  window.addEventListener("DOMContentLoaded", initPOS);
+} else {
+  initPOS();
+}
