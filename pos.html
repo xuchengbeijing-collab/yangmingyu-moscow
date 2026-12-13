@@ -18,8 +18,7 @@
     .pos-boot-splash-title{font-size:18px;font-weight:800;letter-spacing:0.06em;color:#4A2511;text-align:center;}
     .pos-boot-splash-hint{font-size:12px;font-weight:600;color:#9A7B64;letter-spacing:0.04em;}
   </style>
-  <link id="posCssLink" rel="stylesheet" href="assets/pos.css?v=20261213_18" media="print" onload="this.media='all';window.__POS_CSS_READY__=true;" />
-  <noscript><link rel="stylesheet" href="assets/pos.css?v=20261213_18" /></noscript>
+  <link id="posCssLink" rel="stylesheet" href="assets/pos.css?v=20261213_19" />
 </head>
 <body class="pos-body">
   <!-- POS 开机迎宾动画（本地缓存秒开，轻触任意处可立即进入收银台） -->
@@ -30,26 +29,12 @@
   </div>
   <script>
     (function () {
-      window.__POS_CSS_READY__ = false;
+      window.__POS_CSS_READY__ = true;
       window.__POS_BOOT_START_TS__ = Date.now();
       var dismissed = false;
       var hideTimer = null;
-      function ensurePosCssApplied() {
-        var cssLink = document.getElementById("posCssLink");
-        if (cssLink && cssLink.media !== "all") {
-          cssLink.media = "all";
-        }
-      }
       window.dismissPosBootSplash = function (immediate) {
         if (dismissed) return;
-        if (!immediate && !window.__POS_CSS_READY__) {
-          var waited = Date.now() - window.__POS_BOOT_START_TS__;
-          if (waited < 2600) {
-            setTimeout(function () { window.dismissPosBootSplash(false); }, 80);
-            return;
-          }
-          ensurePosCssApplied();
-        }
         dismissed = true;
         if (hideTimer) {
           clearTimeout(hideTimer);
@@ -1602,7 +1587,7 @@
   <script defer src="assets/config.js?v=20261212_03"></script>
   <script defer src="assets/receipt-template.js?v=20261213_06"></script>
   <script defer src="assets/feie-wifi-guide.js?v=20261213_07"></script>
-  <script defer src="assets/pos-app.js?v=20261213_18"></script>
+  <script defer src="assets/pos-app.js?v=20261213_19"></script>
   <script>
     (function () {
       var swState = window.__POS_SW_STATE__ = {
