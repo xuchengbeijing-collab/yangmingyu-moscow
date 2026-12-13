@@ -9126,6 +9126,7 @@ async function reprintPendingFeieTicket(uid) {
         : `⚠️ 补打失败 [${item.order_no}]：${res.error || "请检查打印机状态"}`,
       "err"
     );
+    maybeShowPrinterAlertFromChannelResult(res, item.order_no);
   }
 }
 
@@ -9853,7 +9854,197 @@ async function queryFeiePrinterLiveStatus(snOverride) {
   };
 }
 
+async function pollLocalPrinterHealth() {
+  if (!posFeieConfig.enabled || !posFeieConfig.local_enabled) return null;
+  if (!window.FeieWifiGuide || typeof window.FeieWifiGuide.listLocalPrinters !== "function") return null;
+  const listRes = await window.FeieWifiGuide.listLocalPrinters();
+  if (!listRes || !listRes.ok || !listRes.statuses) return null;
+  const targetName = String(posFeieConfig.local_printer_name || listRes.default_pos58 || "").trim();
+  if (!targetName) return null;
+  const st = listRes.statuses[targetName] ||
+    (Object.entries(listRes.statuses).find(([k]) => k.toLowerCase() === targetName.toLowerCase()) || [])[1] ||
+    null;
+  if (!st) return null;
+  if (!st.ok && (st.state === "abnormal" || st.code === "PRINTER_OUT_OF_PAPER")) {
+    maybeShowPrinterAlertModal({
+      channel: `本机 POS58 (${targetName})`,
+      statusText: st.status_text || "状态异常",
+      code: st.code || "PRINTER_ABNORMAL",
+      force: false
+    });
+  } else if (st.ok && posPrinterAlertDismissKey && posPrinterAlertDismissKey.startsWith(`local:${targetName}:`)) {
+    posPrinterAlertDismissKey = "";
+  }
+  return { printer_name: targetName, ...st };
+}
+
+let posPrinterAlertDismissKey = "";
+
+function isPrinterPaperOrCoverIssue(code, statusText, errText) {
+  const c = String(code || "").toUpperCase();
+  if (c === "PRINTER_OUT_OF_PAPER" || c === "PRINTER_ABNORMAL") return true;
+  const combined = `${statusText || ""} ${errText || ""}`;
+  return /缺纸|没纸|纸尽|out\s*of\s*paper|paper\s*out|卡纸|未合盖|开盖|door\s*open|不正常/i.test(combined);
+}
+
+function showPosPrinterAlertModal({ channel = "打印机", statusText = "", code = "", orderNo = "", force = false } = {}) {
+  const modal = document.getElementById("posPrinterAlertModal");
+  if (!modal) return;
+  const statusStr = String(statusText || "状态异常").trim();
+  const isPaper = /缺纸|没纸|纸尽|out\s*of\s*paper|paper\s*out/i.test(statusStr) || String(code || "").toUpperCase() === "PRINTER_OUT_OF_PAPER";
+  const dedupKey = `${channel.startsWith("本机") ? "local" : "feie"}:${channel}:${statusStr}`;
+  if (!force && posPrinterAlertDismissKey === dedupKey) return;
+  posPrinterAlertDismissKey = dedupKey;
+
+  const titleEl = document.getElementById("posPrinterAlertTitle");
+  const chEl = document.getElementById("posPrinterAlertChannel");
+  const msgEl = document.getElementById("posPrinterAlertMessage");
+  const pendingEl = document.getElementById("posPrinterAlertPendingHint");
+  const checkEl = document.getElementById("posPrinterAlertCheckMsg");
+  const pendingBtn = document.getElementById("btnPosPrinterAlertPending");
+
+  if (titleEl) {
+    titleEl.textContent = isPaper ? "打印机缺纸提醒" : "打印机状态异常提醒";
+  }
+  if (chEl) {
+    chEl.textContent = channel;
+  }
+  if (msgEl) {
+    const orderTip = orderNo ? `订单 [${orderNo}] 暂未出票。` : "";
+    msgEl.textContent = isPaper
+      ? `${orderTip}检测到打印机缺纸（${statusStr}），请立即更换热敏纸卷并合紧机盖！`
+      : `${orderTip}检测到打印机异常（${statusStr}），请检查纸卷、纸仓盖及电源连接！`;
+  }
+  const pendingCount = Array.isArray(posFeiePendingPrints) ? posFeiePendingPrints.length : 0;
+  if (pendingEl) {
+    if (pendingCount > 0) {
+      pendingEl.style.display = "block";
+      pendingEl.textContent = `当前共有 ${pendingCount} 张漏打小票已暂存到「小票待补打」，装好纸后可一键补打。`;
+    } else {
+      pendingEl.style.display = "none";
+    }
+  }
+  if (pendingBtn) {
+    pendingBtn.style.display = pendingCount > 0 ? "inline-flex" : "none";
+  }
+  if (checkEl) {
+    checkEl.style.display = "none";
+    checkEl.className = "pos-printer-alert-check";
+    checkEl.textContent = "";
+  }
+  modal.classList.add("open");
+  if (typeof speakPosVoice === "function") {
+    speakPosVoice(isPaper ? "打印机缺纸，请及时换纸" : "打印机状态异常，请检查");
+  }
+}
+
+function maybeShowPrinterAlertModal(opts) {
+  showPosPrinterAlertModal(opts);
+}
+
+function maybeShowPrinterAlertFromChannelResult(res, orderNo = "") {
+  if (!res || res.ok) return false;
+  if (res.localRes && !res.localRes.ok) {
+    const lr = res.localRes;
+    if (isPrinterPaperOrCoverIssue(lr.code, lr.status_text, lr.error)) {
+      showPosPrinterAlertModal({
+        channel: `本机 POS58${lr.printer_name ? ` (${lr.printer_name})` : ""}`,
+        statusText: lr.status_text || lr.error || "缺纸/异常",
+        code: lr.code || "PRINTER_ABNORMAL",
+        orderNo,
+        force: true
+      });
+      return true;
+    }
+  }
+  if (res.feieRes && !res.feieRes.ok) {
+    const fr = res.feieRes;
+    if (isPrinterPaperOrCoverIssue(fr.code, fr.status_text, fr.error)) {
+      showPosPrinterAlertModal({
+        channel: "飞鹅云打印机",
+        statusText: fr.status_text || fr.error || "缺纸/异常",
+        code: fr.code || "PRINTER_ABNORMAL",
+        orderNo,
+        force: true
+      });
+      return true;
+    }
+  }
+  return false;
+}
+
+function closePosPrinterAlertModal() {
+  const modal = document.getElementById("posPrinterAlertModal");
+  if (modal) modal.classList.remove("open");
+}
+
+function openPendingFromPrinterAlertModal() {
+  closePosPrinterAlertModal();
+  openFeiePrinterModal();
+}
+
+async function recheckPrinterFromAlertModal() {
+  const btn = document.getElementById("btnPosPrinterAlertRecheck");
+  const checkEl = document.getElementById("posPrinterAlertCheckMsg");
+  if (btn) btn.disabled = true;
+  if (checkEl) {
+    checkEl.style.display = "block";
+    checkEl.className = "pos-printer-alert-check";
+    checkEl.textContent = "正在重新检测打印机状态...";
+  }
+  try {
+    const issues = [];
+    if (posFeieConfig.local_enabled && window.FeieWifiGuide && typeof window.FeieWifiGuide.listLocalPrinters === "function") {
+      const listRes = await window.FeieWifiGuide.listLocalPrinters();
+      if (!listRes || !listRes.ok) {
+        issues.push(`本机打印守护未连接或版本过旧（${(listRes && listRes.error) || "请运行一键安装-收银打印守护.bat"}）`);
+      } else if (listRes.statuses) {
+        const targetName = String(posFeieConfig.local_printer_name || listRes.default_pos58 || "").trim();
+        const st = targetName
+          ? (listRes.statuses[targetName] || (Object.entries(listRes.statuses).find(([k]) => k.toLowerCase() === targetName.toLowerCase()) || [])[1] || null)
+          : null;
+        if (st && !st.ok) {
+          issues.push(`本机 POS58 (${targetName})：${st.status_text || "异常"}`);
+        }
+      }
+    }
+    if (posFeieConfig.feie_enabled !== false) {
+      if (isPosEffectivelyOffline() || !hasCloudAuthSession()) {
+        if (!posFeieConfig.local_enabled) {
+          issues.push("当前处于离线或未登录状态，无法检测飞鹅云打印机");
+        }
+      } else {
+        const st = await queryFeiePrinterLiveStatus();
+        if (!st || !st.queried) {
+          issues.push(`飞鹅云打印机状态查询失败（${(st && st.error) || "请检查网络"}）`);
+        } else if (!st.ok) {
+          issues.push(`飞鹅云打印机：${st.status_text || "异常"}`);
+        }
+      }
+    }
+    if (issues.length > 0) {
+      if (checkEl) {
+        checkEl.className = "pos-printer-alert-check err";
+        checkEl.textContent = `仍未恢复：${issues.join("；")}，请确认已装好纸并合紧机盖`;
+      }
+      return;
+    }
+    posPrinterAlertDismissKey = "";
+    closePosPrinterAlertModal();
+    const pendingCount = Array.isArray(posFeiePendingPrints) ? posFeiePendingPrints.length : 0;
+    if (pendingCount > 0) {
+      showPosToast(`✅ 打印机已恢复正常！有 ${pendingCount} 张待补打小票，已打开补打列表`, "success", 4200);
+      openFeiePrinterModal();
+    } else {
+      showPosToast("✅ 打印机已恢复正常，可正常出票", "success", 3000);
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function pollFeiePrinterHealth(notifyOnDrop = true) {
+  await pollLocalPrinterHealth().catch(() => {});
   if (!posFeieConfig.enabled || posFeieConfig.feie_enabled === false || isPosEffectivelyOffline() || !hasCloudAuthSession()) return;
   const prevState = posFeieLiveStatus.state;
   const st = await queryFeiePrinterLiveStatus();
@@ -9867,13 +10058,24 @@ async function pollFeiePrinterHealth(notifyOnDrop = true) {
     } else {
       showPosToast("⚠️ 飞鹅打印机已掉网（离线）！请检查打印机电源与 Wi-Fi，漏打小票会自动暂存待补打", "error", 8500);
     }
-  } else if (notifyOnDrop && st.state === "abnormal" && prevState !== "abnormal") {
-    if (posFeieConfig.local_enabled) {
-      showPosToast(`ℹ️ 飞鹅云打印机异常（${st.status_text}），当前继续由本机 POS58 优先出票`, "warn", 4200);
-    } else {
-      showPosToast(`⚠️ 飞鹅打印机状态异常（${st.status_text}），请检查是否缺纸或未合盖！`, "error", 8000);
+  } else if (st.state === "abnormal") {
+    maybeShowPrinterAlertModal({
+      channel: "飞鹅云打印机",
+      statusText: st.status_text || "状态异常",
+      code: "PRINTER_ABNORMAL",
+      force: false
+    });
+    if (notifyOnDrop && prevState !== "abnormal") {
+      if (posFeieConfig.local_enabled) {
+        showPosToast(`ℹ️ 飞鹅云打印机异常（${st.status_text}），当前继续由本机 POS58 优先出票`, "warn", 4200);
+      } else {
+        showPosToast(`⚠️ 飞鹅打印机状态异常（${st.status_text}），请检查是否缺纸或未合盖！`, "error", 8000);
+      }
     }
   } else if (st.state === "online") {
+    if (posPrinterAlertDismissKey && posPrinterAlertDismissKey.startsWith("feie:")) {
+      posPrinterAlertDismissKey = "";
+    }
     const pendingCount = posFeiePendingPrints.length;
     if (pendingCount > 0 && (prevState === "offline" || prevState === "abnormal" || !posFeiePendingRecoveryNotified)) {
       posFeiePendingRecoveryNotified = true;
@@ -10039,6 +10241,8 @@ async function sendFeieTestPrint() {
       const msg = `⚠️ ${okList.map(x => x.ch).join("、")} 已出票；${errList.map(x => `${x.ch}失败(${x.r.error || "未知"})`).join("；")}`;
       setFeieModalStatus(msg, "err");
       showPosToast(msg, "warn", 5500);
+      const ab = errList.find(x => isPrinterPaperOrCoverIssue(x.r && x.r.code, x.r && x.r.status_text, x.r && x.r.error));
+      if (ab) showPosPrinterAlertModal({ channel: ab.ch, statusText: ab.r.status_text || ab.r.error, code: ab.r.code, force: true });
     } else {
       const firstErr = errList[0].r || {};
       const msg = errList.map(x => `${x.ch}：${(x.r && x.r.error) || "测试打印失败"}`).join("；");
@@ -10046,6 +10250,8 @@ async function sendFeieTestPrint() {
       if (firstErr.code === "PRINTER_OFFLINE" || firstErr.code === "PRINTER_ABNORMAL") {
         showPosToast(`⚠️ ${msg}`, "error", 6500);
       }
+      const ab = errList.find(x => isPrinterPaperOrCoverIssue(x.r && x.r.code, x.r && x.r.status_text, x.r && x.r.error));
+      if (ab) showPosPrinterAlertModal({ channel: ab.ch, statusText: ab.r.status_text || ab.r.error, code: ab.r.code, force: true });
     }
   } finally {
     if (btn) btn.disabled = false;
@@ -10315,6 +10521,7 @@ async function autoPrintPosOrder(orderRecord) {
     } else {
       showPosToast(`⚠️ 小票打印失败 [${orderRecord.order_no}]：${res.error || "请检查打印机状态"}（已暂存待补打）`, "error", 6500);
     }
+    maybeShowPrinterAlertFromChannelResult(res, orderRecord.order_no);
   }
 }
 
@@ -10380,6 +10587,7 @@ async function autoPrintOnlineOrder(orderRecord) {
     } else {
       showPosToast(`⚠️ 线上订单小票打印失败 [${label}]：${res.error || "请检查打印机状态"}（已暂存待补打）`, "error", 6500);
     }
+    maybeShowPrinterAlertFromChannelResult(res, label);
   }
 }
 
@@ -10425,6 +10633,7 @@ async function reprintLocalOrder(orderNo) {
   } else {
     showPosToast(`⚠️ 打印失败 [${orderNo}]：${res.error || "未知错误"}`, "error", 6000);
   }
+  if (!res.allOk) maybeShowPrinterAlertFromChannelResult(res, orderNo);
 }
 
 async function reprintOnlineOrder(orderId) {
@@ -10470,6 +10679,7 @@ async function reprintOnlineOrder(orderId) {
   } else {
     showPosToast(`⚠️ 打印失败 [${label}]：${res.error || "未知错误"}`, "error", 6000);
   }
+  if (!res.allOk) maybeShowPrinterAlertFromChannelResult(res, label);
 }
 
 // ================= 系统启动入场 =================

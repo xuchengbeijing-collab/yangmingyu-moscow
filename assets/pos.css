@@ -4167,3 +4167,67 @@ html, body {
   opacity: 0.45;
   box-shadow: none;
 }
+
+/* 打印机缺纸/异常醒目弹窗 */
+.pos-printer-alert-box {
+  border: 2px solid #EF4444;
+  box-shadow: 0 24px 60px rgba(220, 38, 38, 0.28);
+}
+.pos-printer-alert-head {
+  background: #FEF2F2;
+  border-bottom: 1px solid #FECACA;
+}
+.pos-printer-alert-head h3 {
+  color: #B91C1C;
+}
+.pos-printer-alert-head .pos-ico {
+  stroke: #DC2626;
+}
+.pos-printer-alert-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #FEF3C7;
+  border: 1px solid #F59E0B;
+  color: #92400E;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+.pos-printer-alert-main {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.55;
+  color: #1E293B;
+  background: #FFF7ED;
+  border: 1px solid #FED7AA;
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.pos-printer-alert-meta {
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #B45309;
+  background: #FFFBEB;
+  border: 1px dashed #FCD34D;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.pos-printer-alert-check {
+  margin-top: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+.pos-printer-alert-check.err {
+  color: #B91C1C;
+  background: #FEF2F2;
+  border: 1px solid #FECACA;
+}
+.pos-printer-alert-check.ok {
+  color: #15803D;
+  background: #F0FDF4;
+  border: 1px solid #BBF7D0;
+}

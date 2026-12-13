@@ -316,6 +316,37 @@
       "\"@ -ErrorAction SilentlyContinue",
       "  } catch {}",
       "}",
+      "function Get-LocalPrinterStatusInfo([string]$printerName) {",
+      "  $resObj = [ordered]@{ state = 'online'; ok = $true; code = ''; status_text = '正常' }",
+      "  if (-not $printerName) { return $resObj }",
+      "  try {",
+      "    Add-Type -AssemblyName System.Printing -ErrorAction SilentlyContinue",
+      "    if ('System.Printing.LocalPrintServer' -as [type]) {",
+      "      $srv = New-Object System.Printing.LocalPrintServer",
+      "      $q = $srv.GetPrintQueue($printerName)",
+      "      if ($q) {",
+      "        $q.Refresh()",
+      "        if ($q.IsOutOfPaper) { return [ordered]@{ state = 'abnormal'; ok = $false; code = 'PRINTER_OUT_OF_PAPER'; status_text = '缺纸' } }",
+      "        if ($q.IsDoorOpened) { return [ordered]@{ state = 'abnormal'; ok = $false; code = 'PRINTER_ABNORMAL'; status_text = '纸仓未合盖' } }",
+      "        if ($q.IsPaperJammed) { return [ordered]@{ state = 'abnormal'; ok = $false; code = 'PRINTER_ABNORMAL'; status_text = '卡纸' } }",
+      "        if ($q.IsOffline) { return [ordered]@{ state = 'offline'; ok = $false; code = 'PRINTER_OFFLINE'; status_text = '打印机脱机' } }",
+      "        if ($q.IsInError) { return [ordered]@{ state = 'abnormal'; ok = $false; code = 'PRINTER_ABNORMAL'; status_text = '打印机状态异常' } }",
+      "      }",
+      "    }",
+      "  } catch {}",
+      "  try {",
+      "    $escName = $printerName.Replace(\"'\", \"''\")",
+      "    $wp = Get-CimInstance Win32_Printer -Filter \"Name='$escName'\" -ErrorAction SilentlyContinue | Select-Object -First 1",
+      "    if ($wp) {",
+      "      if ($wp.DetectedErrorState -eq 4 -or $wp.ExtendedDetectedErrorState -eq 4 -or $wp.PrinterStatus -eq 7) { return [ordered]@{ state = 'abnormal'; ok = $false; code = 'PRINTER_OUT_OF_PAPER'; status_text = '缺纸' } }",
+      "      if ($wp.DetectedErrorState -eq 7 -or $wp.ExtendedDetectedErrorState -eq 7) { return [ordered]@{ state = 'abnormal'; ok = $false; code = 'PRINTER_ABNORMAL'; status_text = '纸仓未合盖' } }",
+      "      if ($wp.DetectedErrorState -eq 3 -or $wp.ExtendedDetectedErrorState -eq 3) { return [ordered]@{ state = 'abnormal'; ok = $false; code = 'PRINTER_ABNORMAL'; status_text = '卡纸' } }",
+      "      if ($wp.WorkOffline -or $wp.PrinterStatus -eq 6) { return [ordered]@{ state = 'offline'; ok = $false; code = 'PRINTER_OFFLINE'; status_text = '打印机脱机' } }",
+      "      if ($wp.DetectedErrorState -in @(1, 2, 5, 6, 8, 9, 10, 11) -or $wp.PrinterStatus -eq 1) { return [ordered]@{ state = 'abnormal'; ok = $false; code = 'PRINTER_ABNORMAL'; status_text = '打印机状态异常' } }",
+      "    }",
+      "  } catch {}",
+      "  return $resObj",
+      "}",
       "function Build-EscPosReceiptBytes($parsedLines, [int]$times) {",
       "  try { $enc = [System.Text.Encoding]::GetEncoding(936) } catch { $enc = [System.Text.Encoding]::UTF8 }",
       "  $ms = New-Object System.IO.MemoryStream",
@@ -436,13 +467,14 @@
       "      try {",
       "        Add-Type -AssemblyName System.Drawing -ErrorAction SilentlyContinue",
       "        $plist = New-Object System.Collections.Generic.List[string]",
+      "        $statuses = [ordered]@{}",
       "        $defPos58 = ''",
       "        foreach ($pn in [System.Drawing.Printing.PrinterSettings]::InstalledPrinters) {",
       "          $s = [string]$pn",
-      "          if ($s) { $plist.Add($s); if (-not $defPos58 -and $s -match '(?i)pos\\s*58|58\\s*mm|xp-?58|gp-?58') { $defPos58 = $s } }",
+      "          if ($s) { $plist.Add($s); if (-not $defPos58 -and $s -match '(?i)pos\\s*58|58\\s*mm|xp-?58|gp-?58') { $defPos58 = $s }; $statuses[$s] = Get-LocalPrinterStatusInfo $s }",
       "        }",
-      "        $pObj = [ordered]@{ ok = $true; printers = @($plist); default_pos58 = $defPos58 }",
-      "        Send-JsonResponse $res 200 ($pObj | ConvertTo-Json -Compress)",
+      "        $pObj = [ordered]@{ ok = $true; printers = @($plist); default_pos58 = $defPos58; statuses = $statuses }",
+      "        Send-JsonResponse $res 200 ($pObj | ConvertTo-Json -Depth 4 -Compress)",
       "      } catch { Send-JsonResponse $res 500 ('{\"ok\":false,\"error\":\"' + (($_.Exception.Message -replace '\"', \"'\" -replace '[\\r\\n]+', ' ')) + '\"}') }",
       "      continue",
       "    }",
@@ -467,6 +499,12 @@
       "        } else {",
       "          $targetPrinter = $installed | Where-Object { $_ -match '(?i)pos\\s*58|58\\s*mm|xp-?58|gp-?58' } | Select-Object -First 1",
       "          if (-not $targetPrinter) { Send-JsonResponse $res 404 '{\"ok\":false,\"error\":\"未检测到本机 POS58 打印机，请在设置中手动选择打印机\"}'; continue }",
+      "        }",
+      "        $printerSt = Get-LocalPrinterStatusInfo $targetPrinter",
+      "        if (-not $printerSt.ok) {",
+      "          $failObj = [ordered]@{ ok = $false; printer_name = $targetPrinter; code = $printerSt.code; status_text = $printerSt.status_text; error = \"本机打印机($targetPrinter)$($printerSt.status_text)，请检查纸卷与机盖\" }",
+      "          Send-JsonResponse $res 200 ($failObj | ConvertTo-Json -Compress)",
+      "          continue",
       "        }",
       "        $norm = $rawContent -replace '(?i)<BR>', \"`n\" -replace \"`r`n\", \"`n\"",
       "        $rawLines = @($norm -split \"`n\")",
@@ -914,7 +952,8 @@
       return {
         ok: true,
         printers: Array.isArray(data.printers) ? data.printers : [],
-        default_pos58: String(data.default_pos58 || "")
+        default_pos58: String(data.default_pos58 || ""),
+        statuses: (data.statuses && typeof data.statuses === "object") ? data.statuses : {}
       };
     } catch (e) {
       return {
@@ -951,7 +990,14 @@
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
         const errText = (data && data.error) || (res.status === 404 ? "当前打印守护版本较旧，请重新运行「一键安装-收银打印守护.bat」升级以支持 POS58" : `本机打印失败 (HTTP ${res.status})`);
-        return { ok: false, error: errText, via: "local_pos58" };
+        return {
+          ok: false,
+          code: (data && data.code) || "",
+          status_text: (data && data.status_text) || "",
+          printer_name: (data && data.printer_name) || printer_name || "",
+          error: errText,
+          via: "local_pos58"
+        };
       }
       return {
         ok: true,
