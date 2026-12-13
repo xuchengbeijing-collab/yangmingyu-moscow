@@ -4,14 +4,22 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>杨铭宇黄焖鸡米饭 - POS 前台收银点单系统</title>
-  <meta name="theme-color" content="#2C1E14" />
+  <meta name="theme-color" content="#FBF6EE" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="杨铭宇 POS" />
   <link rel="manifest" href="pos-manifest.json" />
   <link rel="icon" type="image/png" href="mascot.png" />
   <link rel="apple-touch-icon" href="mascot.png" />
-  <style>html,body{background-color:#FBF6EE;}</style>
-  <link rel="stylesheet" href="assets/pos.css?v=20261213_16" />
+  <style>
+    html,body{background-color:#FBF6EE;margin:0;padding:0;}
+    .pos-boot-splash{position:fixed;inset:0;z-index:99999;background:radial-gradient(circle at 50% 42%,#FFFDF8 0%,#FBF6EE 68%,#F4E9D8 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;cursor:pointer;user-select:none;opacity:1;transition:opacity 0.36s ease,transform 0.36s ease;}
+    .pos-boot-splash.is-hiding{opacity:0;pointer-events:none;transform:scale(1.015);}
+    .pos-boot-splash-gif{width:min(320px,68vw);max-height:min(320px,50vh);object-fit:contain;border-radius:20px;filter:drop-shadow(0 12px 28px rgba(107,45,18,0.12));}
+    .pos-boot-splash-title{font-size:18px;font-weight:800;letter-spacing:0.06em;color:#4A2511;text-align:center;}
+    .pos-boot-splash-hint{font-size:12px;font-weight:600;color:#9A7B64;letter-spacing:0.04em;}
+  </style>
+  <link id="posCssLink" rel="stylesheet" href="assets/pos.css?v=20261213_17" media="print" onload="this.media='all';window.__POS_CSS_READY__=true;" />
+  <noscript><link rel="stylesheet" href="assets/pos.css?v=20261213_17" /></noscript>
 </head>
 <body class="pos-body">
   <!-- POS 开机迎宾动画（本地缓存秒开，轻触任意处可立即进入收银台） -->
@@ -22,11 +30,26 @@
   </div>
   <script>
     (function () {
+      window.__POS_CSS_READY__ = false;
       window.__POS_BOOT_START_TS__ = Date.now();
       var dismissed = false;
       var hideTimer = null;
+      function ensurePosCssApplied() {
+        var cssLink = document.getElementById("posCssLink");
+        if (cssLink && cssLink.media !== "all") {
+          cssLink.media = "all";
+        }
+      }
       window.dismissPosBootSplash = function (immediate) {
         if (dismissed) return;
+        if (!immediate && !window.__POS_CSS_READY__) {
+          var waited = Date.now() - window.__POS_BOOT_START_TS__;
+          if (waited < 2600) {
+            setTimeout(function () { window.dismissPosBootSplash(false); }, 80);
+            return;
+          }
+          ensurePosCssApplied();
+        }
         dismissed = true;
         if (hideTimer) {
           clearTimeout(hideTimer);
@@ -67,7 +90,7 @@
       <div class="pos-top-left">
         <span class="pos-brand" id="posBrandTitle" title="连续点击5次可进入/退出调试模式">杨铭宇 POS 收银点单</span>
         <span class="pos-tag online" id="posNetworkStatus" title="实时监测收银设备是否联网：在线可同步菜单、读写会员、备份上云；离线仍可本地点单收现金">● 在线模式</span>
-        <button type="button" class="pos-tag pos-tag-btn pos-offline-ready-badge is-checking" id="posOfflineReadyBadge" onclick="openOfflineReadinessModal()" title="点击查看本机离线收银与换班就绪自检详情">○ 离线自检中</button>
+        <button type="button" class="pos-tag pos-tag-btn pos-offline-ready-badge is-checking" id="posOfflineReadyBadge" onclick="openOfflineReadinessModal()" title="点击查看本机离线收银与换班就绪自检详情">○ 后台自检中</button>
         <button type="button" class="pos-tag pos-tag-btn" id="posSyncStatus" data-auth-required="1" onclick="openTodayOrdersModal('pending')" title="点击查看、取消或管理未上传订单">● 本地记账 (0 未上传)</button>
       </div>
       <div class="pos-top-center">
@@ -1515,11 +1538,71 @@
     </div>
   </div>
 
-  <!-- 核心脚本依赖 -->
-  <script src="assets/config.js?v=20261212_03"></script>
-  <script src="assets/receipt-template.js?v=20261213_06"></script>
-  <script src="assets/feie-wifi-guide.js?v=20261213_07"></script>
-  <script src="assets/pos-app.js?v=20261213_16"></script>
+  <!-- 0ms 本地菜单预渲染：在脚本加载与后台离线自检完成前，先行读取本地缓存菜单支撑点单 -->
+  <script>
+    (function () {
+      try {
+        if (window.__POS_FULL_MENU_RENDERED__) return;
+        var rawMenu = localStorage.getItem("pos_cache_menu_items");
+        if (!rawMenu) return;
+        var items = JSON.parse(rawMenu);
+        if (!Array.isArray(items) || !items.length) return;
+        var catOrder = [];
+        try { catOrder = JSON.parse(localStorage.getItem("pos_cache_category_order") || "[]") || []; } catch (e) {}
+        var customCats = [];
+        try { customCats = JSON.parse(localStorage.getItem("ymg_pos_custom_cats_v1") || "[]") || []; } catch (e) {}
+        var esc = function (s) {
+          return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+            return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" })[c];
+          });
+        };
+        var getKey = function (it) {
+          var zh = String((it && it.category_zh) || "").trim();
+          if (zh) return zh;
+          return String((it && it.category) || "").trim() || "Другое";
+        };
+        var map = new Map();
+        items.forEach(function (it) {
+          var key = getKey(it);
+          var ru = String((it && it.category) || "").trim();
+          if (!map.has(key)) map.set(key, { key: key, label: key, ru: ru });
+        });
+        customCats.forEach(function (c) {
+          if (!c || !c.key) return;
+          var key = String(c.label || c.key).trim();
+          if (key && !map.has(key)) map.set(key, { key: key, label: key, ru: String(c.ru || c.key || "").trim() });
+        });
+        var idxMap = new Map(catOrder.map(function (k, idx) { return [String(k || "").trim(), idx]; }));
+        var cats = Array.from(map.values()).sort(function (a, b) {
+          var ia = idxMap.has(a.key) ? idxMap.get(a.key) : (a.ru && idxMap.has(a.ru) ? idxMap.get(a.ru) : 999999);
+          var ib = idxMap.has(b.key) ? idxMap.get(b.key) : (b.ru && idxMap.has(b.ru) ? idxMap.get(b.ru) : 999999);
+          return ia - ib;
+        });
+        var activeCat = cats.length ? cats[0].key : "";
+        var tabsEl = document.getElementById("posCategoryTabs");
+        if (tabsEl && cats.length && !tabsEl.children.length) {
+          tabsEl.innerHTML = cats.map(function (c) {
+            return '<button type="button" class="pos-cat-btn' + (c.key === activeCat ? ' active' : '') + '">' + esc(c.label) + '</button>';
+          }).join("");
+        }
+        var gridEl = document.getElementById("posDishGrid");
+        if (gridEl && activeCat && !gridEl.children.length) {
+          var filtered = items.filter(function (it) { return getKey(it) === activeCat; });
+          gridEl.innerHTML = filtered.map(function (it) {
+            var title = String((it && (it.name_zh || it.name)) || "未命名");
+            var price = Math.round(Number((it && it.price) || 0));
+            return '<div class="pos-dish-card"><div class="pos-dish-card-title">' + esc(title) + '</div><div class="pos-dish-card-price">' + price + ' ₽</div></div>';
+          }).join("");
+        }
+      } catch (e) {}
+    })();
+  </script>
+
+  <!-- 核心脚本依赖（defer 非阻塞解析，确保开机动画与本地菜单 0ms 呈现） -->
+  <script defer src="assets/config.js?v=20261212_03"></script>
+  <script defer src="assets/receipt-template.js?v=20261213_06"></script>
+  <script defer src="assets/feie-wifi-guide.js?v=20261213_07"></script>
+  <script defer src="assets/pos-app.js?v=20261213_17"></script>
   <script>
     (function () {
       var swState = window.__POS_SW_STATE__ = {
@@ -1567,7 +1650,13 @@
           }
           hadSwController = Boolean(navigator.serviceWorker.controller);
         });
-        registerPosSw();
+        if (document.readyState === "loading") {
+          document.addEventListener("DOMContentLoaded", function () {
+            setTimeout(registerPosSw, 200);
+          });
+        } else {
+          setTimeout(registerPosSw, 200);
+        }
       }
     })();
   </script>
