@@ -195,6 +195,8 @@ let menuHeartbeatTimer = null;
 let heartbeatInFlight = false;
 let lastMembersFetchAt = 0;
 let lastPosSettingsCheckAt = 0;
+let posCloudFailCount = 0;
+let posCloudNextRetryAt = 0;
 
 async function posFetchWithTimeout(url, options = {}, timeoutMs = 8000) {
   const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -276,6 +278,15 @@ function isPosEffectivelyOffline() {
 
 function markPosCloudReachable(reachable) {
   const next = Boolean(reachable);
+  if (next) {
+    posCloudFailCount = 0;
+    posCloudNextRetryAt = 0;
+  } else {
+    posCloudFailCount = Math.min(6, posCloudFailCount + 1);
+    // 极慢网/断网时对后台自动心跳做指数退避（15s -> 30s -> 60s），避免每 8 秒反复打满弱网带宽
+    const backoffMs = Math.min(60000, 15000 * Math.pow(2, Math.min(posCloudFailCount - 1, 2)));
+    posCloudNextRetryAt = Date.now() + backoffMs;
+  }
   if (posCloudReachable !== next) {
     posCloudReachable = next;
     updateNetworkStatusUI();
@@ -1061,7 +1072,17 @@ async function submitPosLogin() {
     btn.textContent = "登录验证中...";
   }
   try {
-    let shouldFallbackOffline = navigator.onLine === false;
+    const vaultEntry = loadOfflineVault()[normalizeVaultEmail(email)];
+    const hasLocalVaultCred = Boolean(
+      vaultEntry &&
+      vaultEntry.salt &&
+      vaultEntry.hash &&
+      (!vaultEntry.expires_at || vaultEntry.expires_at > Date.now())
+    );
+    // 极慢网/离线保护：若本机已有该账号有效离线凭证且已探测到离线/云端不可达，直接 30ms 本地 PBKDF2 放行；
+    // 若看似在线但已有本地凭证，云端认证超时缩短至 2.5 秒，超限立即秒切离线登录，绝不让收银员干等 15 秒
+    let shouldFallbackOffline = navigator.onLine === false || (hasLocalVaultCred && !posCloudReachable);
+    const loginTimeoutMs = hasLocalVaultCred ? 2500 : 7000;
 
     if (!shouldFallbackOffline) {
       try {
@@ -1069,7 +1090,7 @@ async function submitPosLogin() {
           method: "POST",
           headers: HEADERS,
           body: JSON.stringify({ email, password: pwd })
-        }, 7000);
+        }, loginTimeoutMs);
         markPosCloudReachable(true);
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.access_token) {
@@ -1077,7 +1098,22 @@ async function submitPosLogin() {
           return;
         }
         saveAuthSession(data, email);
-        const prof = await loadPosAdminProfile();
+        let prof = null;
+        if (hasLocalVaultCred && vaultEntry && vaultEntry.profile && typeof vaultEntry.profile === "object") {
+          // 已有本地缓存资料时，先限时 2.5s 尝试刷新，弱网下直接沿用缓存资料放行并在后台补刷
+          prof = await Promise.race([
+            loadPosAdminProfile(),
+            new Promise((resolve) => setTimeout(() => resolve(vaultEntry.profile), 2500))
+          ]);
+          if (prof === vaultEntry.profile) {
+            currentPosProfile = vaultEntry.profile;
+            saveStoredProfile(vaultEntry.profile);
+            updateOperatorBadgeUI();
+            setTimeout(() => { loadPosAdminProfile().catch(() => {}); }, 1500);
+          }
+        } else {
+          prof = await loadPosAdminProfile();
+        }
         if (prof && prof.ok === false) {
           removeOfflineCredential(email);
           clearAuthSession();
@@ -1097,22 +1133,24 @@ async function submitPosLogin() {
         }
         refreshOfflineReadiness();
         // 后台非阻塞同步设备码注册、菜单、会员、线上单与本地待传订单，完成后再次刷新离线自检状态
-        (async () => {
-          if (navigator.storage && typeof navigator.storage.persist === "function") {
-            navigator.storage.persist().catch(() => {});
-          }
-          await syncPosDeviceWithCloud({ mode: "auto" }).catch(() => {});
-          await checkMenuVersionUpdate(false);
-          await refreshMembersCache(false);
-          await fetchOnlineIncomingOrders(false);
-          if (posSyncState.pending_count > 0 && !isSyncingOrders) {
-            syncPendingOrders({ isManual: false, triggerSource: "reconnect" });
-          }
-          const report = await refreshOfflineReadiness();
-          if (report && !report.ready && report.primaryHint) {
-            showPosToast(`离线自检提醒：${report.primaryHint}`, "warn", 4800);
-          }
-        })();
+        setTimeout(() => {
+          (async () => {
+            if (navigator.storage && typeof navigator.storage.persist === "function") {
+              navigator.storage.persist().catch(() => {});
+            }
+            await syncPosDeviceWithCloud({ mode: "auto" }).catch(() => {});
+            await checkMenuVersionUpdate(false).catch(() => {});
+            await refreshMembersCache(false).catch(() => {});
+            await fetchOnlineIncomingOrders(false).catch(() => {});
+            if (posSyncState.pending_count > 0 && !isSyncingOrders) {
+              syncPendingOrders({ isManual: false, triggerSource: "reconnect" });
+            }
+            const report = await refreshOfflineReadiness();
+            if (report && !report.ready && report.primaryHint) {
+              showPosToast(`离线自检提醒：${report.primaryHint}`, "warn", 4800);
+            }
+          })();
+        }, 600);
         return;
       } catch (netErr) {
         markPosCloudReachable(false);
@@ -1178,29 +1216,50 @@ let posDeviceCloudRuntime = {
 };
 let posDeviceSyncInFlight = null;
 
+let idbInitPromise = null;
+
 function initIndexedDB() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(IDB_NAME, IDB_VERSION);
-    request.onupgradeneeded = (e) => {
-      const db = e.target.result;
-      if (!db.objectStoreNames.contains(IDB_STORE_ORDERS)) {
-        const store = db.createObjectStore(IDB_STORE_ORDERS, { keyPath: "order_no" });
-        store.createIndex("created_at", "created_at", { unique: false });
-        store.createIndex("synced", "synced", { unique: false });
-      }
-      if (!db.objectStoreNames.contains(IDB_STORE_META)) {
-        db.createObjectStore(IDB_STORE_META, { keyPath: "key" });
-      }
-    };
-    request.onsuccess = (e) => {
-      idb = e.target.result;
-      resolve(idb);
-    };
-    request.onerror = (e) => {
-      console.error("IndexedDB 打开失败:", e);
-      reject(e);
-    };
+  if (idb) return Promise.resolve(idb);
+  if (idbInitPromise) return idbInitPromise;
+  idbInitPromise = new Promise((resolve, reject) => {
+    try {
+      const request = indexedDB.open(IDB_NAME, IDB_VERSION);
+      request.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains(IDB_STORE_ORDERS)) {
+          const store = db.createObjectStore(IDB_STORE_ORDERS, { keyPath: "order_no" });
+          store.createIndex("created_at", "created_at", { unique: false });
+          store.createIndex("synced", "synced", { unique: false });
+        }
+        if (!db.objectStoreNames.contains(IDB_STORE_META)) {
+          db.createObjectStore(IDB_STORE_META, { keyPath: "key" });
+        }
+      };
+      request.onsuccess = (e) => {
+        idb = e.target.result;
+        resolve(idb);
+      };
+      request.onerror = (e) => {
+        idbInitPromise = null;
+        console.error("IndexedDB 打开失败:", e);
+        reject(e);
+      };
+    } catch (err) {
+      idbInitPromise = null;
+      console.error("IndexedDB 初始化异常:", err);
+      reject(err);
+    }
   });
+  return idbInitPromise;
+}
+
+async function ensureIdbReady() {
+  if (idb) return idb;
+  try {
+    return await initIndexedDB();
+  } catch (e) {
+    return null;
+  }
 }
 
 function idbGetMetaValue(key) {
@@ -1233,10 +1292,13 @@ function idbSetMetaValue(key, value) {
   });
 }
 
-function idbSaveOrder(orderObj) {
+async function idbSaveOrder(orderObj) {
+  const db = await ensureIdbReady();
+  if (!db) {
+    throw new Error("本地 IndexedDB 账单库未就绪");
+  }
   return new Promise((resolve, reject) => {
-    if (!idb) return resolve(false);
-    const tx = idb.transaction(IDB_STORE_ORDERS, "readwrite");
+    const tx = db.transaction(IDB_STORE_ORDERS, "readwrite");
     const store = tx.objectStore(IDB_STORE_ORDERS);
     store.put(orderObj);
     tx.oncomplete = () => resolve(true);
@@ -1244,10 +1306,11 @@ function idbSaveOrder(orderObj) {
   });
 }
 
-function idbGetAllOrders() {
+async function idbGetAllOrders() {
+  const db = await ensureIdbReady();
+  if (!db) return [];
   return new Promise((resolve, reject) => {
-    if (!idb) return resolve([]);
-    const tx = idb.transaction(IDB_STORE_ORDERS, "readonly");
+    const tx = db.transaction(IDB_STORE_ORDERS, "readonly");
     const store = tx.objectStore(IDB_STORE_ORDERS);
     const req = store.getAll();
     req.onsuccess = () => resolve(req.result || []);
@@ -1735,10 +1798,12 @@ function compareOrderIds(a, b) {
   return sa < sb ? -1 : 1;
 }
 
-function idbDeleteOrder(orderNo) {
+async function idbDeleteOrder(orderNo) {
+  if (!orderNo) return false;
+  const db = await ensureIdbReady();
+  if (!db) return false;
   return new Promise((resolve, reject) => {
-    if (!idb || !orderNo) return resolve(false);
-    const tx = idb.transaction(IDB_STORE_ORDERS, "readwrite");
+    const tx = db.transaction(IDB_STORE_ORDERS, "readwrite");
     const store = tx.objectStore(IDB_STORE_ORDERS);
     store.delete(orderNo);
     tx.oncomplete = () => resolve(true);
@@ -1759,10 +1824,12 @@ async function idbGetPendingOrders() {
     });
 }
 
-function idbMarkOrdersSynced(orderNos) {
+async function idbMarkOrdersSynced(orderNos) {
+  if (!orderNos || !orderNos.length) return true;
+  const db = await ensureIdbReady();
+  if (!db) return true;
   return new Promise((resolve, reject) => {
-    if (!idb || !orderNos.length) return resolve(true);
-    const tx = idb.transaction(IDB_STORE_ORDERS, "readwrite");
+    const tx = db.transaction(IDB_STORE_ORDERS, "readwrite");
     const store = tx.objectStore(IDB_STORE_ORDERS);
     const nowIso = new Date().toISOString();
     orderNos.forEach(no => {
@@ -2883,7 +2950,7 @@ function renderDishGrid() {
             <div class="dish-card-name-zh ${titleCompactCls}">${escHtml(titleZh)}</div>
             <div class="dish-card-name-ru">${escHtml(item.name || "")}</div>
           </div>
-          ${imgUrl ? `<img class="pos-dish-card-thumb" src="${escHtml(imgUrl)}" alt="" loading="lazy" />` : ""}
+          ${imgUrl ? `<img class="pos-dish-card-thumb" src="${escHtml(imgUrl)}" alt="" loading="lazy" decoding="async" fetchpriority="low" />` : ""}
         </div>
         <div class="dish-card-footer">
           <span class="dish-card-price">${Number(item.price || 0)} ₽</span>
@@ -7497,6 +7564,7 @@ function startClockAndAutoSyncTimer() {
 
 async function runLightweightHeartbeat(forceNow = false) {
   if (heartbeatInFlight || navigator.onLine === false) return;
+  if (!forceNow && posCloudNextRetryAt > 0 && Date.now() < posCloudNextRetryAt) return;
   const allowBackgroundListen = Boolean(posListenEnabled && hasPosCapability("online_orders_listen") && hasCloudAuthSession());
   if (!forceNow && document.visibilityState === "hidden" && !allowBackgroundListen) return;
   const needFastPoll = hasPosCapability("online_orders_listen") || posPendingMenuOps.length > 0;
@@ -9301,6 +9369,8 @@ window.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("online", () => {
+  posCloudFailCount = 0;
+  posCloudNextRetryAt = 0;
   posCloudReachable = true;
   updateNetworkStatusUI();
   updateMemberUI();
@@ -9565,7 +9635,7 @@ function bindPosDebugSecretTap() {
 }
 
 // ================= 离线收银能力显性自检模块 =================
-const POS_OFFLINE_CACHE_VERSION = "cod8-pos-shell-v20261213_20";
+const POS_OFFLINE_CACHE_VERSION = "cod8-pos-shell-v20261213_26";
 const POS_OFFLINE_CORE_ASSETS = [
   "./pos.html",
   "./assets/pos.css",
@@ -9590,22 +9660,40 @@ function resolvePosAssetUrl(relPath) {
   return u.href;
 }
 
-async function warmPosOfflineShellCache() {
+async function warmPosOfflineShellCache(opts = {}) {
   if (!("caches" in window) || navigator.onLine === false) return { ok: false, cached: 0 };
-  const allAssets = [...POS_OFFLINE_CORE_ASSETS, ...POS_OFFLINE_OPTIONAL_ASSETS];
+  const forceReload = Boolean(opts && opts.forceReload);
   const errors = {};
   let cachedCount = 0;
   try {
     const cache = await window.caches.open(POS_OFFLINE_CACHE_VERSION);
-    await Promise.all(allAssets.map(async (asset) => {
+    const existingKeys = (await window.caches.keys())
+      .filter((k) => k.startsWith("cod8-pos-shell-"))
+      .sort((a, b) => (a === POS_OFFLINE_CACHE_VERSION ? -1 : b === POS_OFFLINE_CACHE_VERSION ? 1 : b.localeCompare(a)));
+    const openedCaches = await Promise.all(existingKeys.map((k) => window.caches.open(k)));
+
+    const warmOne = async (asset, timeoutMs) => {
       const cleanHref = resolvePosAssetUrl(asset);
+      if (!forceReload) {
+        // 自动补全模式：已有缓存直接复用/搬运，绝不在极慢网下反复重拉全部 900KB 静态资源
+        for (const c of openedCaches) {
+          const hit = (await c.match(cleanHref, { ignoreSearch: true })) || (await c.match(asset, { ignoreSearch: true }));
+          if (hit) {
+            if (c !== cache) {
+              await cache.put(cleanHref, hit.clone());
+            }
+            cachedCount += 1;
+            return;
+          }
+        }
+      }
       try {
         const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-        const timer = controller ? setTimeout(() => controller.abort(), 8000) : null;
+        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
         let res;
         try {
           res = await fetch(cleanHref, {
-            cache: "reload",
+            cache: forceReload ? "reload" : "default",
             ...(controller ? { signal: controller.signal } : {})
           });
         } finally {
@@ -9631,7 +9719,15 @@ async function warmPosOfflineShellCache() {
           ? "请求超时"
           : ((e && e.message) ? e.message : "网络请求失败");
       }
-    }));
+    };
+
+    // 串行优先补全 6 个核心脚本/页面（30s 超时），再补可选动画/图标（15s），避免极慢网并发拥塞
+    for (const asset of POS_OFFLINE_CORE_ASSETS) {
+      await warmOne(asset, 30000);
+    }
+    for (const asset of POS_OFFLINE_OPTIONAL_ASSETS) {
+      await warmOne(asset, 15000);
+    }
     lastOfflinePrecacheErrors = errors;
     return { ok: true, cached: cachedCount, errors };
   } catch (e) {
@@ -10139,7 +10235,7 @@ async function syncAndRecheckOfflineReadiness() {
         }
       }
       // 页面侧主动补全同源离线壳缓存，并同步设备防撞车登记、菜单、会员缓存
-      await warmPosOfflineShellCache().catch(() => {});
+      await warmPosOfflineShellCache({ forceReload: true }).catch(() => {});
       await checkMenuVersionUpdate(false).catch(() => {});
       if (hasCloudAuthSession()) {
         await syncPosDeviceWithCloud({ mode: "auto" }).catch(() => {});
@@ -11928,6 +12024,8 @@ async function reprintOnlineOrder(orderId) {
 
 // ================= 系统启动入场 =================
 async function initPOS() {
+  // 立即在后台预热本地 IndexedDB（纯本地磁盘，~5ms），确保首单秒结绝不丢单
+  ensureIdbReady().catch(() => {});
   try {
     authSession = loadStoredSession();
     currentPosProfile = authSession ? loadStoredProfile() : null;
@@ -11948,7 +12046,7 @@ async function initPOS() {
   }
   if (typeof window.dismissPosBootSplash === "function") {
     const elapsed = Date.now() - (Number(window.__POS_BOOT_START_TS__) || Date.now());
-    const remainMs = Math.max(200, 1600 - elapsed);
+    const remainMs = Math.max(120, 650 - elapsed);
     setTimeout(() => {
       if (typeof window.dismissPosBootSplash === "function") {
         window.dismissPosBootSplash(false);
@@ -12064,35 +12162,37 @@ async function initPOS() {
         }
       })();
 
-      // 离线自检与云端同步并行启动，互不阻塞
+      // 离线自检与云端同步并行启动，互不阻塞；所有联网任务延后 1.2 秒错峰执行，确保极慢网下本地点单零卡顿
       refreshOfflineReadiness()
         .then((initReport) => {
           if (navigator.onLine !== false && !posOfflineAutoWarmAttempted && initReport && initReport.checks.some(c => c.key === "sw_shell" && c.status !== "ok")) {
             posOfflineAutoWarmAttempted = true;
             setTimeout(() => {
-              warmPosOfflineShellCache()
+              warmPosOfflineShellCache({ forceReload: false })
                 .then(() => refreshOfflineReadiness())
                 .catch(() => {});
-            }, 1200);
+            }, 3000);
           }
         })
         .catch(() => {});
 
-      // 已登录态：后台非阻塞同步账号资料、设备防撞车登记、菜单、会员缓存与线上来单
+      // 已登录态：所有云端拉取全部放后台慢速错峰执行，任一环节超时绝不阻断本地点单与收银
       if (authSession && navigator.onLine !== false) {
-        (async () => {
-          if (hasCloudAuthSession()) {
-            await loadPosAdminProfile();
-            await syncPosDeviceWithCloud({ mode: "auto" }).catch(() => {});
-          }
-          await checkMenuVersionUpdate(false);
-          if (hasCloudAuthSession()) {
-            await refreshMembersCache(false);
-            await fetchOnlineIncomingOrders(false);
-            startFeiePrinterHealthMonitor();
-          }
-          await refreshOfflineReadiness();
-        })();
+        setTimeout(() => {
+          (async () => {
+            if (hasCloudAuthSession()) {
+              await loadPosAdminProfile().catch(() => {});
+              await syncPosDeviceWithCloud({ mode: "auto" }).catch(() => {});
+            }
+            await checkMenuVersionUpdate(false).catch(() => {});
+            if (hasCloudAuthSession()) {
+              await refreshMembersCache(false).catch(() => {});
+              await fetchOnlineIncomingOrders(false).catch(() => {});
+              startFeiePrinterHealthMonitor();
+            }
+            await refreshOfflineReadiness().catch(() => {});
+          })();
+        }, 1200);
       }
     }, 0);
   };
