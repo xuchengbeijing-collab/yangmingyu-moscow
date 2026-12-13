@@ -3130,15 +3130,16 @@ async function exportAccountingCsv() {
       const nextIso = new Date(Date.UTC(y, m, 1, -3, 0, 0)).toISOString();
       orderQueryTail += `&created_at=gte.${encodeURIComponent(startIso)}&created_at=lt.${encodeURIComponent(nextIso)}`;
     }
-    let res = await authFetch(`${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,pay_currency,paid_amount_cny,fx_rate,status,is_test,note${orderQueryTail}`, { headers: HEADERS });
+    let res = await authFetch(`${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,pay_currency,paid_amount_cny,fx_rate,status,is_test,nickname,note${orderQueryTail}`, { headers: HEADERS });
     if (res.status === 400) {
-      res = await authFetch(`${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,status,is_test,note${orderQueryTail}`, { headers: HEADERS });
+      res = await authFetch(`${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,status,is_test,nickname,note${orderQueryTail}`, { headers: HEADERS });
     }
     if (res.ok) {
       const rawOrders = await res.json();
       posOrders = (Array.isArray(rawOrders) ? rawOrders : []).filter(o => {
         if (String(o.status || "new") === "cancelled") return false;
-        const isDbg = o.is_test === true || /^DBG/i.test(String(o.order_no || "").trim());
+        const nick = String(o.nickname || "").trim();
+        const isDbg = o.is_test === true || /^DBG/i.test(String(o.order_no || "").trim()) || nick === "许丞" || nick === "POS · 许丞" || /会员[:：]许丞/.test(String(o.note || ""));
         if (testFilter === "prod" && isDbg) return false;
         if (testFilter === "test" && !isDbg) return false;
         return Number(o.total_price || 0) > 0;
@@ -3329,7 +3330,7 @@ async function loadFinanceDailyIncome(monthOverride) {
   const isMonthMode = /^\d{4}-\d{2}$/.test(monthVal);
   syncIncomeRangePills(isMonthMode ? monthVal : "");
 
-  tbody.innerHTML = "<tr><td colspan='10' style='color:#786452;text-align:center;padding:20px;'>正在加载每日收入数据...</td></tr>";
+  tbody.innerHTML = "<tr><td colspan='11' style='color:#786452;text-align:center;padding:20px;'>正在加载每日收入数据...</td></tr>";
   if (tfoot) tfoot.innerHTML = "";
 
   try {
@@ -3340,7 +3341,7 @@ async function loadFinanceDailyIncome(monthOverride) {
     const includeDebug = typeof isAdminDebugMode === "function" && isAdminDebugMode();
     let statsUrl = `${SUPABASE_URL}/daily_stats?select=*&order=stat_date.desc&limit=1000`;
     let orderQueryTail = `&order=created_at.desc&limit=5000`;
-    let incUrl = `${SUPABASE_URL}/accounting_entries?select=occurred_date,currency,original_amount,amount_rub,payment_channel,is_test,entry_type,note&entry_type=eq.income&order=occurred_date.desc&limit=2000`;
+    let incUrl = `${SUPABASE_URL}/accounting_entries?select=occurred_date,currency,original_amount,fx_rate,amount_rub,payment_channel,is_test,entry_type,title,note&entry_type=eq.income&order=occurred_date.desc&limit=2000`;
     let mtxUrl = `${SUPABASE_URL}/member_transactions?select=id,created_at,amount,is_test,order_no,note&tx_type=eq.recharge&amount=gt.0&order=created_at.desc&limit=5000`;
     let mtxFallbackUrl = `${SUPABASE_URL}/member_transactions?select=id,created_at,amount,order_no,note&tx_type=eq.recharge&amount=gt.0&order=created_at.desc&limit=5000`;
 
@@ -3359,8 +3360,8 @@ async function loadFinanceDailyIncome(monthOverride) {
       mtxFallbackUrl += mtxRange;
     }
 
-    const orderUrlPrimary = `${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,pay_currency,paid_amount_cny,fx_rate,status,is_test,note${orderQueryTail}`;
-    const orderUrlFallback = `${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,status,is_test,note${orderQueryTail}`;
+    const orderUrlPrimary = `${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,pay_currency,paid_amount_cny,fx_rate,status,is_test,nickname,note${orderQueryTail}`;
+    const orderUrlFallback = `${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,status,is_test,nickname,note${orderQueryTail}`;
 
     let [statsRes, orderRes, incRes, mtxRes] = await Promise.all([
       authFetch(statsUrl, { headers: HEADERS }),
@@ -3394,6 +3395,11 @@ async function loadFinanceDailyIncome(monthOverride) {
           member: 0, // RUB (₽)
           extraIncomeRub: 0,
           extraIncomeCny: 0,
+          cnyOrderFxWeightedSum: 0,
+          cnyOrderFxWeight: 0,
+          anyOrderFxRate: 0,
+          cnyEntryFxWeightedSum: 0,
+          cnyEntryFxWeight: 0,
           hasLiveOrders: false,
           archivedOrders: 0,
           archivedTotal: 0
@@ -3402,18 +3408,29 @@ async function loadFinanceDailyIncome(monthOverride) {
       return dayMap.get(dateStr);
     };
 
-    // 1. 实时订单（精确拆分 6 种支付渠道：微信/支付宝记 RMB，刷卡/现金/转账/会员记 RUB）
+    // 1. 实时订单（精确拆分 6 种支付渠道：微信/支付宝记 RMB，刷卡/现金/转账/会员记 RUB；同步记录当日下单汇率）
     (Array.isArray(rawOrders) ? rawOrders : []).forEach(o => {
       if (!o || !o.created_at) return;
       if (String(o.status || "new") === "cancelled") return;
-      const isDbg = o.is_test === true || /^DBG/i.test(String(o.order_no || "").trim());
+      const nick = String(o.nickname || "").trim();
+      const isDbg = o.is_test === true || /^DBG/i.test(String(o.order_no || "").trim()) || nick === "许丞" || nick === "POS · 许丞" || /会员[:：]许丞/.test(String(o.note || ""));
       if (!includeDebug && isDbg) return;
       const mskDate = new Date(new Date(o.created_at).getTime() + 3 * 3600 * 1000).toISOString().slice(0, 10);
       if (isMonthMode && !mskDate.startsWith(monthVal)) return;
       const bucket = ensureDay(mskDate);
       bucket.hasLiveOrders = true;
       bucket.orderCount += 1;
+      const prevCny = bucket.wechat + bucket.alipay;
       accumulateOrderIncomeByChannel(bucket, o, mskDate);
+      const addedCny = Math.max(0, (bucket.wechat + bucket.alipay) - prevCny);
+      const orderFx = Number(o.fx_rate || 0);
+      if (orderFx > 0) {
+        if (!bucket.anyOrderFxRate) bucket.anyOrderFxRate = orderFx;
+        if (addedCny > 0) {
+          bucket.cnyOrderFxWeightedSum += orderFx * addedCny;
+          bucket.cnyOrderFxWeight += addedCny;
+        }
+      }
     });
 
     // 2. 历史归档 daily_stats（30 天前订单归档后由此补齐，按充值现金流口径优先读取 cash_total_amount）
@@ -3426,20 +3443,32 @@ async function loadFinanceDailyIncome(monthOverride) {
       bucket.archivedTotal = Number(r.cash_total_amount ?? r.total_amount ?? 0);
     });
 
-    // 3. 记账台手工额外收入（按原币 RUB / RMB 分开累加）
+    // 3. 记账台手工额外收入（按原币 RUB / RMB 分开累加，同时记录当日 CNY 记账汇率）
     const syncedMtxIds = new Set();
     (Array.isArray(rawExtraInc) ? rawExtraInc : []).forEach(r => {
       const m = String(r.note || "").match(/\[MTX:(\d+)\]/);
       if (m) syncedMtxIds.add(Number(m[1]));
-      if (!includeDebug && r.is_test === true) return;
+      const isDbgEntry = r.is_test === true || /^会员充值：许丞/.test(String(r.title || "").trim()) || /会员[:：]许丞/.test(String(r.note || ""));
+      if (!includeDebug && isDbgEntry) return;
       const dStr = String(r.occurred_date || "").trim();
       if (!dStr) return;
       if (isMonthMode && !dStr.startsWith(monthVal)) return;
       const isCny = String(r.currency || "RUB").toUpperCase() === "CNY";
       const origAmt = Number(r.original_amount !== undefined && r.original_amount !== null ? r.original_amount : r.amount_rub || 0);
       if (origAmt <= 0) return;
-      if (isCny) ensureDay(dStr).extraIncomeCny += origAmt;
-      else ensureDay(dStr).extraIncomeRub += origAmt;
+      const bucket = ensureDay(dStr);
+      if (isCny) {
+        bucket.extraIncomeCny += origAmt;
+        const entryFx = Number(r.fx_rate || 0) > 0
+          ? Number(r.fx_rate)
+          : (Number(r.amount_rub || 0) > 0 ? Number(r.amount_rub) / origAmt : 0);
+        if (entryFx > 0) {
+          bucket.cnyEntryFxWeightedSum += entryFx * origAmt;
+          bucket.cnyEntryFxWeight += origAmt;
+        }
+      } else {
+        bucket.extraIncomeRub += origAmt;
+      }
     });
 
     // 3.5 会员充值实收直连补齐（防止尚未执行 v34 SQL 或历史充值未同步到 accounting_entries 时漏计）
@@ -3467,18 +3496,32 @@ async function loadFinanceDailyIncome(monthOverride) {
       return parts.length ? parts.join("<br>") : "<span style='color:#cbd5e1;'>-</span>";
     };
 
+    const fmtFxRate = rate => {
+      const n = Number(rate || 0);
+      if (!Number.isFinite(n) || n <= 0) return "-";
+      return n.toFixed(2).replace(/\.?0+$/, "");
+    };
+    const resolveDayFxRate = d => {
+      if (d.cnyOrderFxWeight > 0) return d.cnyOrderFxWeightedSum / d.cnyOrderFxWeight;
+      if (d.anyOrderFxRate > 0) return d.anyOrderFxRate;
+      if (d.cnyEntryFxWeight > 0) return d.cnyEntryFxWeightedSum / d.cnyEntryFxWeight;
+      return getRateForDate(d.date);
+    };
+
     if (!days.length) {
       const kRub = document.getElementById("incomeKpiTotalRub");
       const kCny = document.getElementById("incomeKpiTotalCny");
+      const kCombined = document.getElementById("incomeKpiTotalCombinedRub");
       const kOrd = document.getElementById("incomeKpiOrders");
       const kAvg = document.getElementById("incomeKpiDailyAvg");
       const kMem = document.getElementById("incomeKpiMember");
       if (kRub) kRub.textContent = "0 ₽";
       if (kCny) kCny.textContent = "¥ 0.00";
+      if (kCombined) kCombined.textContent = "0 ₽";
       if (kOrd) kOrd.textContent = "0 单";
-      if (kAvg) kAvg.textContent = "0 ₽ / ¥ 0.00";
+      if (kAvg) kAvg.textContent = "0 ₽";
       if (kMem) kMem.textContent = "0 ₽";
-      tbody.innerHTML = "<tr><td colspan='10' style='color:#64748b;text-align:center;padding:22px;'>当前期间暂无收入记录</td></tr>";
+      tbody.innerHTML = "<tr><td colspan='11' style='color:#64748b;text-align:center;padding:22px;'>当前期间暂无收入记录</td></tr>";
       return;
     }
 
@@ -3493,6 +3536,7 @@ async function loadFinanceDailyIncome(monthOverride) {
       extraIncomeCny: 0,
       dayTotalRub: 0,
       dayTotalCny: 0,
+      dayCombinedRub: 0,
       member: 0
     };
 
@@ -3504,6 +3548,8 @@ async function loadFinanceDailyIncome(monthOverride) {
       const posCnyIn = d.hasLiveOrders ? (d.wechat + d.alipay) : 0;
       const dayTotalRub = posRubIn + d.extraIncomeRub;
       const dayTotalCny = posCnyIn + d.extraIncomeCny;
+      const dayFxRate = resolveDayFxRate(d);
+      const dayCombinedRub = dayTotalRub + dayTotalCny * dayFxRate;
 
       sum.orders += ordersCnt;
       sum.wechat += d.wechat;
@@ -3515,11 +3561,15 @@ async function loadFinanceDailyIncome(monthOverride) {
       sum.extraIncomeCny += d.extraIncomeCny;
       sum.dayTotalRub += dayTotalRub;
       sum.dayTotalCny += dayTotalCny;
+      sum.dayCombinedRub += dayCombinedRub;
       sum.member += d.member;
 
       const archiveTag = !d.hasLiveOrders && d.archivedTotal > 0
         ? " <span style='font-size:11px;color:#94a3b8;font-weight:500;'>(已归档)</span>"
         : "";
+      const combinedCellHtml = dayCombinedRub > 0
+        ? `<div style="color:#C86D14;font-weight:800;">${Math.round(dayCombinedRub).toLocaleString()} ₽</div>${dayTotalCny > 0 ? `<div style="font-size:11px;color:#786452;font-weight:500;">当日汇率 1¥=${fmtFxRate(dayFxRate)}₽</div>` : ""}`
+        : "<span style='color:#cbd5e1;'>-</span>";
 
       return `
         <tr>
@@ -3532,6 +3582,7 @@ async function loadFinanceDailyIncome(monthOverride) {
           <td>${d.hasLiveOrders ? fmtRubCell(d.transfer) : "<span style='color:#cbd5e1;'>-</span>"}</td>
           <td style="white-space:nowrap;">${fmtDualCell(d.extraIncomeRub, d.extraIncomeCny)}</td>
           <td style="white-space:nowrap;">${fmtDualCell(dayTotalRub, dayTotalCny)}</td>
+          <td style="white-space:nowrap;">${combinedCellHtml}</td>
           <td style="color:#B45309;">${d.hasLiveOrders ? fmtRubCell(d.member) : "<span style='color:#cbd5e1;'>-</span>"}</td>
         </tr>
       `;
@@ -3552,6 +3603,10 @@ async function loadFinanceDailyIncome(monthOverride) {
             <div style="color:#15803D;">${Math.round(sum.dayTotalRub).toLocaleString()} ₽</div>
             <div style="color:#0F766E;">${fmtCnyVal(sum.dayTotalCny)}</div>
           </td>
+          <td style="white-space:nowrap;">
+            <div style="color:#C86D14;">${Math.round(sum.dayCombinedRub).toLocaleString()} ₽</div>
+            <div style="font-size:11px;color:#786452;font-weight:500;">按当日汇率折合</div>
+          </td>
           <td style="color:#B45309;">${Math.round(sum.member).toLocaleString()} ₽</td>
         </tr>
       `;
@@ -3559,18 +3614,23 @@ async function loadFinanceDailyIncome(monthOverride) {
 
     const dailyAvgRub = days.length > 0 ? Math.round(sum.dayTotalRub / days.length) : 0;
     const dailyAvgCny = days.length > 0 ? (sum.dayTotalCny / days.length) : 0;
+    const dailyAvgCombinedRub = days.length > 0 ? Math.round(sum.dayCombinedRub / days.length) : 0;
     const kRub = document.getElementById("incomeKpiTotalRub");
     const kCny = document.getElementById("incomeKpiTotalCny");
+    const kCombined = document.getElementById("incomeKpiTotalCombinedRub");
     const kOrd = document.getElementById("incomeKpiOrders");
     const kAvg = document.getElementById("incomeKpiDailyAvg");
     const kMem = document.getElementById("incomeKpiMember");
     if (kRub) kRub.textContent = `${Math.round(sum.dayTotalRub).toLocaleString()} ₽`;
     if (kCny) kCny.textContent = fmtCnyVal(sum.dayTotalCny);
+    if (kCombined) kCombined.textContent = `${Math.round(sum.dayCombinedRub).toLocaleString()} ₽`;
     if (kOrd) kOrd.textContent = `${sum.orders} 单`;
-    if (kAvg) kAvg.textContent = `${dailyAvgRub.toLocaleString()} ₽ / ${fmtCnyVal(dailyAvgCny)}`;
+    if (kAvg) {
+      kAvg.innerHTML = `<div style="color:#C86D14;">${dailyAvgCombinedRub.toLocaleString()} ₽</div><div style="font-size:11.5px;color:#786452;font-weight:600;margin-top:2px;">${dailyAvgRub.toLocaleString()} ₽ + ${fmtCnyVal(dailyAvgCny)}</div>`;
+    }
     if (kMem) kMem.textContent = `${Math.round(sum.member).toLocaleString()} ₽`;
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan='10' style='color:#dc2626;text-align:center;padding:20px;'>加载失败：${escHtml(e.message || "网络异常")}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan='11' style='color:#dc2626;text-align:center;padding:20px;'>加载失败：${escHtml(e.message || "网络异常")}</td></tr>`;
   }
 }
 

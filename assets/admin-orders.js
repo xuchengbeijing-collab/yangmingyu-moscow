@@ -505,6 +505,19 @@ async function fetchOrders(forceFull = true) {
 
     latestHistoryOrders = historyOrders;
     renderHistoryOrdersByDay();
+
+    const nextOrdersSig = `${todayCount}:${todaySum}:${todayOrders[0]?.id || 0}:${todayOrders.map(o => `${o.id}:${o.status || ""}`).join(",")}`;
+    const ordersChanged = lastAnalyticsOrdersSig && nextOrdersSig !== lastAnalyticsOrdersSig;
+    lastAnalyticsOrdersSig = nextOrdersSig;
+    if (
+      ordersChanged &&
+      typeof currentTab !== "undefined" &&
+      currentTab === "orders" &&
+      typeof currentOrdersSubTab !== "undefined" &&
+      currentOrdersSubTab === "analytics"
+    ) {
+      loadOrderAnalytics(undefined, { silent: true });
+    }
   } catch (e) {
   } finally {
     isFetchingOrders = false;
@@ -803,6 +816,8 @@ let analyticsDays = 30;
 let analyticsHourMetric = "orders";
 let analyticsCategory = "__ALL_CAT__";
 let latestAnalyticsData = null;
+let lastAnalyticsOrdersSig = "";
+let isLoadingOrderAnalytics = false;
 
 function setAnalyticsHourMetric(metric) {
   analyticsHourMetric = metric === "revenue" ? "revenue" : "orders";
@@ -814,42 +829,67 @@ function setAnalyticsCategory(catKey) {
   if (latestAnalyticsData) renderOrderAnalytics();
 }
 
-async function loadOrderAnalytics(daysOverride) {
+async function loadOrderAnalytics(daysOverride, opts = {}) {
+  const silent = Boolean(opts && opts.silent);
   if (daysOverride !== undefined) analyticsDays = daysOverride;
-  [7, 30, 90, 0].forEach(d => {
+  [1, 7, 30, 90, 0].forEach(d => {
     const btn = document.getElementById(`anaRange${d}`);
     if (btn) btn.classList.toggle("active", analyticsDays === d);
   });
 
   const bodyEl = document.getElementById("analyticsBody");
   if (!bodyEl) return;
-  bodyEl.innerHTML = `<div class="panel-card" style="text-align:center;color:#786452;padding:24px;">⏳ 正在从数据库汇总统计（自动补齐昨日及更早归档）...</div>`;
+  if (silent && isLoadingOrderAnalytics) return;
+  isLoadingOrderAnalytics = true;
+  if (!silent) {
+    bodyEl.innerHTML = `<div class="panel-card" style="text-align:center;color:#786452;padding:24px;">正在实时汇总统计数据（含今日实时订单）...</div>`;
+  }
 
   try {
-    const res = await authFetch(`${SUPABASE_URL}/rpc/get_order_analytics`, {
+    const includeTest = typeof isAdminDebugMode === "function" && isAdminDebugMode();
+    let res = await authFetch(`${SUPABASE_URL}/rpc/get_order_analytics`, {
       method: "POST",
       headers: HEADERS,
-      body: JSON.stringify({ p_days: analyticsDays })
+      body: JSON.stringify({ p_days: analyticsDays, p_include_test: includeTest })
     });
     if (res.status === 404) {
-      bodyEl.innerHTML = `
-        <div class="panel-card" style="border-color:#F59E0B;background:#FFFBEB;">
-          <h3>${pencilIcon('chart-bar')} 尚未开启永久统计分析库表</h3>
-          <p style="font-size:13px;color:#78350F;line-height:1.6;">请在 Supabase Dashboard → <b>SQL Editor</b> 执行新增脚本 <code>supabase_upgrade_v8_analytics.sql</code>，即可启用「永久菜品/时段汇总 + 30 天自动原子归档 + 可视化图表」。</p>
-        </div>
-      `;
+      res = await authFetch(`${SUPABASE_URL}/rpc/get_order_analytics`, {
+        method: "POST",
+        headers: HEADERS,
+        body: JSON.stringify({ p_days: analyticsDays })
+      });
+    }
+    if (res.status === 404) {
+      if (!silent) {
+        bodyEl.innerHTML = `
+          <div class="panel-card" style="border-color:#F59E0B;background:#FFFBEB;">
+            <h3>${pencilIcon('chart-bar')} 尚未开启永久统计分析库表</h3>
+            <p style="font-size:13px;color:#78350F;line-height:1.6;">请在 Supabase Dashboard → <b>SQL Editor</b> 执行最新升级脚本 <code>supabase_upgrade_v47_realtime_analytics.sql</code>，即可启用「含今日实时订单的菜品/客流分析」。</p>
+          </div>
+        `;
+      }
       return;
     }
     const data = await res.json().catch(() => null);
     if (!res.ok || !data || !data.ok) {
       const errMsg = (data && (data.error || data.message)) || `HTTP ${res.status}`;
-      bodyEl.innerHTML = `<div class="panel-card" style="color:#b91c1c;">加载统计失败：${escHtml(errMsg)}</div>`;
+      if (!silent) {
+        bodyEl.innerHTML = `<div class="panel-card" style="color:#b91c1c;">加载统计失败：${escHtml(errMsg)}</div>`;
+      } else {
+        console.warn("[analytics] silent refresh failed:", errMsg);
+      }
       return;
     }
     latestAnalyticsData = data;
     renderOrderAnalytics();
   } catch (e) {
-    bodyEl.innerHTML = `<div class="panel-card" style="color:#b91c1c;">网络异常，无法读取统计分析数据。</div>`;
+    if (!silent) {
+      bodyEl.innerHTML = `<div class="panel-card" style="color:#b91c1c;">网络异常，无法读取统计分析数据：${escHtml((e && e.message) || "请稍后重试")}</div>`;
+    } else {
+      console.warn("[analytics] silent refresh error:", e);
+    }
+  } finally {
+    isLoadingOrderAnalytics = false;
   }
 }
 
@@ -1128,17 +1168,20 @@ function renderOrderAnalytics() {
   const pct = (v) => (modeSum > 0 ? ((v / modeSum) * 100).toFixed(1) : "0.0");
 
   const closedDays = Number(s.closed_days || 0);
+  const includesToday = s.includes_today === true;
   const avgDailyOrders = closedDays > 0 ? (Number(s.total_orders || 0) / closedDays).toFixed(1) : "0.0";
   const canProfit = typeof hasPerm === "function" ? hasPerm("accounting_view_profit") : true;
   const emptyDayNote = closedDays === 0
-    ? `<div style="margin-top:8px;font-size:12px;color:#B45309;font-weight:600;">${pencilIcon('lightbulb', true)} 说明：为避免今天未打烊的半天拉低均值，统计基于「截至昨日已关账完整天」；首日营业订单将在明日自动纳入。</div>`
-    : `<div style="margin-top:6px;font-size:12px;color:#786452;">统计周期：${escHtml(s.start_date || "-")} ~ ${escHtml(s.end_date || "-")}（共 ${closedDays} 个已关账日，已排除取消单与测试单）</div>`;
+    ? `<div style="margin-top:8px;font-size:12px;color:#B45309;font-weight:600;">${pencilIcon('lightbulb', true)} 说明：当前统计周期内暂无有效订单，产生新订单后将随时实时更新${includesToday ? "" : "（如刚升级前端，请先在 Supabase SQL Editor 执行 v47 脚本以纳入今日实时数据）"}。</div>`
+    : includesToday
+      ? `<div style="margin-top:6px;font-size:12px;color:#786452;">统计周期：${escHtml(s.start_date || "-")} ~ ${escHtml(s.end_date || "-")}（共 ${closedDays} 天，<b>已含今日实时订单</b>，随时更新；已排除取消单与测试单）</div>`
+      : `<div style="margin-top:6px;font-size:12px;color:#B45309;">统计周期：${escHtml(s.start_date || "-")} ~ ${escHtml(s.end_date || "-")}（共 ${closedDays} 天；当前数据库尚未执行 <code>supabase_upgrade_v47_realtime_analytics.sql</code>，执行后即可随时纳入今日实时订单）</div>`;
 
   bodyEl.innerHTML = `
     ${canProfit ? `
       <div class="panel-card" style="background:#FFFBF4;border:1.5px solid #E5C9A8;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
         <div style="font-size:12.5px;color:#5C432D;">
-          💰 <b>日均营业额（周一~周日）、客单价深度分析、各项支出占营收比与净利润率</b>已统一整合至「收支与利润 → 经营利润总表」，本页聚焦前厅时段客流与菜品表现。
+          ${pencilIcon('chart-bar', true)} <b>日均营业额（周一~周日）、客单价深度分析、各项支出占营收比与净利润率</b>已统一整合至「收支与利润 → 经营利润总表」，本页聚焦前厅时段客流与菜品表现（实时更新）。
         </div>
         <button type="button" class="btn btn-amber" style="padding:5px 11px;font-size:12px;" onclick="currentFinanceSubTab='profit';switchTab('finance')">前往经营利润总表 ›</button>
       </div>
@@ -1146,7 +1189,7 @@ function renderOrderAnalytics() {
 
     <div class="analytics-kpi-grid">
       <div class="analytics-kpi">
-        <div class="analytics-kpi-lbl">统计已关账天数</div>
+        <div class="analytics-kpi-lbl">${includesToday ? "统计营业天数（含今日实时）" : "统计营业天数"}</div>
         <div class="analytics-kpi-val">${closedDays} 天</div>
       </div>
       <div class="analytics-kpi">
