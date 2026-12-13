@@ -966,9 +966,11 @@ function applyReceiptFontConfigToInputs(fontCfg) {
   if (!window.ReceiptTemplate) return;
   const fc = window.ReceiptTemplate.normalizeFontConfig(fontCfg);
   const itemNameEl = document.getElementById("receiptItemNameSize");
+  const itemQtyEl = document.getElementById("receiptItemQtySize");
   const itemRemarkEl = document.getElementById("receiptItemRemarkSize");
   const orderNoteEl = document.getElementById("receiptOrderNoteSize");
   if (itemNameEl) itemNameEl.value = fc.item_name;
+  if (itemQtyEl) itemQtyEl.value = fc.item_qty;
   if (itemRemarkEl) itemRemarkEl.value = fc.item_remark;
   if (orderNoteEl) orderNoteEl.value = fc.order_note;
 }
@@ -976,12 +978,14 @@ function applyReceiptFontConfigToInputs(fontCfg) {
 function readReceiptFontConfigFromInputs(fallbackFontCfg) {
   const fb = window.ReceiptTemplate
     ? window.ReceiptTemplate.normalizeFontConfig(fallbackFontCfg)
-    : { item_name: "big", item_remark: "big", order_note: "big" };
+    : { item_name: "big", item_qty: "big", item_remark: "big", order_note: "big" };
   const itemNameEl = document.getElementById("receiptItemNameSize");
+  const itemQtyEl = document.getElementById("receiptItemQtySize");
   const itemRemarkEl = document.getElementById("receiptItemRemarkSize");
   const orderNoteEl = document.getElementById("receiptOrderNoteSize");
   const raw = {
     item_name: itemNameEl ? itemNameEl.value : fb.item_name,
+    item_qty: itemQtyEl ? itemQtyEl.value : fb.item_qty,
     item_remark: itemRemarkEl ? itemRemarkEl.value : fb.item_remark,
     order_note: orderNoteEl ? orderNoteEl.value : fb.order_note
   };
@@ -1001,7 +1005,7 @@ function syncReceiptEditorInputsFromCache() {
 function getDraftReceiptTemplateConfig() {
   const fallback = window.ReceiptTemplate
     ? window.ReceiptTemplate.loadConfig()
-    : { shop_name: "杨铭宇黄焖鸡莫斯科西南店", template: "", font_config: { item_name: "big", item_remark: "big", order_note: "big" } };
+    : { shop_name: "杨铭宇黄焖鸡莫斯科西南店", template: "", font_config: { item_name: "big", item_qty: "big", item_remark: "big", order_note: "big" } };
   const shopNameEl = document.getElementById("receiptShopNameInput");
   const tplEl = document.getElementById("receiptTemplateInput");
   return {

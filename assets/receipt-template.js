@@ -7,6 +7,7 @@
   const DEFAULT_SHOP_NAME = "杨铭宇黄焖鸡莫斯科西南店";
   const DEFAULT_FONT_CONFIG = {
     item_name: "big",
+    item_qty: "big",
     item_remark: "big",
     order_note: "big"
   };
@@ -224,6 +225,7 @@
     const src = obj && typeof obj === "object" ? obj : {};
     return {
       item_name: VALID_FONT_SIZES.has(src.item_name) ? src.item_name : DEFAULT_FONT_CONFIG.item_name,
+      item_qty: VALID_FONT_SIZES.has(src.item_qty) ? src.item_qty : DEFAULT_FONT_CONFIG.item_qty,
       item_remark: VALID_FONT_SIZES.has(src.item_remark) ? src.item_remark : DEFAULT_FONT_CONFIG.item_remark,
       order_note: VALID_FONT_SIZES.has(src.order_note) ? src.order_note : DEFAULT_FONT_CONFIG.order_note
     };
@@ -240,20 +242,41 @@
     const priceColW = lineWidth >= 48 ? 10 : 8;
     const nameColW = Math.max(12, lineWidth - qtyColW - priceColW);
 
-    const qtyStr = padLeftWidth(`x${qty}`, qtyColW);
-    const priceStr = padLeftWidth(formatMoney(subtotal), priceColW);
+    const qtyRaw = `x${qty}`;
+    const priceRaw = formatMoney(subtotal);
+    const qtyStr = padLeftWidth(qtyRaw, qtyColW);
+    const priceStr = padLeftWidth(priceRaw, priceColW);
     const out = [];
+    const bigColW = Math.max(8, Math.floor(lineWidth / 2));
+
+    const pushQtyPriceLine = () => {
+      if (fc.item_qty === "big") {
+        const gap = Math.max(1, bigColW - getDisplayWidth(qtyRaw) - getDisplayWidth(priceRaw));
+        out.push(`<B>${qtyRaw}${" ".repeat(gap)}${priceRaw}</B>`);
+      } else if (fc.item_qty === "bold") {
+        out.push(`<BOLD>${padLeftWidth(`${qtyStr}${priceStr}`, lineWidth)}</BOLD>`);
+      } else {
+        out.push(padLeftWidth(`${qtyStr}${priceStr}`, lineWidth));
+      }
+    };
 
     if (fc.item_name === "big") {
-      const bigColW = Math.max(8, Math.floor(lineWidth / 2));
       const wrappedBig = wrapTextByWidth(name, bigColW);
       for (let i = 0; i < wrappedBig.length; i++) {
         out.push(`<B>${wrappedBig[i]}</B>`);
       }
-      out.push(padLeftWidth(`${qtyStr}${priceStr}`, lineWidth));
+      pushQtyPriceLine();
+    } else if (fc.item_qty === "big") {
+      const wrapped = wrapTextByWidth(name, lineWidth);
+      const wrapTag = (s) => (fc.item_name === "bold" ? `<BOLD>${s}</BOLD>` : s);
+      for (let i = 0; i < wrapped.length; i++) {
+        out.push(wrapTag(wrapped[i]));
+      }
+      pushQtyPriceLine();
     } else {
       const wrapped = wrapTextByWidth(name, nameColW);
-      const wrapTag = (s) => (fc.item_name === "bold" ? `<BOLD>${s}</BOLD>` : s);
+      const useBold = fc.item_name === "bold" || fc.item_qty === "bold";
+      const wrapTag = (s) => (useBold ? `<BOLD>${s}</BOLD>` : s);
       out.push(wrapTag(`${padRightWidth(wrapped[0], nameColW)}${qtyStr}${priceStr}`));
       for (let i = 1; i < wrapped.length; i++) {
         out.push(wrapTag(wrapped[i]));
