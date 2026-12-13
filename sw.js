@@ -2,7 +2,7 @@
 // 仅缓存 POS 同源静态核心文件，绝不拦截 Supabase 等跨域 API 请求。
 
 const POS_CACHE_PREFIX = "cod8-pos-shell-";
-const POS_CACHE_NAME = `${POS_CACHE_PREFIX}v20261213_25`;
+const POS_CACHE_NAME = `${POS_CACHE_PREFIX}v20261213_26`;
 
 // 离线打开 POS 必需的 6 个核心运行文件
 const POS_ESSENTIAL_ASSETS = [
@@ -79,12 +79,33 @@ async function fetchWithTimeout(input, init, timeoutMs = 8000) {
   }
 }
 
-async function cacheSingleAsset(cache, relPath) {
+async function copyAssetFromOldCaches(targetCache, relPath) {
+  const cleanHref = getCleanAssetUrl(relPath);
+  try {
+    const allKeys = await caches.keys();
+    const oldKeys = allKeys
+      .filter((k) => k.startsWith(POS_CACHE_PREFIX) && k !== POS_CACHE_NAME)
+      .sort((a, b) => b.localeCompare(a));
+    for (const k of oldKeys) {
+      const oldCache = await caches.open(k);
+      const hit = (await oldCache.match(cleanHref, { ignoreSearch: true })) || (await oldCache.match(relPath, { ignoreSearch: true }));
+      if (hit) {
+        await targetCache.put(cleanHref, hit.clone());
+        return true;
+      }
+    }
+  } catch (e) {}
+  return false;
+}
+
+async function cacheSingleAsset(cache, relPath, timeoutMs = 35000) {
   const cleanHref = getCleanAssetUrl(relPath);
   try {
     const req = new Request(cleanHref, { cache: "reload" });
-    const res = await fetchWithTimeout(req, null, 8000);
+    const res = await fetchWithTimeout(req, null, timeoutMs);
     if (!res || !res.ok) {
+      const carried = await copyAssetFromOldCaches(cache, relPath);
+      if (carried) return { asset: relPath, ok: true, status: res ? res.status : 0, carried: true };
       return { asset: relPath, ok: false, status: res ? res.status : 0, error: `HTTP ${res ? res.status : 0}` };
     }
     const cleanRes = await normalizeCacheableResponse(res.clone());
@@ -92,8 +113,13 @@ async function cacheSingleAsset(cache, relPath) {
       await cache.put(cleanHref, cleanRes);
       return { asset: relPath, ok: true, status: res.status };
     }
+    const carried = await copyAssetFromOldCaches(cache, relPath);
+    if (carried) return { asset: relPath, ok: true, status: res.status, carried: true };
     return { asset: relPath, ok: false, status: res.status, error: "响应不可缓存" };
   } catch (err) {
+    // 极慢网/断网超时时，优先沿用旧版可用缓存，绝不让核心 POS 脚本断档
+    const carried = await copyAssetFromOldCaches(cache, relPath);
+    if (carried) return { asset: relPath, ok: true, status: 0, carried: true };
     const msg = (err && err.name === "AbortError")
       ? "请求超时"
       : ((err && err.message) ? err.message : "网络请求失败");
@@ -103,12 +129,28 @@ async function cacheSingleAsset(cache, relPath) {
 
 async function precachePosShell() {
   const cache = await caches.open(POS_CACHE_NAME);
-  // 逐个拉取并写入缓存，绝不使用“一个失败全部作废”的原子 cache.addAll
-  const results = await Promise.all(POS_ALL_ASSETS.map((asset) => cacheSingleAsset(cache, asset)));
+  const results = [];
+  // 先逐个串行缓存 6 个核心运行文件（避免与大体积动画图片争抢极慢网带宽，超时放宽至 35 秒，失败时自动继承旧版缓存）
+  for (const asset of POS_ESSENTIAL_ASSETS) {
+    results.push(await cacheSingleAsset(cache, asset, 35000));
+  }
+  // 核心文件全部落盘后，再在后台低优先级缓存可选图标与开场动画
+  for (const asset of POS_OPTIONAL_ASSETS) {
+    results.push(await cacheSingleAsset(cache, asset, 15000));
+  }
   return {
     cacheName: POS_CACHE_NAME,
     results
   };
+}
+
+async function hasAllEssentialAssets(cache) {
+  for (const asset of POS_ESSENTIAL_ASSETS) {
+    const cleanHref = getCleanAssetUrl(asset);
+    const hit = (await cache.match(cleanHref, { ignoreSearch: true })) || (await cache.match(asset, { ignoreSearch: true }));
+    if (!hit) return false;
+  }
+  return true;
 }
 
 self.addEventListener("install", (event) => {
@@ -121,15 +163,18 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter((k) => k.startsWith(POS_CACHE_PREFIX) && k !== POS_CACHE_NAME)
-            .map((k) => caches.delete(k))
-        )
-      )
-      .then(() => self.clients.claim())
+    (async () => {
+      const currentCache = await caches.open(POS_CACHE_NAME);
+      const isComplete = await hasAllEssentialAssets(currentCache);
+      const keys = await caches.keys();
+      const oldPosKeys = keys
+        .filter((k) => k.startsWith(POS_CACHE_PREFIX) && k !== POS_CACHE_NAME)
+        .sort((a, b) => b.localeCompare(a));
+      // 仅当新版缓存已包含全部核心文件时才清理所有旧缓存；否则保留最新一份旧缓存作兜底，绝不清空可用离线壳
+      const keysToDelete = isComplete ? oldPosKeys : oldPosKeys.slice(1);
+      await Promise.all(keysToDelete.map((k) => caches.delete(k)));
+      await self.clients.claim();
+    })()
   );
 });
 
@@ -197,8 +242,11 @@ self.addEventListener("fetch", (event) => {
         return null;
       };
 
-      const revalidateInBackground = () =>
-        fetchWithTimeout(req, null, 5000)
+      const isHeavyOptionalMedia = /\.(webp|png|jpg|jpeg|gif)$/i.test(url.pathname);
+      const revalidateInBackground = () => {
+        // 已缓存的静态大图片/动画无需每次打开都重拉，节省极慢网带宽给核心脚本与同步请求
+        if (isHeavyOptionalMedia) return Promise.resolve();
+        return fetchWithTimeout(req, null, 20000)
           .then(async (networkRes) => {
             if (networkRes && networkRes.ok && (networkRes.type === "basic" || networkRes.type === "default")) {
               const cleanRes = await normalizeCacheableResponse(networkRes.clone());
@@ -208,6 +256,7 @@ self.addEventListener("fetch", (event) => {
             }
           })
           .catch(() => {});
+      };
 
       const cached = await findCachedResponse();
       if (cached) {

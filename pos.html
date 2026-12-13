@@ -23,7 +23,7 @@
 <body class="pos-body">
   <!-- POS 开机迎宾动画（本地缓存秒开，轻触任意处可立即进入收银台） -->
   <div class="pos-boot-splash" id="posBootSplash" role="button" tabindex="0" aria-label="开机动画，轻触立即进入收银台" style="position:fixed;inset:0;z-index:99999;background:#FBF6EE;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;cursor:pointer;user-select:none;opacity:1;transition:opacity 0.36s ease;">
-    <img class="pos-boot-splash-gif" id="posBootSplashGif" src="./%E6%9D%A8%E9%93%AD%E5%AE%87%E9%BB%84%E7%84%96%E9%B8%A1%E5%90%89%E7%A5%A5%E9%B8%A1%E5%BC%80%E5%9C%BA%E5%8A%A8%E7%94%BB.webp" alt="杨铭宇黄焖鸡吉祥鸡开场动画" onerror="this.style.display='none';if(window.dismissPosBootSplash)window.dismissPosBootSplash(true);" />
+    <img class="pos-boot-splash-gif" id="posBootSplashGif" src="./%E6%9D%A8%E9%93%AD%E5%AE%87%E9%BB%84%E7%84%96%E9%B8%A1%E5%90%89%E7%A5%A5%E9%B8%A1%E5%BC%80%E5%9C%BA%E5%8A%A8%E7%94%BB.webp" alt="杨铭宇黄焖鸡吉祥鸡开场动画" decoding="async" fetchpriority="low" onerror="this.style.display='none';if(window.dismissPosBootSplash)window.dismissPosBootSplash(true);" />
     <div class="pos-boot-splash-title">杨铭宇黄焖鸡米饭 · POS 收银系统</div>
     <div class="pos-boot-splash-hint">轻触任意位置立即进入</div>
   </div>
@@ -75,7 +75,7 @@
       <div class="pos-top-left">
         <span class="pos-brand" id="posBrandTitle" title="连续点击5次可进入/退出调试模式">杨铭宇 POS 收银点单</span>
         <span class="pos-tag online" id="posNetworkStatus" title="实时监测收银设备是否联网：在线可同步菜单、读写会员、备份上云；离线仍可本地点单收现金">● 在线模式</span>
-        <button type="button" class="pos-tag pos-tag-btn pos-offline-ready-badge is-checking" id="posOfflineReadyBadge" onclick="openOfflineReadinessModal()" title="点击查看本机离线收银与换班就绪自检详情">○ 后台自检中</button>
+        <button type="button" class="pos-tag pos-tag-btn pos-offline-ready-badge is-checking" id="posOfflineReadyBadge" onclick="if(window.openOfflineReadinessModal)openOfflineReadinessModal()" title="点击查看本机离线收银与换班就绪自检详情">○ 本地启动中</button>
         <button type="button" class="pos-tag pos-tag-btn" id="posSyncStatus" data-auth-required="1" onclick="openTodayOrdersModal('pending')" title="点击查看、取消或管理未上传订单">● 本地记账 (0 未上传)</button>
       </div>
       <div class="pos-top-center">
@@ -1598,12 +1598,12 @@
         var renderPrehydrateDishes = function () {
           if (!gridEl || !activeCat || window.__POS_FULL_MENU_RENDERED__) return;
           var filtered = items.filter(function (it) { return getKey(it) === activeCat; });
+          // 预渲染阶段不发起远程菜品缩略图请求，将全部带宽留给 pos-app.js 极速就绪，避免弱网下图片抢带宽卡死点单
           gridEl.innerHTML = filtered.map(function (it) {
             var id = Number(it && it.id);
             var isAvail = !it || it.available !== false;
-            var imgUrl = safeUrl(it && it.image_url);
             var titleZh = String((it && (it.name_zh || it.name)) || "未命名");
-            var titleCompactCls = titleZh.length >= (imgUrl ? 6 : 9) ? " compact" : "";
+            var titleCompactCls = titleZh.length >= 9 ? " compact" : "";
             var badgeHtml = !isAvail ? '<span class="dish-card-badge">已售罄</span>' : "";
             return (
               '<div class="pos-dish-card' + (isAvail ? "" : " soldout") + '" data-dish-id="' + id + '">' +
@@ -1612,7 +1612,6 @@
                     '<div class="dish-card-name-zh' + titleCompactCls + '">' + esc(titleZh) + '</div>' +
                     '<div class="dish-card-name-ru">' + esc((it && it.name) || "") + '</div>' +
                   '</div>' +
-                  (imgUrl ? '<img class="pos-dish-card-thumb" src="' + esc(imgUrl) + '" alt="" loading="lazy" />' : "") +
                 '</div>' +
                 '<div class="dish-card-footer">' +
                   '<span class="dish-card-price">' + Number((it && it.price) || 0) + ' ₽</span>' +
@@ -1657,6 +1656,14 @@
             window.__POS_EARLY_CLICK_QUEUE__.push(dishId);
             card.style.outline = "2px solid #D97706";
             setTimeout(function () { if (card) card.style.outline = ""; }, 260);
+            var tb = document.getElementById("posToastBox");
+            if (tb && !tb.querySelector(".pos-early-boot-toast")) {
+              var tip = document.createElement("div");
+              tip.className = "pos-toast-item info pos-early-boot-toast";
+              tip.textContent = "收银程序正在加载，已暂存您点的菜品，就绪后自动加入账单...";
+              tb.appendChild(tip);
+              setTimeout(function () { if (tip && tip.parentNode) tip.remove(); }, 2600);
+            }
           });
         }
       } catch (e) {}
@@ -1667,7 +1674,7 @@
   <script defer src="assets/config.js?v=20261212_03"></script>
   <script defer src="assets/receipt-template.js?v=20261213_10"></script>
   <script defer src="assets/feie-wifi-guide.js?v=20261213_07"></script>
-  <script defer src="assets/pos-app.js?v=20261213_25"></script>
+  <script defer src="assets/pos-app.js?v=20261213_26"></script>
   <script>
     (function () {
       var swState = window.__POS_SW_STATE__ = {
