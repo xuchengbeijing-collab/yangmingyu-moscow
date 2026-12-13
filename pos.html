@@ -18,7 +18,7 @@
     .pos-boot-splash-title{font-size:18px;font-weight:800;letter-spacing:0.06em;color:#4A2511;text-align:center;}
     .pos-boot-splash-hint{font-size:12px;font-weight:600;color:#9A7B64;letter-spacing:0.04em;}
   </style>
-  <link id="posCssLink" rel="stylesheet" href="assets/pos.css?v=20261213_20" />
+  <link id="posCssLink" rel="stylesheet" href="assets/pos.css?v=20261213_22" />
 </head>
 <body class="pos-body">
   <!-- POS 开机迎宾动画（本地缓存秒开，轻触任意处可立即进入收银台） -->
@@ -159,6 +159,15 @@
           <div class="pos-order-meta" id="posOrderMeta">单号：待生成</div>
         </div>
 
+        <!-- 反结账模式提示条（仅反结账重开原单时显示） -->
+        <div class="pos-recheckout-banner" id="posRecheckoutBanner" style="display:none;">
+          <div class="pos-recheckout-info">
+            <svg class="pos-ico" viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+            <span id="posRecheckoutBannerText">正在反结账修改单</span>
+          </div>
+          <button type="button" class="pos-recheckout-abort-btn" onclick="cancelRecheckoutMode()">放弃反结账</button>
+        </div>
+
         <!-- 购物车商品明细表 -->
         <div class="pos-cart-table-wrap">
           <table class="pos-cart-table">
@@ -208,9 +217,10 @@
 
         <div class="strip-divider" aria-hidden="true"></div>
 
-        <!-- 组3：挂单流转（暖琥珀同色系，成对操作） -->
+        <!-- 组3：挂单流转与反结账（暖琥珀同色系） -->
         <button type="button" class="strip-btn strip-btn-hold" onclick="holdCurrentOrder()">暂存挂单</button>
         <button type="button" class="strip-btn strip-btn-resume" onclick="openPendingOrdersModal()">取单 (<span id="posHoldCount">0</span>)</button>
+        <button type="button" class="strip-btn strip-btn-recheckout" id="btnStripRecheckout" onclick="openRecheckoutOrderPicker()"><svg class="pos-ico" style="width:14px;height:14px;vertical-align:-2px;margin-right:3px;" viewBox="0 0 24 24"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>反结账</button>
 
         <div class="strip-divider strip-divider-danger" aria-hidden="true"></div>
 
@@ -309,6 +319,7 @@
             <div class="meta-line"><span>应收总金额：</span><b class="highlight-price" id="chkTotalPayable">0.0 ₽</b></div>
             <div class="meta-line"><span>关联会员：</span><span><span id="chkMemberInfo">散客（无折扣）</span><button type="button" class="pos-btn-gray" id="btnChkSwitchMember" style="display:none;padding:2px 8px;font-size:11px;margin-left:6px;" onclick="openMemberSearchModal()">更换/解绑</button></span></div>
           </div>
+          <div class="chk-recheckout-diff-box" id="chkRecheckoutDiffBox" style="display:none;"></div>
 
           <!-- 支付方式选择（6 渠道） -->
           <div class="pay-methods-grid">
@@ -419,6 +430,10 @@
             <button type="button" class="kp-btn" onclick="checkoutKeypadPress('.')">.</button>
             <button type="button" class="kp-btn kp-back" onclick="checkoutKeypadPress('back')">⌫</button>
           </div>
+          <label class="chk-skip-print-wrap" id="chkSkipKitchenPrintWrap" style="display:none;">
+            <input type="checkbox" id="chkSkipKitchenPrint" />
+            <span>不重打后厨小票（仅改账）</span>
+          </label>
           <button type="button" class="btn-confirm-pay" id="btnExecuteCheckout" onclick="executeCheckoutOrder()">
             确认结账收款 (₽ <span id="btnPaySum">0.0</span>)
           </button>
@@ -566,7 +581,7 @@
             </div>
           </div>
 
-          <!-- 微信/支付宝自动换算人民币（抹除小数点后数字） -->
+          <!-- 微信/支付宝自动换算人民币（只抹分不抹角） -->
           <div class="rmb-convert-box" id="quickRecRmbBox" style="display:none;">
             <div class="rmb-convert-head">
               <span id="quickRecRmbTitle">微信人民币收款</span>
@@ -576,7 +591,7 @@
               <span class="rmb-convert-lbl">实收人民币：</span>
               <b class="rmb-convert-val" id="quickRecRmbAmount">¥ 0</b>
             </div>
-            <div class="rmb-convert-sub" id="quickRecRmbSub">原充值 0 ₽ · 已自动抹除小数点后数字</div>
+            <div class="rmb-convert-sub" id="quickRecRmbSub">原充值 0 ₽ · 只抹分不抹角，保留到角</div>
           </div>
 
           <!-- 三步账目预览：充值多少 -> 共计剩余 -> 扣本单后还剩多少 -->
@@ -813,7 +828,7 @@
             <span class="rmb-convert-lbl">请向顾客收取人民币</span>
             <span class="rmb-convert-val" id="memRecRmbAmount">¥ 0</span>
           </div>
-          <div class="rmb-convert-sub" id="memRecRmbSub">实充 0 ₽ ÷ 12（已自动抹除小数点后数字）</div>
+          <div class="rmb-convert-sub" id="memRecRmbSub">实充 0 ₽ ÷ 12（只抹分不抹角，保留到角）</div>
         </div>
         <div class="form-actions" style="margin-top:18px;">
           <button type="button" class="pos-bgold-btn-ghost" onclick="closeMemberRechargeModal()">取消</button>
@@ -1649,9 +1664,9 @@
 
   <!-- 核心脚本依赖（defer 非阻塞解析，确保开机动画与本地菜单 0ms 呈现） -->
   <script defer src="assets/config.js?v=20261212_03"></script>
-  <script defer src="assets/receipt-template.js?v=20261213_06"></script>
+  <script defer src="assets/receipt-template.js?v=20261213_08"></script>
   <script defer src="assets/feie-wifi-guide.js?v=20261213_07"></script>
-  <script defer src="assets/pos-app.js?v=20261213_20"></script>
+  <script defer src="assets/pos-app.js?v=20261213_22"></script>
   <script>
     (function () {
       var swState = window.__POS_SW_STATE__ = {
