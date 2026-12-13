@@ -8397,7 +8397,7 @@ function bindPosDebugSecretTap() {
 }
 
 // ================= 离线收银能力显性自检模块 =================
-const POS_OFFLINE_CACHE_VERSION = "cod8-pos-shell-v20261212_12";
+const POS_OFFLINE_CACHE_VERSION = "cod8-pos-shell-v20261213_16";
 const POS_OFFLINE_CORE_ASSETS = [
   "./pos.html",
   "./assets/pos.css",
@@ -8408,7 +8408,8 @@ const POS_OFFLINE_CORE_ASSETS = [
 ];
 const POS_OFFLINE_OPTIONAL_ASSETS = [
   "./mascot.png",
-  "./pos-manifest.json"
+  "./pos-manifest.json",
+  "./杨铭宇黄焖鸡吉祥鸡开场动画.gif"
 ];
 let lastOfflineReadinessReport = null;
 let lastOfflinePrecacheErrors = {};
@@ -8431,7 +8432,17 @@ async function warmPosOfflineShellCache() {
     await Promise.all(allAssets.map(async (asset) => {
       const cleanHref = resolvePosAssetUrl(asset);
       try {
-        const res = await fetch(cleanHref, { cache: "reload" });
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 8000) : null;
+        let res;
+        try {
+          res = await fetch(cleanHref, {
+            cache: "reload",
+            ...(controller ? { signal: controller.signal } : {})
+          });
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
         if (!res || !res.ok) {
           errors[asset] = `HTTP ${res ? res.status : 0}`;
           return;
@@ -8448,7 +8459,9 @@ async function warmPosOfflineShellCache() {
         await cache.put(cleanHref, storeRes);
         cachedCount += 1;
       } catch (e) {
-        errors[asset] = (e && e.message) ? e.message : "网络请求失败";
+        errors[asset] = (e && e.name === "AbortError")
+          ? "请求超时"
+          : ((e && e.message) ? e.message : "网络请求失败");
       }
     }));
     lastOfflinePrecacheErrors = errors;
@@ -10740,6 +10753,18 @@ async function initPOS() {
   currentPosProfile = authSession ? loadStoredProfile() : null;
   updateNetworkStatusUI();
   loadPersistedStates();
+  // 0 毫秒优先渲染本地已保存菜单与分类，弱网/断网也能先点单收款
+  loadLocalMenuAndRender();
+  if (typeof window.dismissPosBootSplash === "function") {
+    const elapsed = Date.now() - (Number(window.__POS_BOOT_START_TS__) || Date.now());
+    const remainMs = Math.max(200, 1600 - elapsed);
+    setTimeout(() => {
+      if (typeof window.dismissPosBootSplash === "function") {
+        window.dismissPosBootSplash(false);
+      }
+    }, remainMs);
+  }
+  startClockAndAutoSyncTimer();
   loadFeiePrinterConfig();
   loadFeiePendingPrints();
   updateFeiePrinterButtonUI();
@@ -10830,16 +10855,19 @@ async function initPOS() {
   posSyncState.has_pending_orders = pending.length > 0;
   saveSyncState();
 
-  // 先渲染本地缓存菜单（0 毫秒开屏，绝不阻塞离线收银）
-  loadLocalMenuAndRender();
-  startClockAndAutoSyncTimer();
-  const initReport = await refreshOfflineReadiness();
-  if (navigator.onLine !== false && !posOfflineAutoWarmAttempted && initReport && initReport.checks.some(c => c.key === "sw_shell" && c.status !== "ok")) {
-    posOfflineAutoWarmAttempted = true;
-    warmPosOfflineShellCache()
-      .then(() => refreshOfflineReadiness())
-      .catch(() => {});
-  }
+  // 离线自检与壳缓存补全放后台异步执行，绝不阻塞登录与点单收银
+  refreshOfflineReadiness()
+    .then((initReport) => {
+      if (navigator.onLine !== false && !posOfflineAutoWarmAttempted && initReport && initReport.checks.some(c => c.key === "sw_shell" && c.status !== "ok")) {
+        posOfflineAutoWarmAttempted = true;
+        setTimeout(() => {
+          warmPosOfflineShellCache()
+            .then(() => refreshOfflineReadiness())
+            .catch(() => {});
+        }, 1200);
+      }
+    })
+    .catch(() => {});
 
   const dbgParam = new URLSearchParams(window.location.search).get("debug");
   if ((dbgParam === "1" || dbgParam === "true") && !isPosDebugMode) {

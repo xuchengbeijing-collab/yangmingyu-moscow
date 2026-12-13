@@ -4346,3 +4346,46 @@ html, body {
   background: #F0FDF4;
   border: 1px solid #BBF7D0;
 }
+
+/* POS 开机迎宾动画遮罩 */
+.pos-boot-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  background: radial-gradient(circle at 50% 42%, #FFFDF8 0%, #FBF6EE 68%, #F4E9D8 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  cursor: pointer;
+  user-select: none;
+  opacity: 1;
+  transition: opacity 0.36s ease, transform 0.36s ease;
+}
+.pos-boot-splash.is-hiding {
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(1.015);
+}
+.pos-boot-splash-gif {
+  width: min(320px, 68vw);
+  max-height: min(320px, 50vh);
+  object-fit: contain;
+  border-radius: 20px;
+  filter: drop-shadow(0 12px 28px rgba(107, 45, 18, 0.12));
+}
+.pos-boot-splash-title {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #4A2511;
+  text-align: center;
+}
+.pos-boot-splash-hint {
+  font-size: 12px;
+  font-weight: 600;
+  color: #9A7B64;
+  letter-spacing: 0.04em;
+}
