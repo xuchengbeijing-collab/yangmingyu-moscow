@@ -259,12 +259,21 @@ function renderAdminMenuList() {
       ? `${pencilIcon('chart-bar', true)} 全系列计入统计`
       : (includedCount === 0 ? `${pencilIcon('ban', true)} 整系列不计统计` : `${pencilIcon('chart-bar', true)} 部分计入(${includedCount}/${grp.items.length})`);
     const statsBtnCls = allStatsOn ? "btn-green" : (includedCount === 0 ? "btn-gray" : "btn-amber");
+    const visibleIndexCount = grp.items.filter(x => x.visible_on_index !== false).length;
+    const allVisibleOnIndex = visibleIndexCount === grp.items.length;
+    const indexVisLabel = allVisibleOnIndex
+      ? `${pencilIcon('eye', true)} 全系列顾客端可见`
+      : (visibleIndexCount === 0 ? `${pencilIcon('eye-off', true)} 整系列仅POS可见` : `${pencilIcon('eye', true)} 部分顾客可见(${visibleIndexCount}/${grp.items.length})`);
+    const indexVisBtnCls = allVisibleOnIndex ? "btn-green" : (visibleIndexCount === 0 ? "btn-gray" : "btn-amber");
+    const catHeadVisTag = visibleIndexCount === 0
+      ? `<span class="tag" style="background:#F1F5F9;color:#475569;margin-left:4px;">${pencilIcon('eye-off', true)} 仅POS可见</span>`
+      : (visibleIndexCount < grp.items.length ? `<span class="tag" style="background:#FEF3C7;color:#92400E;margin-left:4px;">${pencilIcon('eye-off', true)} ${grp.items.length - visibleIndexCount}道仅POS</span>` : "");
     html += `
       <div class="cat-group" data-cat-key="${escHtml(key)}">
         <div class="cat-group-head ${isCollapsed && !isCatManageOpen ? 'collapsed' : ''}" data-cat-key="${escHtml(key)}" onclick="toggleAdminCategory(this.dataset.catKey)">
           <div style="display:flex;align-items:center;gap:8px;min-width:0;">
             <span class="drag-handle cat-drag-handle" title="按住拖动分类顺序" onclick="event.stopPropagation()">⋮⋮</span>
-            <span style="word-break:break-word;">${isCollapsed ? '▸' : '▾'} ${escHtml(grp.label)} <span style="font-size:12px;color:#64748b;font-weight:600;">(${grp.items.length} 道)</span></span>
+            <span style="word-break:break-word;">${isCollapsed ? '▸' : '▾'} ${escHtml(grp.label)} <span style="font-size:12px;color:#64748b;font-weight:600;">(${grp.items.length} 道)</span>${catHeadVisTag}</span>
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;" onclick="event.stopPropagation()">
             <button type="button" class="btn ${isCatManageOpen ? 'btn-amber' : 'btn-gray'}" style="padding:4px 10px;font-size:12px;" data-cat-key="${escHtml(key)}" onclick="toggleCatManage(this.dataset.catKey)">${pencilIcon('settings', true)} 管理 ${isCatManageOpen ? '▴' : '▾'}</button>
@@ -272,6 +281,7 @@ function renderAdminMenuList() {
           </div>
         </div>
         <div class="cat-manage-bar ${isCatManageOpen ? 'open' : ''}" onclick="event.stopPropagation()">
+          <button type="button" class="btn ${indexVisBtnCls}" style="padding:5px 10px;font-size:12px;" data-cat-key="${escHtml(key)}" onclick="toggleCategoryIndexVisibility(this.dataset.catKey, ${!allVisibleOnIndex})">${indexVisLabel}</button>
           <button type="button" class="btn ${statsBtnCls}" style="padding:5px 10px;font-size:12px;" data-cat-key="${escHtml(key)}" onclick="toggleCategoryStats(this.dataset.catKey, ${!allStatsOn})">${statsLabel}</button>
           <button type="button" class="btn btn-amber" style="padding:5px 10px;font-size:12px;" data-cat-key="${escHtml(key)}" data-cat-zh="${escHtml(grp.catZh || '')}" data-cat-ru="${escHtml(grp.catRu || '')}" onclick="openRenameCatModal(this.dataset.catKey, this.dataset.catZh, this.dataset.catRu)">${pencilIcon('edit', true)} 改名</button>
           <button type="button" class="sort-step-btn" title="上移系列" onclick="nudgeDomItem(this.closest('.cat-group'), -1, saveCategoryOrderFromDom)">↑ 上移系列</button>
@@ -292,6 +302,7 @@ function renderAdminMenuList() {
                     ${i.is_addon ? `<span class="tag" style="background:#FDF3E1;color:#A6530A;margin-right:4px;">${pencilIcon('cart', true)} 加购</span>` : ""}
                     ${i.has_spice ? `<span class="tag" style="background:#FDF7EC;color:#7C4A15;border:1px solid #E5C79B;margin-right:4px;">${pencilIcon('flame', true)} 可选辣度</span>` : ""}
                     ${i.include_in_stats === false ? `<span class="tag" style="background:#F1F5F9;color:#475569;margin-right:4px;">${pencilIcon('ban', true)} 不计统计</span>` : ""}
+                    ${i.visible_on_index === false ? `<span class="tag" style="background:#F1F5F9;color:#475569;margin-right:4px;">${pencilIcon('eye-off', true)} 仅POS可见</span>` : ""}
                     <b>${escHtml(i.name_zh || i.name)}</b>${i.name_zh ? ` / ${escHtml(i.name)}` : ''}
                     — <b>${i.price} ₽</b>
                   </div>
@@ -310,6 +321,7 @@ function renderAdminMenuList() {
                 <button class="btn ${i.is_addon ? 'btn-blue' : 'btn-gray'}" style="padding:5px 10px;font-size:12px;" onclick="toggleMenuField(${i.id}, 'is_addon', ${!i.is_addon})">${i.is_addon ? `${pencilIcon('cart', true)} 已设加购推荐` : '设为加购推荐'}</button>
                 <button class="btn ${i.has_spice ? 'btn-amber' : 'btn-gray'}" style="padding:5px 10px;font-size:12px;" onclick="toggleMenuField(${i.id}, 'has_spice', ${!i.has_spice})">${i.has_spice ? `${pencilIcon('flame', true)} 可选辣度` : '设为可选辣度'}</button>
                 <button class="btn ${i.include_in_stats !== false ? 'btn-green' : 'btn-gray'}" style="padding:5px 10px;font-size:12px;" onclick="toggleMenuField(${i.id}, 'include_in_stats', ${i.include_in_stats === false})">${i.include_in_stats !== false ? `${pencilIcon('chart-bar', true)} 计入统计` : `${pencilIcon('ban', true)} 未计入统计`}</button>
+                <button class="btn ${i.visible_on_index !== false ? 'btn-green' : 'btn-gray'}" style="padding:5px 10px;font-size:12px;" onclick="toggleMenuField(${i.id}, 'visible_on_index', ${i.visible_on_index === false})">${i.visible_on_index !== false ? `${pencilIcon('eye', true)} 顾客端可见` : `${pencilIcon('eye-off', true)} 仅POS可见`}</button>
                 <button type="button" class="sort-step-btn" title="上移一道" onclick="const b = this.closest('.cat-group-body'); nudgeDomItem(this.closest('.menu-row'), -1, () => saveDishOrderFromBody(b))">↑ 上移</button>
                 <button type="button" class="sort-step-btn" title="下移一道" onclick="const b = this.closest('.cat-group-body'); nudgeDomItem(this.closest('.menu-row'), 1, () => saveDishOrderFromBody(b))">↓ 下移</button>
                 <button class="btn btn-amber" style="padding:5px 10px;font-size:12px;" onclick="copyMenuToForm(${i.id})">${pencilIcon('copy', true)} 复制新增</button>
@@ -543,9 +555,31 @@ async function toggleMenuField(id, field, val) {
     body: JSON.stringify({ [field]: val })
   });
   if (!res.ok) {
-    alert(field === "include_in_stats"
-      ? "操作失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v8_analytics.sql 新增 include_in_stats 字段。"
-      : "操作失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v2.sql。");
+    if (field === "visible_on_index") {
+      alert("操作失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v44_menu_index_visibility.sql 新增 visible_on_index 字段。");
+    } else if (field === "include_in_stats") {
+      alert("操作失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v8_analytics.sql 新增 include_in_stats 字段。");
+    } else {
+      alert("操作失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v2.sql。");
+    }
+    return;
+  }
+  await bumpAdminMenuVersion(false);
+  fetchAdminMenu();
+}
+
+async function toggleCategoryIndexVisibility(catKey, visibleVal) {
+  const targetIds = adminMenuItems
+    .filter(i => getAdminCategoryKey(i) === catKey && Number(i.id) > 0)
+    .map(i => Number(i.id));
+  if (!targetIds.length) return;
+  const res = await authFetch(`${SUPABASE_URL}/menu?id=in.(${targetIds.join(",")})`, {
+    method: "PATCH",
+    headers: HEADERS,
+    body: JSON.stringify({ visible_on_index: !!visibleVal })
+  });
+  if (!res.ok) {
+    alert("操作失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v44_menu_index_visibility.sql 新增 visible_on_index 字段。");
     return;
   }
   await bumpAdminMenuVersion(false);
@@ -588,6 +622,8 @@ function copyMenuToForm(id) {
   document.getElementById("mHasSpice").checked = !!item.has_spice;
   const incEl = document.getElementById("mIncludeInStats");
   if (incEl) incEl.checked = item.include_in_stats !== false;
+  const visEl = document.getElementById("mVisibleOnIndex");
+  if (visEl) visEl.checked = item.visible_on_index !== false;
   if (typeof switchMenuSubTab === "function") switchMenuSubTab("add");
   document.getElementById("menuForm").scrollIntoView({ behavior: "smooth", block: "center" });
   document.getElementById("mNameZh").focus();
@@ -729,6 +765,8 @@ function openEditMenu(id) {
   document.getElementById("eHasSpice").checked = !!item.has_spice;
   const eIncEl = document.getElementById("eIncludeInStats");
   if (eIncEl) eIncEl.checked = item.include_in_stats !== false;
+  const eVisEl = document.getElementById("eVisibleOnIndex");
+  if (eVisEl) eVisEl.checked = item.visible_on_index !== false;
   document.getElementById("editMenuModal").classList.add("open");
 }
 
@@ -751,6 +789,7 @@ async function saveEditMenu() {
   const is_addon = document.getElementById("eIsAddon").checked;
   const has_spice = document.getElementById("eHasSpice").checked;
   const include_in_stats = document.getElementById("eIncludeInStats") ? document.getElementById("eIncludeInStats").checked : true;
+  const visible_on_index = document.getElementById("eVisibleOnIndex") ? document.getElementById("eVisibleOnIndex").checked : true;
 
   if (!price || price <= 0) { alert("请填写有效价格"); return; }
   if (!name && !name_zh) { alert("请至少填写中文菜名或俄文菜名"); return; }
@@ -786,8 +825,15 @@ async function saveEditMenu() {
   let res = await authFetch(`${SUPABASE_URL}/menu?id=eq.${editingMenuId}`, {
     method: "PATCH",
     headers: HEADERS,
-    body: JSON.stringify({ name, name_zh, category, category_zh, price, description, description_zh, image_url, is_hot, is_addon, has_spice, include_in_stats })
+    body: JSON.stringify({ name, name_zh, category, category_zh, price, description, description_zh, image_url, is_hot, is_addon, has_spice, include_in_stats, visible_on_index })
   });
+  if (!res.ok) {
+    res = await authFetch(`${SUPABASE_URL}/menu?id=eq.${editingMenuId}`, {
+      method: "PATCH",
+      headers: HEADERS,
+      body: JSON.stringify({ name, name_zh, category, category_zh, price, description, description_zh, image_url, is_hot, is_addon, has_spice, include_in_stats })
+    });
+  }
   if (!res.ok) {
     res = await authFetch(`${SUPABASE_URL}/menu?id=eq.${editingMenuId}`, {
       method: "PATCH",
@@ -1521,6 +1567,7 @@ async function addMenuItem() {
   const is_addon = document.getElementById("mIsAddon").checked;
   const has_spice = document.getElementById("mHasSpice").checked;
   const include_in_stats = document.getElementById("mIncludeInStats") ? document.getElementById("mIncludeInStats").checked : true;
+  const visible_on_index = document.getElementById("mVisibleOnIndex") ? document.getElementById("mVisibleOnIndex").checked : true;
   const autoTranslate = true;
 
   if (!price || price <= 0) { alert("请填写有效价格"); return; }
@@ -1569,8 +1616,15 @@ async function addMenuItem() {
   let res = await authFetch(`${SUPABASE_URL}/menu`, {
     method: "POST",
     headers: HEADERS,
-    body: JSON.stringify({ ...basePayload, include_in_stats, sort_order: maxSort + 10 })
+    body: JSON.stringify({ ...basePayload, include_in_stats, visible_on_index, sort_order: maxSort + 10 })
   });
+  if (!res.ok) {
+    res = await authFetch(`${SUPABASE_URL}/menu`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({ ...basePayload, include_in_stats, sort_order: maxSort + 10 })
+    });
+  }
   if (!res.ok) {
     res = await authFetch(`${SUPABASE_URL}/menu`, {
       method: "POST",
@@ -1600,6 +1654,8 @@ async function addMenuItem() {
   document.getElementById("mHasSpice").checked = false;
   const mIncEl = document.getElementById("mIncludeInStats");
   if (mIncEl) mIncEl.checked = true;
+  const mVisEl = document.getElementById("mVisibleOnIndex");
+  if (mVisEl) mVisEl.checked = true;
   await bumpAdminMenuVersion(false);
   fetchAdminMenu();
 }

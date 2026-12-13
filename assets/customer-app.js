@@ -825,7 +825,7 @@ async function loadMenu() {
   }
 
   try {
-    const menuFields = "id,name,name_zh,price,category,category_zh,description,description_zh,image_url,available,is_hot,has_spice,is_addon,sort_order";
+    const menuFields = "id,name,name_zh,price,category,category_zh,description,description_zh,image_url,available,is_hot,has_spice,is_addon,sort_order,visible_on_index";
     let res = await fetch(`${SUPABASE_URL}/menu?select=${menuFields}&order=sort_order.asc,id.asc`, { headers: HEADERS });
     if (!res.ok) {
       res = await fetch(`${SUPABASE_URL}/menu?select=*&order=id.asc`, { headers: HEADERS });
@@ -854,9 +854,14 @@ async function loadMenu() {
   }
 }
 
+function isVisibleOnIndex(item) {
+  return !!item && item.visible_on_index !== false;
+}
+
 function renderCategories() {
+  const visibleMenu = menuData.filter(isVisibleOnIndex);
   const catMap = new Map();
-  menuData.forEach(i => {
+  visibleMenu.forEach(i => {
     const catKey = getCustomerCategoryKey(i);
     const zhLabel = String(i.category_zh || "").trim() || catKey;
     const ruLabel = String(i.category || "").trim() || catKey;
@@ -870,7 +875,12 @@ function renderCategories() {
     }
   });
   const el = document.getElementById("categories");
-  const hasHot = menuData.some(i => i.is_hot && i.available);
+  const hasHot = visibleMenu.some(i => i.is_hot && i.available);
+  if (activeCatKey !== "ALL" && activeCatKey !== "__HOT__" && !catMap.has(activeCatKey)) {
+    activeCatKey = "ALL";
+  } else if (activeCatKey === "__HOT__" && !hasHot) {
+    activeCatKey = "ALL";
+  }
   let html = `<button class="cat-btn ${activeCatKey === 'ALL' ? 'active' : ''}" onclick="setCat('ALL')">${I18N[lang].all}</button>`;
   if (hasHot) {
     html += `<button class="cat-btn ${activeCatKey === '__HOT__' ? 'active' : ''}" onclick="setCat('__HOT__')">${I18N[lang].hotCategory}</button>`;
@@ -889,9 +899,10 @@ function setCat(key) {
 }
 
 function renderMenu() {
+  const visibleMenu = menuData.filter(isVisibleOnIndex);
   const hotStripEl = document.getElementById("hotStripContainer");
   if (hotStripEl) {
-    const hotPicks = menuData.filter(i => i.is_hot && i.available && safeHttpUrl(i.image_url)).slice(0, 6);
+    const hotPicks = visibleMenu.filter(i => i.is_hot && i.available && safeHttpUrl(i.image_url)).slice(0, 6);
     if (activeCatKey === "ALL" && hotPicks.length > 0) {
       hotStripEl.innerHTML = `
         <div class="hot-strip-wrap">
@@ -918,10 +929,10 @@ function renderMenu() {
   }
 
   const list = activeCatKey === "ALL"
-    ? menuData
+    ? visibleMenu
     : (activeCatKey === "__HOT__"
-      ? menuData.filter(i => i.is_hot)
-      : menuData.filter(i => getCustomerCategoryKey(i) === activeCatKey));
+      ? visibleMenu.filter(i => i.is_hot)
+      : visibleMenu.filter(i => getCustomerCategoryKey(i) === activeCatKey));
   const el = document.getElementById("menuList");
   if (list.length === 0) {
     el.innerHTML = `<div style="padding:20px;text-align:center;color:#64748b;font-size:14px;">
@@ -1456,7 +1467,7 @@ function renderCheckoutSummary() {
 }
 
 function getAddonCandidates(preferUnpicked = true) {
-  const available = menuData.filter(i => i && i.available && Number(i.price || 0) > 0);
+  const available = menuData.filter(i => i && isVisibleOnIndex(i) && i.available && Number(i.price || 0) > 0);
   const hasExplicitAddons = available.some(i => i.is_addon === true);
   let pool = [];
   if (hasExplicitAddons) {
@@ -1794,7 +1805,7 @@ async function submitOrder() {
   for (const entry of Object.values(cart)) {
     if (!entry || !entry.qty) continue;
     const item = menuData.find(i => i.id == entry.id);
-    if (!item || !item.available) continue;
+    if (!item || !item.available || !isVisibleOnIndex(item)) continue;
     reqItems.push({
       id: item.id,
       qty: entry.qty,

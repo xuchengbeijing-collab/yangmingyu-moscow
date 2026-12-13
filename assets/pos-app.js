@@ -2849,6 +2849,7 @@ function renderDishGrid() {
     }
 
     const miniTags = [];
+    if (item.visible_on_index === false) miniTags.push(`<span class="dish-mini-tag" style="background:#E2E8F0;color:#475569;">仅POS</span>`);
     if (item.is_hot) miniTags.push(`<span class="dish-mini-tag hot">招牌</span>`);
     if (posDishAllowsSpice(item)) miniTags.push(`<span class="dish-mini-tag spice">可选辣</span>`);
 
@@ -3089,6 +3090,8 @@ function openPosAddDishModal(editOrPrefillDish = null) {
   document.getElementById("posNewDishIsHot").checked = !!src.is_hot;
   document.getElementById("posNewDishHasSpice").checked = !!src.has_spice;
   document.getElementById("posNewDishIncludeStats").checked = src.include_in_stats !== false;
+  const visOnIdxEl = document.getElementById("posNewDishVisibleOnIndex");
+  if (visOnIdxEl) visOnIdxEl.checked = src.visible_on_index !== false;
 
   if (src.category || src.category_zh) {
     document.getElementById("posNewDishCatZh").value = src.category_zh || src.category || "";
@@ -3207,6 +3210,8 @@ async function submitPosNewDish() {
   const hasSpice = document.getElementById("posNewDishHasSpice").checked;
   const available = document.getElementById("posNewDishAvailable").checked;
   const includeInStats = document.getElementById("posNewDishIncludeStats").checked;
+  const visOnIdxEl = document.getElementById("posNewDishVisibleOnIndex");
+  const visibleOnIndex = visOnIdxEl ? visOnIdxEl.checked : true;
   const stEl = document.getElementById("posNewDishStatus");
 
   if (!nameZh && !nameRu) return alert("请至少填写中文菜名或俄文菜名");
@@ -3264,6 +3269,7 @@ async function submitPosNewDish() {
       has_spice: hasSpice,
       available,
       include_in_stats: includeInStats,
+      visible_on_index: visibleOnIndex,
       sort_order: sortOrder
     };
 
@@ -3290,11 +3296,19 @@ async function submitPosNewDish() {
       }
 
       if (navigator.onLine !== false && authSession) {
-        const res = await authFetch(`${SUPABASE_URL}/menu?id=eq.${targetId}`, {
+        let res = await authFetch(`${SUPABASE_URL}/menu?id=eq.${targetId}`, {
           method: "PATCH",
           headers: { ...HEADERS, "Prefer": "return=representation" },
           body: JSON.stringify(payload)
         });
+        if (!res.ok && res.status === 400) {
+          const { visible_on_index: _omitVis, ...fallbackPayload } = payload;
+          res = await authFetch(`${SUPABASE_URL}/menu?id=eq.${targetId}`, {
+            method: "PATCH",
+            headers: { ...HEADERS, "Prefer": "return=representation" },
+            body: JSON.stringify(fallbackPayload)
+          });
+        }
         if (res.ok) {
           const updatedArr = await res.json().catch(() => []);
           const updated = Array.isArray(updatedArr) ? updatedArr[0] : updatedArr;
@@ -3342,11 +3356,19 @@ async function submitPosNewDish() {
 
     // 新增菜品
     if (navigator.onLine !== false && authSession) {
-      const res = await authFetch(`${SUPABASE_URL}/menu`, {
+      let res = await authFetch(`${SUPABASE_URL}/menu`, {
         method: "POST",
         headers: { ...HEADERS, "Prefer": "return=representation" },
         body: JSON.stringify(payload)
       });
+      if (!res.ok && res.status === 400) {
+        const { visible_on_index: _omitVis, ...fallbackPayload } = payload;
+        res = await authFetch(`${SUPABASE_URL}/menu`, {
+          method: "POST",
+          headers: { ...HEADERS, "Prefer": "return=representation" },
+          body: JSON.stringify(fallbackPayload)
+        });
+      }
       if (res.ok) {
         const createdArr = await res.json().catch(() => []);
         const created = Array.isArray(createdArr) ? createdArr[0] : createdArr;
@@ -3677,6 +3699,33 @@ async function togglePosCategoryStats(catKey, val) {
   affected.forEach(d => { d.include_in_stats = !!val; });
   localStorage.setItem(POS_STORAGE_KEY_MENU, JSON.stringify(posMenuItems));
   showPosToast(`已将该系列全部 ${affected.length} 道菜品设为「${val ? "计入统计" : "不计统计"}」`, "success", 2400);
+}
+
+async function togglePosCategoryIndexVisibility(catKey, val) {
+  if (!catKey) return;
+  const affected = posMenuItems.filter(d => getPosCategoryKey(d) === catKey);
+  if (!affected.length) {
+    showPosToast("该系列暂无菜品", "info", 1600);
+    return;
+  }
+  const remoteIds = affected.filter(d => Number(d.id) > 0).map(d => Number(d.id));
+  if (remoteIds.length > 0 && navigator.onLine !== false && authSession) {
+    const res = await authFetch(`${SUPABASE_URL}/menu?id=in.(${remoteIds.join(",")})`, {
+      method: "PATCH",
+      headers: HEADERS,
+      body: JSON.stringify({ visible_on_index: !!val })
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      alert(`批量设置失败：${err.message || "请确认已执行 supabase_upgrade_v44_menu_index_visibility.sql 且当前账号有编辑权限"}`);
+      return;
+    }
+    await bumpPosMenuVersion();
+  }
+  affected.forEach(d => { d.visible_on_index = !!val; });
+  localStorage.setItem(POS_STORAGE_KEY_MENU, JSON.stringify(posMenuItems));
+  renderDishGrid();
+  showPosToast(`已将该系列全部 ${affected.length} 道菜品设为「${val ? "顾客端可见" : "仅POS可见"}」`, "success", 2400);
 }
 
 async function deleteEditingPosCategory() {
