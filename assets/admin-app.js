@@ -783,6 +783,7 @@ async function loadAssetsAdmin() {
       const tplEl = document.getElementById("receiptTemplateInput");
       if (shopNameEl) shopNameEl.value = rcptCfg.shop_name;
       if (tplEl) tplEl.value = rcptCfg.template;
+      applyReceiptFontConfigToInputs(rcptCfg.font_config);
       renderReceiptTemplatePreview();
     }
 
@@ -961,6 +962,32 @@ async function saveAssetsTextSettings() {
 // ================= 小票模板可视化编辑、实时预览与测试打印（统一 58mm 单一样式） =================
 const ADMIN_RECEIPT_PAPER_WIDTH = 58;
 
+function applyReceiptFontConfigToInputs(fontCfg) {
+  if (!window.ReceiptTemplate) return;
+  const fc = window.ReceiptTemplate.normalizeFontConfig(fontCfg);
+  const itemNameEl = document.getElementById("receiptItemNameSize");
+  const itemRemarkEl = document.getElementById("receiptItemRemarkSize");
+  const orderNoteEl = document.getElementById("receiptOrderNoteSize");
+  if (itemNameEl) itemNameEl.value = fc.item_name;
+  if (itemRemarkEl) itemRemarkEl.value = fc.item_remark;
+  if (orderNoteEl) orderNoteEl.value = fc.order_note;
+}
+
+function readReceiptFontConfigFromInputs(fallbackFontCfg) {
+  const fb = window.ReceiptTemplate
+    ? window.ReceiptTemplate.normalizeFontConfig(fallbackFontCfg)
+    : { item_name: "big", item_remark: "big", order_note: "big" };
+  const itemNameEl = document.getElementById("receiptItemNameSize");
+  const itemRemarkEl = document.getElementById("receiptItemRemarkSize");
+  const orderNoteEl = document.getElementById("receiptOrderNoteSize");
+  const raw = {
+    item_name: itemNameEl ? itemNameEl.value : fb.item_name,
+    item_remark: itemRemarkEl ? itemRemarkEl.value : fb.item_remark,
+    order_note: orderNoteEl ? orderNoteEl.value : fb.order_note
+  };
+  return window.ReceiptTemplate ? window.ReceiptTemplate.normalizeFontConfig(raw) : raw;
+}
+
 function syncReceiptEditorInputsFromCache() {
   if (!window.ReceiptTemplate) return;
   const cfg = window.ReceiptTemplate.loadConfig();
@@ -968,17 +995,19 @@ function syncReceiptEditorInputsFromCache() {
   const tplEl = document.getElementById("receiptTemplateInput");
   if (shopNameEl && !shopNameEl.value.trim()) shopNameEl.value = cfg.shop_name;
   if (tplEl && !tplEl.value.trim()) tplEl.value = cfg.template;
+  applyReceiptFontConfigToInputs(cfg.font_config);
 }
 
 function getDraftReceiptTemplateConfig() {
   const fallback = window.ReceiptTemplate
     ? window.ReceiptTemplate.loadConfig()
-    : { shop_name: "杨铭宇黄焖鸡莫斯科西南店", template: "" };
+    : { shop_name: "杨铭宇黄焖鸡莫斯科西南店", template: "", font_config: { item_name: "big", item_remark: "big", order_note: "big" } };
   const shopNameEl = document.getElementById("receiptShopNameInput");
   const tplEl = document.getElementById("receiptTemplateInput");
   return {
     shop_name: (shopNameEl && shopNameEl.value.trim()) || fallback.shop_name,
-    template: (tplEl && tplEl.value.trim()) ? tplEl.value : fallback.template
+    template: (tplEl && tplEl.value.trim()) ? tplEl.value : fallback.template,
+    font_config: readReceiptFontConfigFromInputs(fallback.font_config)
   };
 }
 
@@ -1024,11 +1053,13 @@ async function saveReceiptTemplateSettings() {
     alert("小票模板内容不能为空");
     return;
   }
+  const fontConfig = readReceiptFontConfigFromInputs(window.ReceiptTemplate.DEFAULT_FONT_CONFIG);
   if (shopNameEl) shopNameEl.value = shopName;
-  window.ReceiptTemplate.saveConfig({ shop_name: shopName, template });
+  window.ReceiptTemplate.saveConfig({ shop_name: shopName, template, font_config: fontConfig });
   await saveSettingsBatch([
     { key: "receipt_shop_name", value: shopName },
-    { key: "receipt_template", value: template }
+    { key: "receipt_template", value: template },
+    { key: "receipt_font_config", value: JSON.stringify(fontConfig) }
   ], "receiptTemplateSaveMsg", "已保存 ✓（POS 与后台打印实时生效）");
   renderReceiptTemplatePreview();
 }
@@ -1040,6 +1071,7 @@ function resetReceiptTemplateToDefault() {
   const tplEl = document.getElementById("receiptTemplateInput");
   if (shopNameEl) shopNameEl.value = window.ReceiptTemplate.DEFAULT_SHOP_NAME;
   if (tplEl) tplEl.value = window.ReceiptTemplate.DEFAULT_TEMPLATE;
+  applyReceiptFontConfigToInputs(window.ReceiptTemplate.DEFAULT_FONT_CONFIG);
   renderReceiptTemplatePreview();
   const msg = document.getElementById("receiptTemplateSaveMsg");
   if (msg) {

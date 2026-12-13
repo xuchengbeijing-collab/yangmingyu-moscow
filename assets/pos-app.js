@@ -2198,7 +2198,7 @@ async function checkMenuVersionUpdate(isManual = false, forceFetch = false) {
 
     // 超轻量级联合心跳：一次只查 public.settings 中的几个标量键（约百字节），兼顾菜单热更新、小票模板同步、实时汇率与线上来单监听
     const res = await posFetchWithTimeout(
-      `${SUPABASE_URL}/settings?select=key,value&key=in.(menu_version,latest_online_order_id,packaging_fee,cny_to_rub,category_order,receipt_shop_name,receipt_template,feie_wifi_ssid,feie_ap_gateway,feie_static_ip)`,
+      `${SUPABASE_URL}/settings?select=key,value&key=in.(menu_version,latest_online_order_id,packaging_fee,cny_to_rub,category_order,receipt_shop_name,receipt_template,receipt_font_config,feie_wifi_ssid,feie_ap_gateway,feie_static_ip)`,
       { headers: HEADERS, cache: "no-store" },
       7000
     );
@@ -10060,7 +10060,7 @@ async function ensurePosReceiptTemplateSynced(force = false) {
   if (!force && posReceiptTemplateLastSyncAt > 0) return;
   try {
     const res = await posFetchWithTimeout(
-      `${SUPABASE_URL}/settings?select=key,value&key=in.(receipt_shop_name,receipt_template)`,
+      `${SUPABASE_URL}/settings?select=key,value&key=in.(receipt_shop_name,receipt_template,receipt_font_config)`,
       { headers: HEADERS },
       2500
     );

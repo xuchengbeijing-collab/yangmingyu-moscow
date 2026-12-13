@@ -5,6 +5,12 @@
 
   const STORAGE_KEY = "ymg_receipt_template_cfg_v1";
   const DEFAULT_SHOP_NAME = "杨铭宇黄焖鸡莫斯科西南店";
+  const DEFAULT_FONT_CONFIG = {
+    item_name: "big",
+    item_remark: "big",
+    order_note: "big"
+  };
+  const VALID_FONT_SIZES = new Set(["normal", "bold", "big"]);
   const DEFAULT_TEMPLATE = [
     "<CB>{{shop_name}}</CB>",
     "<C>{{source_tag}}{{reprint_tag}}</C>",
@@ -206,7 +212,25 @@
     }
   }
 
-  function formatItemRows(item, lineWidth) {
+  function normalizeFontConfig(raw) {
+    let obj = raw;
+    if (typeof obj === "string") {
+      try {
+        obj = JSON.parse(obj);
+      } catch (e) {
+        obj = null;
+      }
+    }
+    const src = obj && typeof obj === "object" ? obj : {};
+    return {
+      item_name: VALID_FONT_SIZES.has(src.item_name) ? src.item_name : DEFAULT_FONT_CONFIG.item_name,
+      item_remark: VALID_FONT_SIZES.has(src.item_remark) ? src.item_remark : DEFAULT_FONT_CONFIG.item_remark,
+      order_note: VALID_FONT_SIZES.has(src.order_note) ? src.order_note : DEFAULT_FONT_CONFIG.order_note
+    };
+  }
+
+  function formatItemRows(item, lineWidth, fontCfg) {
+    const fc = normalizeFontConfig(fontCfg);
     const name = sanitizeFeieText(item.name_zh || item.name || "菜品");
     const qty = Number(item.qty) || 1;
     const unitPrice = Number(item.price) || 0;
@@ -218,17 +242,40 @@
 
     const qtyStr = padLeftWidth(`x${qty}`, qtyColW);
     const priceStr = padLeftWidth(formatMoney(subtotal), priceColW);
-    const wrapped = wrapTextByWidth(name, nameColW);
-
     const out = [];
-    out.push(`${padRightWidth(wrapped[0], nameColW)}${qtyStr}${priceStr}`);
-    for (let i = 1; i < wrapped.length; i++) {
-      out.push(wrapped[i]);
+
+    if (fc.item_name === "big") {
+      const bigColW = Math.max(8, Math.floor(lineWidth / 2));
+      const wrappedBig = wrapTextByWidth(name, bigColW);
+      for (let i = 0; i < wrappedBig.length; i++) {
+        out.push(`<B>${wrappedBig[i]}</B>`);
+      }
+      out.push(padLeftWidth(`${qtyStr}${priceStr}`, lineWidth));
+    } else {
+      const wrapped = wrapTextByWidth(name, nameColW);
+      const wrapTag = (s) => (fc.item_name === "bold" ? `<BOLD>${s}</BOLD>` : s);
+      out.push(wrapTag(`${padRightWidth(wrapped[0], nameColW)}${qtyStr}${priceStr}`));
+      for (let i = 1; i < wrapped.length; i++) {
+        out.push(wrapTag(wrapped[i]));
+      }
     }
 
     const remark = sanitizeFeieText(item.spice || item.remark || "");
     if (remark) {
-      out.push(`  [备注: ${remark}]`);
+      if (fc.item_remark === "big") {
+        const bigColW = Math.max(8, Math.floor(lineWidth / 2));
+        const wrappedRemark = wrapTextByWidth(`[备注:${remark}]`, bigColW);
+        for (let i = 0; i < wrappedRemark.length; i++) {
+          out.push(`<B>${wrappedRemark[i]}</B>`);
+        }
+      } else if (fc.item_remark === "bold") {
+        const wrappedRemark = wrapTextByWidth(`  [备注: ${remark}]`, lineWidth);
+        for (let i = 0; i < wrappedRemark.length; i++) {
+          out.push(`<BOLD>${wrappedRemark[i]}</BOLD>`);
+        }
+      } else {
+        out.push(`  [备注: ${remark}]`);
+      }
     }
     return out;
   }
@@ -243,14 +290,16 @@
             shop_name: String(parsed.shop_name || "").trim() || DEFAULT_SHOP_NAME,
             template: typeof parsed.template === "string" && parsed.template.trim()
               ? parsed.template
-              : DEFAULT_TEMPLATE
+              : DEFAULT_TEMPLATE,
+            font_config: normalizeFontConfig(parsed.font_config)
           };
         }
       }
     } catch (e) {}
     return {
       shop_name: DEFAULT_SHOP_NAME,
-      template: DEFAULT_TEMPLATE
+      template: DEFAULT_TEMPLATE,
+      font_config: normalizeFontConfig(null)
     };
   }
 
@@ -259,7 +308,8 @@
       shop_name: String((cfg && cfg.shop_name) || "").trim() || DEFAULT_SHOP_NAME,
       template: (cfg && typeof cfg.template === "string" && cfg.template.trim())
         ? cfg.template
-        : DEFAULT_TEMPLATE
+        : DEFAULT_TEMPLATE,
+      font_config: normalizeFontConfig(cfg && cfg.font_config)
     };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
@@ -281,6 +331,12 @@
       } else if (r.key === "receipt_template" && typeof r.value === "string" && r.value.trim()) {
         if (cur.template !== r.value) {
           cur.template = r.value;
+          changed = true;
+        }
+      } else if (r.key === "receipt_font_config" && r.value) {
+        const nextFc = normalizeFontConfig(r.value);
+        if (JSON.stringify(cur.font_config) !== JSON.stringify(nextFc)) {
+          cur.font_config = nextFc;
           changed = true;
         }
       }
@@ -328,7 +384,8 @@
           shop_name: String(configOverride.shop_name || "").trim() || DEFAULT_SHOP_NAME,
           template: (typeof configOverride.template === "string" && configOverride.template.trim())
             ? configOverride.template
-            : DEFAULT_TEMPLATE
+            : DEFAULT_TEMPLATE,
+          font_config: normalizeFontConfig(configOverride.font_config)
         }
       : loadConfig();
 
@@ -367,7 +424,7 @@
       if (!item.is_fee && item.name_zh !== "打包费") {
         totalQty += Number(item.qty) || 1;
       }
-      itemLines.push(...formatItemRows(item, lineWidth));
+      itemLines.push(...formatItemRows(item, lineWidth, cfg.font_config));
     }
 
     const subtotalNum = Number(o.items_subtotal || 0);
@@ -571,6 +628,19 @@
         rendered = rendered.replace(/[：:]\s*(<\/[A-Za-z]+>)?\s*$/, "$1").trimEnd();
       }
 
+      if (tokens.includes("note")) {
+        const plainNote = rendered.replace(/^<(?:BOLD|B)>([\s\S]*)<\/(?:BOLD|B)>$/i, "$1");
+        const noteSize = cfg.font_config ? cfg.font_config.order_note : DEFAULT_FONT_CONFIG.order_note;
+        if (noteSize === "big") {
+          const bigColW = Math.max(8, Math.floor(lineWidth / 2));
+          rendered = wrapTextByWidth(plainNote, bigColW).map((l) => `<B>${l}</B>`).join("\n");
+        } else if (noteSize === "bold") {
+          rendered = wrapTextByWidth(plainNote, lineWidth).map((l) => `<BOLD>${l}</BOLD>`).join("\n");
+        } else {
+          rendered = wrapTextByWidth(plainNote, lineWidth).join("\n");
+        }
+      }
+
       // 拆开多行变量（如 {{items}}）
       if (rendered.includes("\n")) {
         rendered.split("\n").forEach((sub) => outLines.push(sub));
@@ -711,7 +781,9 @@
     STORAGE_KEY,
     DEFAULT_SHOP_NAME,
     DEFAULT_TEMPLATE,
+    DEFAULT_FONT_CONFIG,
     SAMPLE_ORDERS,
+    normalizeFontConfig,
     loadConfig,
     saveConfig,
     applySettingsRows,

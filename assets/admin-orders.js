@@ -659,7 +659,7 @@ async function ensureAdminReceiptTemplateLoaded(force = false) {
   if (!force && Date.now() - adminReceiptTemplateLastSyncAt < 10000) return;
   try {
     const res = await authFetch(
-      `${SUPABASE_URL}/settings?select=key,value&key=in.(receipt_shop_name,receipt_template)`,
+      `${SUPABASE_URL}/settings?select=key,value&key=in.(receipt_shop_name,receipt_template,receipt_font_config)`,
       { headers: HEADERS }
     );
     if (res.ok) {
