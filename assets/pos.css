@@ -651,30 +651,26 @@ html, body {
   background: #FBF6EE;
 }
 
-/* 分类横排大方块标签 */
+/* 分类横排大方块标签（支持自动换行多行显示，不依赖横向滑动） */
 .pos-cat-tabs {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
   gap: 8px;
   padding: 8px 12px;
   background: #FDF7EC;
   border-bottom: 1px solid #E8D8C3;
-  overflow-x: auto;
-  white-space: nowrap;
-}
-.pos-cat-tabs::-webkit-scrollbar {
-  height: 4px;
-}
-.pos-cat-tabs::-webkit-scrollbar-thumb {
-  background: #DECBB4;
-  border-radius: 4px;
+  overflow-x: visible;
+  white-space: normal;
 }
 .pos-cat-btn {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 12px 18px;
-  min-width: 90px;
+  padding: 9px 14px;
+  min-width: 86px;
   background: #FFFFFF;
   border: 1.5px solid #DECBB4;
   border-radius: 8px;
@@ -692,21 +688,44 @@ html, body {
   box-shadow: 0 2px 4px rgba(200, 109, 20, 0.28);
 }
 
-/* 菜品大方块平铺矩阵 (Dish Grid) */
+/* 菜品大方块平铺矩阵 (Dish Grid：固定4行横向平铺 + 底部宽横向滚动条) */
 .pos-dish-grid {
   flex: 1;
   min-width: 0;
-  padding: 12px;
-  overflow-y: auto;
-  overflow-x: hidden;
+  min-height: 0;
+  padding: 10px 12px 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  grid-auto-flow: column;
+  grid-template-rows: repeat(4, minmax(84px, 1fr));
+  grid-auto-columns: minmax(136px, 152px);
   gap: 10px;
-  align-content: start;
+  align-content: stretch;
+  scrollbar-width: auto;
+  scrollbar-color: #C49A6C #EFE3D0;
+}
+.pos-dish-grid::-webkit-scrollbar {
+  height: 18px;
+}
+.pos-dish-grid::-webkit-scrollbar-track {
+  background: #EFE3D0;
+  border-radius: 9px;
+  margin: 0 12px;
+}
+.pos-dish-grid::-webkit-scrollbar-thumb {
+  background: #C49A6C;
+  border-radius: 9px;
+  border: 3px solid #EFE3D0;
+}
+.pos-dish-grid::-webkit-scrollbar-thumb:hover,
+.pos-dish-grid::-webkit-scrollbar-thumb:active {
+  background: #9E7344;
 }
 .pos-dish-card {
-  min-height: 110px;
-  height: auto;
+  min-height: 84px;
+  min-width: 0;
+  height: 100%;
   background: #FFFFFF;
   border: 1.5px solid #E8D8C3;
   border-radius: 10px;
@@ -1625,6 +1644,7 @@ html, body {
 
 /* 右侧分类栏 + Android 菜单编辑总开关 */
 .pos-cat-bar {
+  flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1638,6 +1658,7 @@ html, body {
   min-width: 0;
   border-bottom: none;
   align-items: center;
+  align-content: flex-start;
 }
 .pos-cat-tools {
   display: flex;
@@ -3324,13 +3345,14 @@ html, body {
     grid-template-columns: minmax(245px, 290px) 82px minmax(0, 1fr);
   }
   .pos-cat-btn {
-    padding: 10px 14px;
-    min-width: 78px;
+    padding: 8px 12px;
+    min-width: 76px;
     font-size: 13px;
   }
   .pos-dish-grid {
-    grid-template-columns: repeat(auto-fill, minmax(122px, 1fr));
-    padding: 10px;
+    grid-template-rows: repeat(4, minmax(78px, 1fr));
+    grid-auto-columns: minmax(126px, 140px);
+    padding: 8px 10px 6px;
     gap: 8px;
   }
   .pos-bottom-nav-btn {
@@ -3367,8 +3389,9 @@ html, body {
     font-size: 11.5px;
   }
   .pos-dish-grid {
-    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-    padding: 8px;
+    grid-template-rows: repeat(4, minmax(72px, 1fr));
+    grid-auto-columns: minmax(114px, 128px);
+    padding: 8px 8px 6px;
     gap: 7px;
   }
   .pos-bottom-bar {
