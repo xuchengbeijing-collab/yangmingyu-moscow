@@ -317,6 +317,59 @@
     return isWide ? formatted : `  ${formatted}`;
   }
 
+  const FRESH_COOKED_SPLIT_RE = /黄焖|砂锅|Тушён/i;
+
+  function isFreshCookedSplitItem(item) {
+    if (!item || typeof item !== "object") return false;
+    if (item.is_fee || item.name_zh === "打包费") return false;
+    const catText = `${item.category_zh || ""} ${item.category || ""}`.trim();
+    if (catText) {
+      return FRESH_COOKED_SPLIT_RE.test(catText);
+    }
+    const nameText = `${item.name_zh || ""} ${item.name || ""}`.trim();
+    return /黄焖|砂锅/i.test(nameText);
+  }
+
+  function expandFreshCookedItems(items, menuLookup) {
+    if (!Array.isArray(items)) return [];
+    let menuById = null;
+    if (menuLookup instanceof Map) {
+      menuById = menuLookup;
+    } else if (Array.isArray(menuLookup) && menuLookup.length) {
+      menuById = new Map();
+      for (const m of menuLookup) {
+        if (m && m.id !== undefined && m.id !== null) {
+          menuById.set(Number(m.id), m);
+        }
+      }
+    }
+    const expanded = [];
+    for (const raw of items) {
+      if (!raw || typeof raw !== "object") continue;
+      let item = raw;
+      if (menuById && !item.category_zh && !item.category) {
+        const lookupId = Number(item.id || item.dish_id || 0);
+        const found = lookupId > 0 ? menuById.get(lookupId) : null;
+        if (found) {
+          item = {
+            ...item,
+            category_zh: found.category_zh || "",
+            category: found.category || ""
+          };
+        }
+      }
+      const qty = Math.max(1, Math.floor(Number(item.qty) || 1));
+      if (isFreshCookedSplitItem(item) && qty > 1) {
+        for (let k = 0; k < qty; k++) {
+          expanded.push({ ...item, qty: 1 });
+        }
+      } else {
+        expanded.push(item);
+      }
+    }
+    return expanded;
+  }
+
   function formatItemRows(item, lineWidth, fontCfg, metaOut) {
     const fc = normalizeFontConfig(fontCfg);
     const name = sanitizeFeieText(item.name_zh || item.name || "菜品");
@@ -555,7 +608,7 @@
     const nameColW = Math.max(12, lineWidth - qtyColW - priceColW);
     const itemsHeader = `${padRightWidth("菜品", nameColW)}${padLeftWidth("数量", qtyColW)}${padLeftWidth("金额", priceColW)}`;
 
-    const items = Array.isArray(o.items) ? o.items : [];
+    const items = expandFreshCookedItems(Array.isArray(o.items) ? o.items : []);
     let totalQty = 0;
     const itemLines = [];
     const itemMeta = [];
@@ -1044,6 +1097,8 @@
     VALID_FONT_SIZES: Array.from(VALID_FONT_SIZES),
     SAMPLE_ORDERS,
     normalizeFontConfig,
+    isFreshCookedSplitItem,
+    expandFreshCookedItems,
     loadConfig,
     saveConfig,
     applySettingsRows,

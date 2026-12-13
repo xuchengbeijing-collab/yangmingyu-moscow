@@ -53,6 +53,9 @@ function isDebugOrderRecord(o) {
   if (!o) return false;
   if (o.is_test === true) return true;
   if (typeof o.order_no === "string" && /^DBG(?:-(?:POS[A-Z0-9]{2,4}|Online)|(?:[A-Z0-9]{2,4}))?-?\d{6}-?\d+/i.test(o.order_no.trim())) return true;
+  const nick = String(o.nickname || "").trim();
+  if (nick === "许丞" || nick === "POS · 许丞") return true;
+  if (/会员[:：]许丞/.test(String(o.note || ""))) return true;
   return false;
 }
 
@@ -161,6 +164,15 @@ async function archiveAndCleanupOldOrders() {
   } catch (e) {}
 }
 
+function getAdminExpandedOrderItems(items) {
+  const arr = Array.isArray(items) ? items : [];
+  const menuList = (typeof adminMenuItems !== "undefined" && Array.isArray(adminMenuItems)) ? adminMenuItems : null;
+  if (window.ReceiptTemplate && typeof window.ReceiptTemplate.expandFreshCookedItems === "function") {
+    return window.ReceiptTemplate.expandFreshCookedItems(arr, menuList);
+  }
+  return arr;
+}
+
 function renderOrderCard(o) {
   const timeStr = new Date(o.created_at).toLocaleString();
   const displayNo = o.order_no || o.id;
@@ -246,7 +258,7 @@ function renderOrderCard(o) {
         ${lotteryBadge}
       </div>
       <div class="order-items">
-        ${(o.items || []).map(i => `<div><b>${escHtml(i.name_zh || i.name)}</b>${i.name_zh ? ` / ${escHtml(i.name)}` : ''}${i.spice ? ` <span class="tag" style="background:#fef2f2;color:#b91c1c;">${escHtml(i.spice)}</span>` : ''} × ${i.qty} (${i.price * i.qty} ₽)</div>`).join("")}
+        ${getAdminExpandedOrderItems(o.items).map(i => `<div><b>${escHtml(i.name_zh || i.name)}</b>${i.name_zh ? ` / ${escHtml(i.name)}` : ''}${i.spice ? ` <span class="tag" style="background:#fef2f2;color:#b91c1c;">${escHtml(i.spice)}</span>` : ''} × ${i.qty} (${i.price * i.qty} ₽)</div>`).join("")}
       </div>
       ${cleanNote ? `<div class="order-note">备注: ${escHtml(cleanNote)}</div>` : ""}
       ${proofUrl ? (() => {
@@ -689,6 +701,7 @@ async function autoPrintAdminOnlineOrder(orderRecord, paidAtIso) {
     }
     const orderPayload = {
       ...orderRecord,
+      items: getAdminExpandedOrderItems(orderRecord.items),
       member_name: resolvedMemberName || orderRecord.member_name || "",
       is_paid: true,
       paid_at: paidAtIso || new Date().toISOString(),

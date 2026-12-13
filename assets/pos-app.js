@@ -3807,11 +3807,40 @@ function posDishAllowsSpice(item) {
   return /黄焖|Тушён/i.test(`${item.category_zh || ""} ${item.category || ""}`);
 }
 
+function resolvePosItemWithMenuCategory(dishOrItem) {
+  if (!dishOrItem || typeof dishOrItem !== "object") return dishOrItem;
+  if (dishOrItem.category_zh || dishOrItem.category) return dishOrItem;
+  const lookupId = Number(dishOrItem.dish_id || dishOrItem.id || 0);
+  if (lookupId > 0 && Array.isArray(posMenuItems) && posMenuItems.length) {
+    const found = posMenuItems.find(m => Number(m && m.id) === lookupId);
+    if (found) {
+      return {
+        ...dishOrItem,
+        category_zh: found.category_zh || "",
+        category: found.category || ""
+      };
+    }
+  }
+  return dishOrItem;
+}
+
+function isPosSplitRowDish(dishOrItem) {
+  const enriched = resolvePosItemWithMenuCategory(dishOrItem);
+  if (window.ReceiptTemplate && typeof window.ReceiptTemplate.isFreshCookedSplitItem === "function") {
+    return window.ReceiptTemplate.isFreshCookedSplitItem(enriched);
+  }
+  if (!enriched || enriched.is_fee || enriched.name_zh === "打包费") return false;
+  const catText = `${enriched.category_zh || ""} ${enriched.category || ""}`.trim();
+  if (catText) return /黄焖|砂锅|Тушён/i.test(catText);
+  return /黄焖|砂锅/i.test(`${enriched.name_zh || ""} ${enriched.name || ""}`);
+}
+
 function addDishToPosCart(dish, remark = "") {
   if (!dish) return;
   const cleanRemark = String(remark || "").trim();
   const dishPrice = Number(dish.price) || 0;
-  const existIdx = currentCart.findIndex(i =>
+  const splitRow = isPosSplitRowDish(dish);
+  const existIdx = splitRow ? -1 : currentCart.findIndex(i =>
     i.dish_id === dish.id &&
     String(i.remark || "").trim() === cleanRemark &&
     Number(i.price) === dishPrice
@@ -3824,6 +3853,8 @@ function addDishToPosCart(dish, remark = "") {
       dish_id: dish.id,
       name_zh: dish.name_zh || dish.name || "",
       name_ru: dish.name || "",
+      category_zh: dish.category_zh || "",
+      category: dish.category || "",
       price: dishPrice,
       orig_price: dishPrice,
       qty: 1,
@@ -4004,6 +4035,17 @@ function setDiningMode(mode) {
 function cartItemQtyChange(delta) {
   if (currentSelectedCartIdx < 0 || currentSelectedCartIdx >= currentCart.length) return;
   const item = currentCart[currentSelectedCartIdx];
+  if (delta > 0 && isPosSplitRowDish(item)) {
+    const addCount = Math.max(1, Math.floor(delta));
+    const clones = [];
+    for (let k = 0; k < addCount; k++) {
+      clones.push({ ...item, qty: 1 });
+    }
+    currentCart.splice(currentSelectedCartIdx + 1, 0, ...clones);
+    currentSelectedCartIdx += addCount;
+    renderCart();
+    return;
+  }
   item.qty += delta;
   if (item.qty <= 0) {
     currentCart.splice(currentSelectedCartIdx, 1);
@@ -4162,7 +4204,20 @@ function submitKeypadModal() {
   }
   const item = currentCart[currentSelectedCartIdx];
   if (currentKeypadTarget === "qty") {
-    item.qty = Math.max(1, Math.round(val));
+    const nextQty = Math.max(1, Math.round(val));
+    if (isPosSplitRowDish(item)) {
+      item.qty = 1;
+      if (nextQty > 1) {
+        const clones = [];
+        for (let k = 1; k < nextQty; k++) {
+          clones.push({ ...item, qty: 1 });
+        }
+        currentCart.splice(currentSelectedCartIdx + 1, 0, ...clones);
+        currentSelectedCartIdx += nextQty - 1;
+      }
+    } else {
+      item.qty = nextQty;
+    }
   } else if (currentKeypadTarget === "price") {
     item.price = Number(val.toFixed(2));
   }
@@ -4484,6 +4539,12 @@ function searchPosMembersByKeyword(kw, limit = 8) {
     .map(x => x.m);
 }
 
+function isPosDebugMember(m) {
+  if (!m) return false;
+  if (m.is_test === true) return true;
+  return String(m.name || "").trim() === "许丞";
+}
+
 function updateMemberUI() {
   const chkInfo = document.getElementById("chkMemberInfo");
   const chkBalDesc = document.getElementById("chkMemberBalanceDesc");
@@ -4497,13 +4558,14 @@ function updateMemberUI() {
   }
   if (activeMember) {
     const effBal = getEffectiveMemberBalanceForCheckout();
+    const dbgMemberTag = isPosDebugMember(activeMember) ? " [调试会员·不计营收]" : "";
     const hasBoost = recheckoutState && recheckoutState.originalOrder &&
       Number(recheckoutState.originalOrder.member_id || 0) === Number(activeMember.id) &&
       Number(recheckoutState.origMemVerifiedPaid || 0) > 0;
     if (chkInfo) {
       chkInfo.textContent = hasBoost
-        ? `${activeMember.name} (${activeMember.phone}) 卡余额: ${activeMember.balance} ₽ (含原单可退 ${formatPosAmount(recheckoutState.origMemVerifiedPaid)} ₽ → 可用 ${formatPosAmount(effBal)} ₽)`
-        : `${activeMember.name} (${activeMember.phone}) 余额: ${activeMember.balance} ₽`;
+        ? `${activeMember.name}${dbgMemberTag} (${activeMember.phone}) 卡余额: ${activeMember.balance} ₽ (含原单可退 ${formatPosAmount(recheckoutState.origMemVerifiedPaid)} ₽ → 可用 ${formatPosAmount(effBal)} ₽)`
+        : `${activeMember.name}${dbgMemberTag} (${activeMember.phone}) 余额: ${activeMember.balance} ₽`;
     }
     if (chkBalDesc) {
       chkBalDesc.textContent = isOffline
@@ -5127,6 +5189,7 @@ async function submitQuickCreateMember() {
 
     // 若有首充或赠送金额，走安全原子 RPC 入账
     if (createdMember && createdMember.id && (initRec > 0 || initGift > 0)) {
+      const isNewMemDbg = Boolean(isPosDebugMode) || isPosDebugMember(createdMember) || String(name || "").trim() === "许丞";
       const adjRes = await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {
         method: "POST",
         headers: HEADERS,
@@ -5139,7 +5202,7 @@ async function submitQuickCreateMember() {
           p_order_no: "",
           p_note: "POS前台3秒极速开卡首充",
           p_operator_email: (authSession && authSession.email) || "",
-          p_is_test: Boolean(isPosDebugMode)
+          p_is_test: isNewMemDbg
         })
       });
       const adjData = await adjRes.json().catch(() => ({}));
@@ -5160,7 +5223,7 @@ async function submitQuickCreateMember() {
             balance_before: 0,
             balance_after: createdMember.balance,
             note: "开卡首充",
-            is_test: Boolean(isPosDebugMode),
+            is_test: isNewMemDbg,
             created_at: new Date().toISOString()
           }).catch(() => {});
         }
@@ -5281,6 +5344,7 @@ async function submitNormalRecharge() {
   const recRmbAmt = isRmbRec && amt > 0 ? convertRubToRmb(amt, recFxRate) : 0;
   const recPayLabel = isRmbRec ? `${method} (¥${formatPosAmount(recRmbAmt)})` : (method || "卢布现金");
 
+  const isTargetMemDbg = Boolean(isPosDebugMode) || isPosDebugMember(targetMem);
   try {
     const res = await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {
       method: "POST",
@@ -5296,7 +5360,7 @@ async function submitNormalRecharge() {
           ? `前台POS日常充值 (${method} ¥${formatPosAmount(recRmbAmt)}, 汇率 1¥=${recFxRate}₽)`
           : `前台POS日常充值 (${method})`,
         p_operator_email: (authSession && authSession.email) || "",
-        p_is_test: Boolean(isPosDebugMode)
+        p_is_test: isTargetMemDbg
       })
     });
     const result = await res.json().catch(() => ({}));
@@ -5318,7 +5382,7 @@ async function submitNormalRecharge() {
         balance_before: beforeBal,
         balance_after: afterNormalBal,
         note: isRmbRec ? `日常充值 (${method} ¥${recRmbAmt})` : "日常充值",
-        is_test: Boolean(isPosDebugMode),
+        is_test: isTargetMemDbg,
         created_at: new Date().toISOString()
       }).catch(() => {});
     }
@@ -6425,6 +6489,7 @@ async function submitQuickRecharge() {
     const recFxRate = isRmbRec ? getPosCnyToRubRate() : null;
     const recRmbAmt = isRmbRec && act > 0 ? convertRubToRmb(act, recFxRate) : 0;
     const recPayLabel = isRmbRec ? `${quickRecPayMethod} (¥${formatPosAmount(recRmbAmt)})` : (quickRecPayMethod || "卢布现金");
+    const isQuickMemDbg = Boolean(isPosDebugMode) || isPosDebugMember(activeMember);
     const res = await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {
       method: "POST",
       headers: HEADERS,
@@ -6439,7 +6504,7 @@ async function submitQuickRecharge() {
           ? `前台结账现场秒充 (${quickRecPayMethod} ¥${formatPosAmount(recRmbAmt)}, 汇率 1¥=${recFxRate}₽)`
           : `前台结账现场秒充 (${quickRecPayMethod})`,
         p_operator_email: (authSession && authSession.email) || "",
-        p_is_test: Boolean(isPosDebugMode)
+        p_is_test: isQuickMemDbg
       })
     });
     const result = await res.json().catch(() => ({}));
@@ -6469,7 +6534,7 @@ async function submitQuickRecharge() {
       balance_before: origBal,
       balance_after: newBal,
       note: "现场秒充",
-      is_test: Boolean(isPosDebugMode),
+      is_test: isQuickMemDbg,
       created_at: new Date().toISOString()
     }).catch(() => {});
     await executeCheckoutOrder();
@@ -7012,14 +7077,19 @@ async function executeCheckoutOrder() {
     }
 
     // 构造与后台 orders / v8 统计分析完全兼容的结构化数组
-    const itemsArr = currentCart.map(c => ({
-      id: c.dish_id,
-      name_zh: c.name_zh,
-      name: c.name_ru,
-      price: c.price,
-      qty: c.qty,
-      spice: c.remark || ""
-    }));
+    const itemsArr = currentCart.map(c => {
+      const enriched = resolvePosItemWithMenuCategory(c);
+      return {
+        id: c.dish_id,
+        name_zh: c.name_zh,
+        name: c.name_ru,
+        category_zh: enriched.category_zh || "",
+        category: enriched.category || "",
+        price: c.price,
+        qty: c.qty,
+        spice: c.remark || ""
+      };
+    });
     if (pkgFee > 0) {
       itemsArr.push({
         id: 0,
@@ -7054,7 +7124,7 @@ async function executeCheckoutOrder() {
       customer_phone: activeMember ? (activeMember.phone || "") : "",
       member_deduct_amount: memberDeductedAmt,
       member_balance_after: updatedMemberBalanceAfter,
-      is_test: isRecheckout && origOrder ? Boolean(origOrder.is_test) : Boolean(isPosDebugMode),
+      is_test: (isRecheckout && origOrder ? Boolean(origOrder.is_test) : Boolean(isPosDebugMode)) || isPosDebugMember(activeMember),
       is_paid: true,
       status: "done",
       created_at: isRecheckout && origOrder ? origOrder.created_at : new Date().toISOString(),
@@ -8917,16 +8987,29 @@ async function startPosRecheckout(orderNo) {
   }
 
   const rawItems = Array.isArray(target.items) ? target.items : [];
-  const origNonFeeItems = rawItems
-    .filter(it => it && !it.is_fee && it.name_zh !== "打包费")
-    .map(it => ({
+  const origNonFeeItems = [];
+  for (const it of rawItems) {
+    if (!it || it.is_fee || it.name_zh === "打包费") continue;
+    const enriched = resolvePosItemWithMenuCategory(it);
+    const baseItem = {
       dish_id: Number(it.id || it.dish_id || 0),
       name_zh: it.name_zh || it.name || "菜品",
       name_ru: it.name || it.name_zh || "",
+      category_zh: enriched.category_zh || "",
+      category: enriched.category || "",
       price: Number(it.price || 0),
       qty: Math.max(1, Number(it.qty || 1)),
       remark: String(it.spice || it.remark || "").trim()
-    }));
+    };
+    if (isPosSplitRowDish(baseItem) && baseItem.qty > 1) {
+      const n = Math.floor(baseItem.qty);
+      for (let k = 0; k < n; k++) {
+        origNonFeeItems.push({ ...baseItem, qty: 1 });
+      }
+    } else {
+      origNonFeeItems.push(baseItem);
+    }
+  }
 
   const parsedLegs = parseOriginalOrderPaymentLegs(target);
 
@@ -11434,9 +11517,21 @@ function enrichOnlineOrderWithMemberMeta(orderRecord) {
   return out;
 }
 
+function enrichOrderPayloadForReceipt(orderPayload) {
+  if (!orderPayload || typeof orderPayload !== "object") return orderPayload;
+  if (!Array.isArray(orderPayload.items)) return orderPayload;
+  if (window.ReceiptTemplate && typeof window.ReceiptTemplate.expandFreshCookedItems === "function") {
+    return {
+      ...orderPayload,
+      items: window.ReceiptTemplate.expandFreshCookedItems(orderPayload.items, posMenuItems)
+    };
+  }
+  return orderPayload;
+}
+
 function buildPosReceiptRawContent(orderPayload, paperWidth) {
   if (!window.ReceiptTemplate) return undefined;
-  return window.ReceiptTemplate.renderFeieContent(orderPayload, paperWidth);
+  return window.ReceiptTemplate.renderFeieContent(enrichOrderPayloadForReceipt(orderPayload), paperWidth);
 }
 
 async function dispatchDualPosReceipt({ orderPayload, paperWidth, times = 1, skipFeieStatusCheck = false, rawContentOverride58 = null, rawContentOverrideEffective = null } = {}) {
@@ -11475,7 +11570,7 @@ async function dispatchDualPosReceipt({ orderPayload, paperWidth, times = 1, ski
         paper_width: effectiveWidth,
         times: effectiveTimes,
         raw_content: rawContentOverrideEffective || buildPosReceiptRawContent(orderPayload, effectiveWidth),
-        order: orderPayload
+        order: enrichOrderPayloadForReceipt(orderPayload)
       };
       feiePromise = skipFeieStatusCheck ? callFeiePrintEdge(reqPayload) : sendFeiePrintWithStatusCheck(reqPayload);
     }
