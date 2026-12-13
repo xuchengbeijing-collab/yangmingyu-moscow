@@ -811,13 +811,28 @@ async function confirmOrderPaid(id) {
   fetchOrders();
 }
 
-// ================= 统计分析（周内均值 / 时段波峰波谷 / 菜品饼图与 Top3 & Bottom3） =================
+// ================= 统计分析（周内均值 / 时段波峰波谷 / 菜品饼图与 Top5 & Bottom5） =================
 let analyticsDays = 30;
 let analyticsHourMetric = "orders";
-let analyticsCategory = "__ALL_CAT__";
+let analyticsSelectedCategories = null; // null = 全选；否则为 Set<string>
+let analyticsCatDropdownOpen = false;
+let analyticsAvailableCategoryKeys = [];
 let latestAnalyticsData = null;
 let lastAnalyticsOrdersSig = "";
 let isLoadingOrderAnalytics = false;
+
+function getAnalyticsSelectedSet(allKeys) {
+  const keys = Array.isArray(allKeys) ? allKeys : [];
+  if (analyticsSelectedCategories === null) {
+    return new Set(keys);
+  }
+  const keySet = new Set(keys);
+  const next = new Set();
+  analyticsSelectedCategories.forEach(k => {
+    if (keySet.has(k)) next.add(k);
+  });
+  return next;
+}
 
 function setAnalyticsHourMetric(metric) {
   analyticsHourMetric = metric === "revenue" ? "revenue" : "orders";
@@ -825,8 +840,66 @@ function setAnalyticsHourMetric(metric) {
 }
 
 function setAnalyticsCategory(catKey) {
-  analyticsCategory = catKey || "__ALL_CAT__";
+  if (!catKey || catKey === "__ALL_CAT__") {
+    analyticsSelectedCategories = null;
+  } else {
+    analyticsSelectedCategories = new Set([String(catKey)]);
+  }
   if (latestAnalyticsData) renderOrderAnalytics();
+}
+
+function toggleAnalyticsCatDropdown(ev) {
+  if (ev) ev.stopPropagation();
+  analyticsCatDropdownOpen = !analyticsCatDropdownOpen;
+  const wrap = document.getElementById("analyticsCatDropdownWrap");
+  if (wrap) {
+    wrap.classList.toggle("open", analyticsCatDropdownOpen);
+    const btn = wrap.querySelector(".analytics-cat-trigger");
+    if (btn) btn.setAttribute("aria-expanded", analyticsCatDropdownOpen ? "true" : "false");
+  }
+}
+
+function toggleAnalyticsCategoryItem(catKey, checked) {
+  const keys = analyticsAvailableCategoryKeys || [];
+  const next = getAnalyticsSelectedSet(keys);
+  if (checked) {
+    next.add(catKey);
+  } else {
+    next.delete(catKey);
+  }
+  analyticsSelectedCategories = (keys.length > 0 && next.size === keys.length) ? null : next;
+  analyticsCatDropdownOpen = true;
+  const listEl = document.getElementById("analyticsCatMenuList");
+  const prevScrollTop = listEl ? listEl.scrollTop : 0;
+  if (latestAnalyticsData) renderOrderAnalytics();
+  const nextListEl = document.getElementById("analyticsCatMenuList");
+  if (nextListEl && prevScrollTop > 0) nextListEl.scrollTop = prevScrollTop;
+}
+
+function selectAllAnalyticsCategories(selectAll) {
+  analyticsSelectedCategories = selectAll ? null : new Set();
+  analyticsCatDropdownOpen = true;
+  const listEl = document.getElementById("analyticsCatMenuList");
+  const prevScrollTop = listEl ? listEl.scrollTop : 0;
+  if (latestAnalyticsData) renderOrderAnalytics();
+  const nextListEl = document.getElementById("analyticsCatMenuList");
+  if (nextListEl && prevScrollTop > 0) nextListEl.scrollTop = prevScrollTop;
+}
+
+if (typeof document !== "undefined" && !window.__analyticsCatDropdownOutsideBound) {
+  window.__analyticsCatDropdownOutsideBound = true;
+  document.addEventListener("click", (ev) => {
+    if (!analyticsCatDropdownOpen) return;
+    const wrap = document.getElementById("analyticsCatDropdownWrap");
+    if (!wrap || !wrap.contains(ev.target)) {
+      analyticsCatDropdownOpen = false;
+      if (wrap) {
+        wrap.classList.remove("open");
+        const btn = wrap.querySelector(".analytics-cat-trigger");
+        if (btn) btn.setAttribute("aria-expanded", "false");
+      }
+    }
+  });
 }
 
 async function loadOrderAnalytics(daysOverride, opts = {}) {
@@ -1011,27 +1084,48 @@ function renderDishPieAndRankings(dishStats) {
   const excludedCount = rawDishes.filter(d => d.include_in_stats === false).length;
   const allDishes = rawDishes.filter(d => d.include_in_stats !== false);
   const getStatCatKey = (d) => String(d.category_zh || "").trim() || String(d.category_ru || "").trim() || "Другое";
-  const categories = [];
-  const catSeen = new Set();
+  const catMap = new Map();
   allDishes.forEach(d => {
     const key = getStatCatKey(d);
-    if (!catSeen.has(key)) {
-      catSeen.add(key);
+    if (!catMap.has(key)) {
       const ru = String(d.category_ru || "").trim();
-      categories.push({
+      const shortLabel = String(d.category_zh || "").trim() || key;
+      catMap.set(key, {
         key,
-        label: d.category_zh ? (ru && ru !== key ? `${d.category_zh} / ${ru}` : d.category_zh) : key
+        shortLabel,
+        label: d.category_zh ? (ru && ru !== key ? `${d.category_zh} / ${ru}` : d.category_zh) : key,
+        qty: 0
       });
     }
+    catMap.get(key).qty += Number(d.qty || 0);
   });
-  if (analyticsCategory !== "__ALL_CAT__" && !catSeen.has(analyticsCategory)) {
-    analyticsCategory = "__ALL_CAT__";
+  const categories = Array.from(catMap.values()).sort((a, b) => (b.qty - a.qty) || a.label.localeCompare(b.label, "zh-CN"));
+  const allCatKeys = categories.map(c => c.key);
+  analyticsAvailableCategoryKeys = allCatKeys;
+
+  const selectedSet = getAnalyticsSelectedSet(allCatKeys);
+  if (analyticsSelectedCategories !== null) {
+    analyticsSelectedCategories = (allCatKeys.length > 0 && selectedSet.size === allCatKeys.length) ? null : selectedSet;
   }
+  const totalCatCount = categories.length;
+  const selectedCount = selectedSet.size;
+  const isAllSelected = totalCatCount > 0 && selectedCount === totalCatCount;
+  const singleSelectedKey = selectedCount === 1 ? Array.from(selectedSet)[0] : null;
+  const scopedDishes = selectedCount === 0
+    ? []
+    : allDishes.filter(d => selectedSet.has(getStatCatKey(d)));
 
   let rawSlices = [];
-  if (analyticsCategory === "__ALL_CAT__") {
+  if (selectedCount === 0) {
+    rawSlices = [];
+  } else if (singleSelectedKey) {
+    rawSlices = scopedDishes
+      .filter(d => Number(d.qty || 0) > 0)
+      .map(d => ({ label: d.name_zh || d.name_ru || "菜品", qty: Number(d.qty || 0), revenue: Number(d.revenue || 0) }))
+      .sort((a, b) => b.qty - a.qty);
+  } else {
     const catTotals = new Map();
-    allDishes.forEach(d => {
+    scopedDishes.forEach(d => {
       if (Number(d.qty || 0) <= 0) return;
       const key = getStatCatKey(d);
       const label = String(d.category_zh || "").trim() || key;
@@ -1041,11 +1135,6 @@ function renderDishPieAndRankings(dishStats) {
       row.revenue += Number(d.revenue || 0);
     });
     rawSlices = Array.from(catTotals.values()).sort((a, b) => b.qty - a.qty);
-  } else {
-    rawSlices = allDishes
-      .filter(d => getStatCatKey(d) === analyticsCategory && Number(d.qty || 0) > 0)
-      .map(d => ({ label: d.name_zh || d.name_ru || "菜品", qty: Number(d.qty || 0), revenue: Number(d.revenue || 0) }))
-      .sort((a, b) => b.qty - a.qty);
   }
 
   const totalSoldQty = rawSlices.reduce((s, x) => s + x.qty, 0);
@@ -1064,7 +1153,9 @@ function renderDishPieAndRankings(dishStats) {
   const palette = ["#C86D14", "#EA580C", "#F59E0B", "#16A34A", "#0EA5E9", "#8B5CF6", "#94A3B8"];
   const cx = 104, cy = 104, r = 86, innerR = 46;
   let pieSvg = "";
-  if (totalSoldQty <= 0 || slices.length === 0) {
+  if (selectedCount === 0) {
+    pieSvg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#F3EAE0"/><circle cx="${cx}" cy="${cy}" r="${innerR}" fill="#fff"/><text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="12" fill="#9A8470">未选系列</text>`;
+  } else if (totalSoldQty <= 0 || slices.length === 0) {
     pieSvg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#F3EAE0"/><circle cx="${cx}" cy="${cy}" r="${innerR}" fill="#fff"/><text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="12" fill="#9A8470">暂无销量</text>`;
   } else if (slices.length === 1) {
     pieSvg = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${palette[0]}"/><circle cx="${cx}" cy="${cy}" r="${innerR}" fill="#fff"/><text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="13" font-weight="800" fill="#2C1E14">${totalSoldQty}份</text>`;
@@ -1103,13 +1194,10 @@ function renderDishPieAndRankings(dishStats) {
           </div>
         `;
       }).join("")
-    : `<div style="color:#64748b;font-size:13px;">所选条件下暂无已售菜品</div>`;
+    : `<div style="color:#64748b;font-size:13px;">${selectedCount === 0 ? "请在右上角勾选至少一个菜品系列" : "所选条件下暂无已售菜品"}</div>`;
 
-  const scopedDishes = analyticsCategory === "__ALL_CAT__"
-    ? allDishes
-    : allDishes.filter(d => getStatCatKey(d) === analyticsCategory);
-  const top3 = scopedDishes.filter(d => Number(d.qty || 0) > 0).sort((a, b) => (b.qty - a.qty) || (b.revenue - a.revenue)).slice(0, 3);
-  const bottom3 = scopedDishes.filter(d => d.available).sort((a, b) => (a.qty - b.qty) || (a.revenue - b.revenue)).slice(0, 3);
+  const top5 = scopedDishes.filter(d => Number(d.qty || 0) > 0).sort((a, b) => (b.qty - a.qty) || (b.revenue - a.revenue)).slice(0, 5);
+  const bottom5 = scopedDishes.filter(d => d.available).sort((a, b) => (a.qty - b.qty) || (a.revenue - b.revenue)).slice(0, 5);
 
   const renderRankRows = (arr, emptyMsg) => {
     if (!arr || arr.length === 0) return `<tr><td colspan="3" style="color:#64748b;text-align:center;">${emptyMsg}</td></tr>`;
@@ -1122,16 +1210,62 @@ function renderDishPieAndRankings(dishStats) {
     `).join("");
   };
 
+  let triggerLabel = "全部菜品（按系列汇总）";
+  if (totalCatCount === 0) {
+    triggerLabel = "暂无可选系列";
+  } else if (isAllSelected) {
+    triggerLabel = `全部系列（已选 ${totalCatCount}/${totalCatCount}）`;
+  } else if (selectedCount === 0) {
+    triggerLabel = `未选择系列（0/${totalCatCount}）`;
+  } else if (selectedCount === 1) {
+    const singleObj = catMap.get(singleSelectedKey);
+    triggerLabel = `已选：${singleObj ? singleObj.shortLabel : singleSelectedKey}`;
+  } else if (selectedCount <= 2) {
+    const names = categories.filter(c => selectedSet.has(c.key)).map(c => c.shortLabel);
+    triggerLabel = `已选：${names.join("、")}`;
+  } else {
+    triggerLabel = `已选 ${selectedCount}/${totalCatCount} 个系列`;
+  }
+
+  const chevronSvg = `<svg class="ui-ico sm analytics-cat-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
+  const dropdownItemsHtml = categories.length > 0
+    ? categories.map(c => {
+        const checked = selectedSet.has(c.key);
+        return `
+          <label class="analytics-cat-item${checked ? " is-checked" : ""}">
+            <input type="checkbox" data-cat-key="${escHtml(c.key)}" ${checked ? "checked" : ""} onchange="toggleAnalyticsCategoryItem(this.dataset.catKey, this.checked)" />
+            <span class="analytics-cat-item-name">${escHtml(c.label)}</span>
+            <span class="analytics-cat-item-qty">${c.qty}份</span>
+          </label>
+        `;
+      }).join("")
+    : `<div style="padding:12px;text-align:center;color:#9A8470;font-size:12.5px;">暂无可选系列</div>`;
+
   return `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
       <div>
         <h3 style="margin:0;">${pencilIcon('pie-chart')} 菜品系列售卖占比与红黑榜</h3>
         ${excludedCount > 0 ? `<div style="font-size:12px;color:#786452;margin-top:3px;">已按后台设置排除 <b>${excludedCount}</b> 道不参与菜品统计的项目 <button type="button" class="btn btn-gray" style="padding:2px 8px;font-size:11px;margin-left:4px;" onclick="switchTab('menu')">去菜单调整 ›</button></div>` : `<div style="font-size:12px;color:#786452;margin-top:3px;">可在「菜单管理」按单品或整系列排除米饭/饮料等不参与排行</div>`}
       </div>
-      <select style="padding:6px 10px;border:1px solid #DECBB4;border-radius:8px;font-size:13px;background:#fff;color:#2C1E14;" onchange="setAnalyticsCategory(this.value)">
-        <option value="__ALL_CAT__" ${analyticsCategory === "__ALL_CAT__" ? "selected" : ""}>全部菜品（按系列汇总占比）</option>
-        ${categories.map(c => `<option value="${escHtml(c.key)}" ${analyticsCategory === c.key ? "selected" : ""}>只看系列：${escHtml(c.label)}</option>`).join("")}
-      </select>
+      <div id="analyticsCatDropdownWrap" class="analytics-cat-dropdown${analyticsCatDropdownOpen ? " open" : ""}">
+        <button type="button" class="analytics-cat-trigger" aria-haspopup="true" aria-expanded="${analyticsCatDropdownOpen ? "true" : "false"}" onclick="toggleAnalyticsCatDropdown(event)">
+          <span class="analytics-cat-trigger-text">${escHtml(triggerLabel)}</span>
+          ${chevronSvg}
+        </button>
+        <div class="analytics-cat-menu" onclick="event.stopPropagation()">
+          <div class="analytics-cat-menu-head">
+            <span>已选 <b>${selectedCount}</b> / ${totalCatCount} 项</span>
+            <div class="analytics-cat-menu-actions">
+              <button type="button" class="analytics-cat-action-btn" onclick="selectAllAnalyticsCategories(true)">全选</button>
+              <button type="button" class="analytics-cat-action-btn" onclick="selectAllAnalyticsCategories(false)">清空</button>
+            </div>
+          </div>
+          <div id="analyticsCatMenuList" class="analytics-cat-list">
+            ${dropdownItemsHtml}
+          </div>
+          <div class="analytics-cat-menu-foot">${selectedCount === 1 ? "当前仅选 1 个系列，饼图已展开该系列内单品占比" : "支持多选勾选；仅勾选 1 个系列时自动展开单品占比"}</div>
+        </div>
+      </div>
     </div>
     <div class="pie-layout">
       <svg viewBox="0 0 208 208" width="196" height="196" style="flex-shrink:0;">${pieSvg}</svg>
@@ -1139,17 +1273,17 @@ function renderDishPieAndRankings(dishStats) {
     </div>
     <div class="rank-tables-grid">
       <div class="rank-box">
-        <div class="rank-box-title">${pencilIcon('flame', true)} 热门前三名（销量最高）</div>
+        <div class="rank-box-title">${pencilIcon('flame', true)} 热门前五名（销量最高）</div>
         <table class="stats-table" style="box-shadow:none;border-radius:0;">
           <thead><tr><th>菜品</th><th>销量</th><th>销售额</th></tr></thead>
-          <tbody>${renderRankRows(top3, "暂无热销记录")}</tbody>
+          <tbody>${renderRankRows(top5, selectedCount === 0 ? "请先在右上角勾选菜品系列" : "暂无热销记录")}</tbody>
         </table>
       </div>
       <div class="rank-box">
-        <div class="rank-box-title cold">${pencilIcon('snowflake', true)} 销量最少前三名（仅在售菜品）</div>
+        <div class="rank-box-title cold">${pencilIcon('snowflake', true)} 销量最少前五名（仅在售菜品）</div>
         <table class="stats-table" style="box-shadow:none;border-radius:0;">
           <thead><tr><th>菜品</th><th>销量</th><th>销售额</th></tr></thead>
-          <tbody>${renderRankRows(bottom3, "暂无在售菜品")}</tbody>
+          <tbody>${renderRankRows(bottom5, selectedCount === 0 ? "请先在右上角勾选菜品系列" : "暂无在售菜品")}</tbody>
         </table>
       </div>
     </div>
