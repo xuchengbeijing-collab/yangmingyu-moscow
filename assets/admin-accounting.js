@@ -3061,27 +3061,47 @@ function accumulateOrderIncomeByChannel(dayBucket, order, dateStr) {
   if (total <= 0) return;
   const raw = String(order?.payment_method || "").trim();
 
-  // 兼容组合支付: "组合支付 (会员卡余额 200.0 ₽ + 微信 12.50 ¥)" 或 "组合支付 (会员卡余额 200.0 ₽ + 卢布现金 150.0 ₽)"
+  // 兼容所有多腿组合支付：
+  // 1) "组合支付 (会员卡余额 200.0 ₽ + 微信 12.5 ¥)"
+  // 2) "组合支付 (卢布刷卡 1000 ₽ + 卢布现金退 -200 ₽)"
+  // 3) "组合支付 (会员卡余额 300 ₽ + 卢布现金 500 ₽ + 微信 16.6 ¥)"
   if (/组合支付/.test(raw)) {
-    const mMem = raw.match(/(?:会员卡余额|会员余额|会员扣)\s*([0-9]+(?:\.[0-9]+)?)/);
-    const mSub = raw.match(/\+\s*([^\d₽¥￥\s]+)\s*([0-9]+(?:\.[0-9]+)?)\s*([₽¥￥])?/);
-    const memAmt = mMem ? Number(mMem[1] || 0) : 0;
-    const subAmtRaw = mSub ? Number(mSub[2] || 0) : Math.max(0, total - memAmt);
-    const subUnit = mSub ? String(mSub[3] || "") : "";
-    const subKey = classifyPosIncomeChannel(mSub ? mSub[1] : "");
-    if (memAmt > 0) dayBucket.member += memAmt;
-    if (subAmtRaw > 0) {
-      if (subKey === "member") {
-        dayBucket.member += subAmtRaw;
-      } else if (subKey === "wechat" || subKey === "alipay") {
-        const cnyAmt = (subUnit === "¥" || subUnit === "￥")
-          ? subAmtRaw
-          : resolveOrderRmbAmount(order, Math.max(0, total - memAmt), dateStr);
-        dayBucket[subKey] += cnyAmt;
+    const innerMatch = raw.match(/\(([^)]+)\)/);
+    const inner = innerMatch ? innerMatch[1] : raw.replace(/^组合支付\s*/, "");
+    const parts = inner.split("+").map(s => s.trim()).filter(Boolean);
+    let parsedAny = false;
+    let memRubSum = 0;
+
+    for (const part of parts) {
+      const m = part.match(/^(.+?)\s*(-?[0-9]+(?:\.[0-9]+)?)\s*([₽¥￥])?$/);
+      if (!m) continue;
+      parsedAny = true;
+      const labelRaw = m[1].trim();
+      const amtVal = Number(m[2] || 0);
+      const unit = String(m[3] || "");
+      const chKey = classifyPosIncomeChannel(labelRaw);
+      if (!Number.isFinite(amtVal) || amtVal === 0) continue;
+
+      if (chKey === "member") {
+        dayBucket.member += amtVal;
+        memRubSum += amtVal;
+      } else if (chKey === "wechat" || chKey === "alipay") {
+        if (unit === "¥" || unit === "￥") {
+          dayBucket[chKey] += amtVal;
+        } else {
+          const sign = amtVal < 0 ? -1 : 1;
+          const absCny = resolveOrderRmbAmount(order, Math.abs(amtVal), dateStr);
+          dayBucket[chKey] += sign * absCny;
+        }
       } else {
-        dayBucket[subKey] += subAmtRaw;
+        dayBucket[chKey] += amtVal;
       }
     }
+
+    if (parsedAny) return;
+    // 兜底：若组合支付括号内容无法解析，归类到主渠道
+    const fallbackRub = Math.max(0, total - memRubSum);
+    if (fallbackRub > 0) dayBucket.transfer += fallbackRub;
     return;
   }
 

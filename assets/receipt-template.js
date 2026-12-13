@@ -519,6 +519,34 @@
     const copyLabel = formatCopyNoLabel(effectiveCopyNo);
     const reprintTag = copyLabel ? ` [${copyLabel}]` : "";
     const reprintBanner = copyLabel ? `<CB>*** ${copyLabel}（重复打印） ***</CB>` : "";
+    const recheckoutBanner = o.is_recheckout ? "<CB>*** 反结账修改单 ***</CB>" : "";
+    const recheckoutDiffLines = [];
+    if (o.is_recheckout) {
+      const diffObj = o.recheckout_item_diff && typeof o.recheckout_item_diff === "object"
+        ? o.recheckout_item_diff
+        : null;
+      if (diffObj) {
+        if (diffObj.unchanged) {
+          recheckoutDiffLines.push("<B>【菜品无变动，请勿重做】</B>");
+        } else {
+          recheckoutDiffLines.push("<BOLD>【菜品变动摘要】</BOLD>");
+          for (const a of (Array.isArray(diffObj.added) ? diffObj.added : [])) {
+            const rm = a.remark ? `(${sanitizeFeieText(a.remark)})` : "";
+            recheckoutDiffLines.push(`<L><BOLD>+ 新增: ${sanitizeFeieText(a.name_zh)}${rm} x${a.qty}</BOLD></L>`);
+          }
+          for (const r of (Array.isArray(diffObj.removed) ? diffObj.removed : [])) {
+            const rm = r.remark ? `(${sanitizeFeieText(r.remark)})` : "";
+            recheckoutDiffLines.push(`<L><BOLD>- 退减: ${sanitizeFeieText(r.name_zh)}${rm} x${r.qty}</BOLD></L>`);
+          }
+        }
+      }
+      if (o.recheckout_settlement_summary) {
+        recheckoutDiffLines.push(`差额: ${sanitizeFeieText(o.recheckout_settlement_summary)}`);
+      }
+      if (recheckoutDiffLines.length) {
+        recheckoutDiffLines.push(divider);
+      }
+    }
     const isDebugOrd = Boolean(o.is_test) || /^DBG/i.test(String(o.order_no || "").trim());
     const testBanner = isDebugOrd ? "<CB>*** 测试调试单 ***</CB>" : "";
 
@@ -627,6 +655,8 @@
       source_tag: sourceTag,
       reprint_tag: reprintTag,
       reprint_banner: reprintBanner,
+      recheckout_banner: recheckoutBanner,
+      recheckout_diff_block: recheckoutDiffLines.join("\n"),
       test_banner: testBanner,
       divider,
       mode_label: modeLabel,
@@ -691,6 +721,7 @@
     };
     let fxInserted = false;
     let reprintBannerInserted = false;
+    let recheckoutBannerInserted = false;
     let couponInserted = false;
     let memberPaidInserted = false;
     let memberBalanceInserted = false;
@@ -778,12 +809,31 @@
         pushOut(vars.reprint_banner, { kind: "auto_line" });
         reprintBannerInserted = true;
       }
+      if (!recheckoutBannerInserted && vars.recheckout_banner && (tokens.includes("reprint_tag") || tokens.includes("source_tag"))) {
+        pushOut(vars.recheckout_banner, { kind: "auto_line" });
+        if (vars.recheckout_diff_block) {
+          vars.recheckout_diff_block.split("\n").forEach(dl => pushOut(dl, { kind: "auto_line" }));
+        }
+        recheckoutBannerInserted = true;
+      }
 
       // 兼容旧版自定义小票模板：若模板未包含 {{fx_rate_line}}，在支付方式行后自动补打印汇率行
       if (!hasFxToken && !fxInserted && vars.fx_rate_line && tokens.includes("payment_method")) {
         pushOut(vars.fx_rate_line, { kind: "auto_line" });
         fxInserted = true;
       }
+    }
+
+    if (vars.recheckout_banner && !recheckoutBannerInserted) {
+      if (vars.recheckout_diff_block) {
+        const diffArr = vars.recheckout_diff_block.split("\n").reverse();
+        diffArr.forEach(dl => {
+          outLines.unshift(dl);
+          outMeta.unshift({ kind: "auto_line" });
+        });
+      }
+      outLines.unshift(vars.recheckout_banner);
+      outMeta.unshift({ kind: "auto_line" });
     }
 
     if (!hasReprintBannerToken && !reprintBannerInserted && vars.reprint_banner) {

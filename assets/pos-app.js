@@ -102,9 +102,9 @@ function convertRubToRmb(rubAmount, rateOverride) {
   const rate = Number(rateOverride) > 0 ? Number(rateOverride) : getPosCnyToRubRate();
   const rub = Math.max(0, Number(rubAmount || 0));
   if (rub <= 0) return 0;
-  // POS 结账自动抹零（去除小数点后的零头）
-  const floored = Math.floor(rub / rate);
-  return floored > 0 ? floored : 1;
+  // POS 微信/支付宝换算人民币：只抹分不抹角（向下截断保留到 1 位小数，大于 0 时最小兜底 0.1）
+  const floored = Math.floor((rub / rate) * 10 + 1e-9) / 10;
+  return floored > 0 ? Number(floored.toFixed(1)) : 0.1;
 }
 
 function formatPosAmount(val) {
@@ -125,6 +125,7 @@ let currentDiningMode = "堂食"; // 堂食 / 外卖
 let activeMember = null;
 let cachedMembersList = [];
 let heldOrders = [];
+let recheckoutState = null; // { originalOrder, refundedMemberAmount }
 let todayOrdersFilter = "all"; // 'all' | 'pending' | 'online'
 let posPendingMenuOps = []; // [{ op: 'toggle_avail'|'add_dish'|'edit_dish'|'delete_dish', ... }]
 let posCustomCategories = []; // [{ key, label }]
@@ -1963,6 +1964,11 @@ function allocateNextOrderNo() {
 function updateNextOrderPreview() {
   const el = document.getElementById("posOrderMeta");
   if (!el) return;
+  if (recheckoutState && recheckoutState.originalOrder) {
+    el.style.color = "#C2410C";
+    el.textContent = `反结账：${recheckoutState.originalOrder.order_no}`;
+    return;
+  }
   el.style.color = "";
   const yymmdd = getMoscowCompactYYMMDD();
   const devCode = getOrCreatePosDeviceCode();
@@ -4014,6 +4020,10 @@ function cartItemDelete() {
 }
 
 function clearCurrentCart() {
+  if (recheckoutState) {
+    cancelRecheckoutMode();
+    return;
+  }
   if (!currentCart.length) return;
   if (!confirm("确定要清空当前未结账单吗？")) return;
   currentCart = [];
@@ -4162,6 +4172,10 @@ function submitKeypadModal() {
 
 // 挂单与取单
 function holdCurrentOrder() {
+  if (recheckoutState) {
+    alert("当前正在反结账修改原单，不能暂存挂单！请先完成结账，或点击「放弃反结账」。");
+    return;
+  }
   if (!currentCart.length) return showPosToast("当前账单为空，无需挂单", "warn");
   const table = getCurrentTableOrModeLabel();
   const holdItem = {
@@ -4482,17 +4496,35 @@ function updateMemberUI() {
     return;
   }
   if (activeMember) {
-    if (chkInfo) chkInfo.textContent = `${activeMember.name} (${activeMember.phone}) 余额: ${activeMember.balance} ₽`;
+    const effBal = getEffectiveMemberBalanceForCheckout();
+    const hasBoost = recheckoutState && recheckoutState.originalOrder &&
+      Number(recheckoutState.originalOrder.member_id || 0) === Number(activeMember.id) &&
+      Number(recheckoutState.origMemVerifiedPaid || 0) > 0;
+    if (chkInfo) {
+      chkInfo.textContent = hasBoost
+        ? `${activeMember.name} (${activeMember.phone}) 卡余额: ${activeMember.balance} ₽ (含原单可退 ${formatPosAmount(recheckoutState.origMemVerifiedPaid)} ₽ → 可用 ${formatPosAmount(effBal)} ₽)`
+        : `${activeMember.name} (${activeMember.phone}) 余额: ${activeMember.balance} ₽`;
+    }
     if (chkBalDesc) {
       chkBalDesc.textContent = isOffline
         ? (isPosOfflineAuthSession() && navigator.onLine !== false ? "离线登录（需联网验证后扣余额）" : "离线模式（可享折扣，不可扣余额）")
-        : `余额: ${activeMember.balance} ₽`;
+        : (hasBoost ? `可用: ${formatPosAmount(effBal)} ₽` : `余额: ${activeMember.balance} ₽`);
     }
     if (switchBtn) switchBtn.style.display = "inline-flex";
   } else {
     if (chkInfo) chkInfo.textContent = "散客（无会员折扣）";
     if (chkBalDesc) chkBalDesc.textContent = isOffline ? "离线模式（可查折扣，仅享现付）" : "未绑定会员";
     if (switchBtn) switchBtn.style.display = "none";
+  }
+  const chkModal = document.getElementById("checkoutModal");
+  if (chkModal && chkModal.classList.contains("open")) {
+    const payableNow = Number(document.getElementById("posSumPayable")?.textContent) || 0;
+    const totalEl = document.getElementById("chkTotalPayable");
+    if (totalEl) totalEl.textContent = `${formatPosAmount(payableNow)} ₽`;
+    if (recheckoutState && recheckoutState.originalOrder) {
+      renderRecheckoutCheckoutPanel();
+      updateConfirmPayButtonUI();
+    }
   }
 }
 
@@ -5204,13 +5236,13 @@ function updateNormalRechargePreview() {
       const subEl = document.getElementById("memRecRmbSub");
       if (titleEl) titleEl.textContent = method === "支付宝" ? "支付宝人民币充值" : "微信人民币充值";
       if (pillEl) pillEl.textContent = `当前汇率 1 ¥ = ${rate} ₽`;
-      if (valEl) valEl.textContent = `¥ ${rmbAmt}`;
-      if (subEl) subEl.textContent = `实充 ${amt.toFixed(0)} ₽ ÷ ${rate}（已自动抹除小数点后数字）`;
+      if (valEl) valEl.textContent = `¥ ${formatPosAmount(rmbAmt)}`;
+      if (subEl) subEl.textContent = `实充 ${amt.toFixed(0)} ₽ ÷ ${rate}（只抹分不抹角，保留到角）`;
     }
   }
   if (btn && !btn.disabled) {
     btn.textContent = (isRmb && amt > 0)
-      ? `确认充值 ¥${rmbAmt} (${amt.toFixed(0)} ₽) 入账`
+      ? `确认充值 ¥${formatPosAmount(rmbAmt)} (${amt.toFixed(0)} ₽) 入账`
       : "确认充值入账";
   }
 }
@@ -5247,7 +5279,7 @@ async function submitNormalRecharge() {
   const isRmbRec = method === "微信" || method === "支付宝";
   const recFxRate = isRmbRec ? getPosCnyToRubRate() : null;
   const recRmbAmt = isRmbRec && amt > 0 ? convertRubToRmb(amt, recFxRate) : 0;
-  const recPayLabel = isRmbRec ? `${method} (¥${recRmbAmt})` : (method || "卢布现金");
+  const recPayLabel = isRmbRec ? `${method} (¥${formatPosAmount(recRmbAmt)})` : (method || "卢布现金");
 
   try {
     const res = await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {
@@ -5261,7 +5293,7 @@ async function submitNormalRecharge() {
         p_payment_method: method,
         p_order_no: "",
         p_note: isRmbRec
-          ? `前台POS日常充值 (${method} ¥${recRmbAmt}, 汇率 1¥=${recFxRate}₽)`
+          ? `前台POS日常充值 (${method} ¥${formatPosAmount(recRmbAmt)}, 汇率 1¥=${recFxRate}₽)`
           : `前台POS日常充值 (${method})`,
         p_operator_email: (authSession && authSession.email) || "",
         p_is_test: Boolean(isPosDebugMode)
@@ -5308,7 +5340,448 @@ async function submitNormalRecharge() {
   }
 }
 
-// ================= 7. 核心结账与混合/秒充支付 =================
+// ================= 7. 核心结账与混合/秒充支付（含反结账 v2 双轨核算引擎） =================
+function detectPosChannelFromLabel(rawLabel) {
+  const s = String(rawLabel || "").trim().toLowerCase();
+  if (!s) return "cash";
+  if (/会员卡余额|会员余额|会员扣|member/.test(s)) return "member";
+  if (/微信|wechat/.test(s)) return "wechat";
+  if (/支付宝|alipay/.test(s)) return "alipay";
+  if (/刷卡|银行卡|pos|card/.test(s)) return "card";
+  if (/现金|cash|налич/.test(s)) return "cash";
+  if (/转账|сбп|sbp|扫码|银行/.test(s)) return "transfer";
+  return "transfer";
+}
+
+function parseOriginalOrderPaymentLegs(order) {
+  const o = order || {};
+  const totalRub = Math.max(0, Number(o.total_price || 0));
+  const rawPay = String(o.payment_method || "").trim();
+  const explicitMemDeduct = Math.max(0, Number(o.member_deduct_amount || 0));
+  const origFx = Number(o.fx_rate || 0) > 0 ? Number(o.fx_rate) : getPosCnyToRubRate();
+  const legs = [];
+  let seq = 0;
+
+  if (/组合支付/.test(rawPay)) {
+    const innerMatch = rawPay.match(/\(([^)]+)\)/);
+    const inner = innerMatch ? innerMatch[1] : rawPay.replace(/^组合支付\s*/, "");
+    const parts = inner.split("+").map(s => s.trim()).filter(Boolean);
+    for (const part of parts) {
+      const m = part.match(/^(.+?)\s*(-?[0-9]+(?:\.[0-9]+)?)\s*([₽¥￥])?$/);
+      if (!m) continue;
+      const labelRaw = m[1].trim();
+      const numVal = Number(m[2] || 0);
+      const unit = m[3] || "₽";
+      const ch = detectPosChannelFromLabel(labelRaw);
+      const isCny = unit === "¥" || unit === "￥" || ch === "wechat" || ch === "alipay";
+      const amtRub = isCny ? Number((numVal * origFx).toFixed(2)) : Number(numVal.toFixed(2));
+      const isMem = ch === "member";
+      legs.push({
+        id: `leg_${seq++}`,
+        kind: isMem ? "member" : "non_member",
+        channel: ch,
+        label: labelRaw,
+        amountRub: amtRub,
+        amountOrig: Number(numVal.toFixed(2)),
+        currency: isCny ? "CNY" : "RUB",
+        status: isMem ? "verifying" : (numVal < 0 ? "paid" : "pending"),
+        verifyNote: ""
+      });
+    }
+    // 若只有一条非会员 CNY 腿且有会员腿，使用精确 totalRub - memRub 修正汇率误差
+    const memSum = legs.filter(l => l.kind === "member").reduce((s, l) => s + l.amountRub, 0);
+    const nonMemLegs = legs.filter(l => l.kind !== "member");
+    if (nonMemLegs.length === 1 && nonMemLegs[0].currency === "CNY" && nonMemLegs[0].amountOrig > 0) {
+      nonMemLegs[0].amountRub = Math.max(0, Number((totalRub - memSum).toFixed(2)));
+    }
+  } else {
+    const ch = detectPosChannelFromLabel(rawPay || "卢布现金");
+    const isMem = ch === "member";
+    const isCny = !isMem && (String(o.pay_currency || "").toUpperCase() === "CNY" || ch === "wechat" || ch === "alipay");
+    const paidCny = Number(o.paid_amount_cny || 0);
+    const amtOrig = isCny ? (paidCny > 0 ? paidCny : convertRubToRmb(totalRub, origFx)) : totalRub;
+    const label = rawPay || (POS_PAY_METHOD_META[ch] ? POS_PAY_METHOD_META[ch].label : "卢布现金");
+    legs.push({
+      id: `leg_${seq++}`,
+      kind: isMem ? "member" : "non_member",
+      channel: ch,
+      label,
+      amountRub: totalRub,
+      amountOrig: Number(amtOrig.toFixed(2)),
+      currency: isCny ? "CNY" : "RUB",
+      status: isMem ? "verifying" : "pending",
+      verifyNote: ""
+    });
+  }
+
+  // 兜底：若订单记录了 member_deduct_amount > 0 但 payment_method 未解析出会员腿，补一条会员腿
+  if (explicitMemDeduct > 0 && !legs.some(l => l.kind === "member")) {
+    legs.unshift({
+      id: `leg_${seq++}`,
+      kind: "member",
+      channel: "member",
+      label: "会员卡余额",
+      amountRub: explicitMemDeduct,
+      amountOrig: explicitMemDeduct,
+      currency: "RUB",
+      status: "verifying",
+      verifyNote: ""
+    });
+  }
+
+  return legs;
+}
+
+function getEffectiveMemberBalanceForCheckout() {
+  if (!activeMember) return 0;
+  const baseBal = Math.max(0, Number(activeMember.balance || 0));
+  if (
+    recheckoutState &&
+    recheckoutState.originalOrder &&
+    recheckoutState.memberVerifyDone &&
+    !recheckoutState.memberVerifyError &&
+    Number(recheckoutState.originalOrder.member_id || 0) > 0 &&
+    Number(recheckoutState.originalOrder.member_id) === Number(activeMember.id)
+  ) {
+    return Number((baseBal + Math.max(0, Number(recheckoutState.origMemVerifiedPaid || 0))).toFixed(2));
+  }
+  return baseBal;
+}
+
+async function verifyRecheckoutOriginalMemberPayment() {
+  if (!recheckoutState || !recheckoutState.originalOrder) return;
+  const orig = recheckoutState.originalOrder;
+  const memLegs = (recheckoutState.origLegs || []).filter(l => l.kind === "member");
+  const hasOrigMem = Boolean(memLegs.length > 0 || (orig.member_id && Number(orig.member_deduct_amount || 0) > 0));
+
+  if (!hasOrigMem) {
+    recheckoutState.memberVerifyDone = true;
+    recheckoutState.memberVerifyError = "";
+    recheckoutState.origMemVerifiedPaid = 0;
+    renderRecheckoutCheckoutPanel();
+    updateConfirmPayButtonUI();
+    return;
+  }
+
+  recheckoutState.memberVerifyDone = false;
+  recheckoutState.memberVerifyError = "";
+  memLegs.forEach(l => {
+    l.status = "verifying";
+    l.verifyNote = "正在联网核验会员实际扣款记录...";
+  });
+  renderRecheckoutCheckoutPanel();
+  updateConfirmPayButtonUI();
+
+  if (isPosEffectivelyOffline() || isPosOfflineAuthSession()) {
+    recheckoutState.memberVerifyDone = false;
+    recheckoutState.memberVerifyError = "当前离线或离线登录会话，无法联网核验原单会员扣款（为防账目错误已拦截提交）";
+    memLegs.forEach(l => {
+      l.status = "error";
+      l.verifyNote = "需联网后点击「重新核验」";
+    });
+    renderRecheckoutCheckoutPanel();
+    updateConfirmPayButtonUI();
+    return;
+  }
+
+  try {
+    const res = await authFetch(`${SUPABASE_URL}/rpc/pos_verify_order_member_payment`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({
+        p_member_id: Number(orig.member_id),
+        p_order_no: String(orig.order_no || "")
+      }),
+      timeoutMs: 10000
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data || data.ok === false) {
+      const msg = (data && (data.message || data.error)) || `HTTP ${res.status}`;
+      recheckoutState.memberVerifyDone = false;
+      recheckoutState.memberVerifyError = `会员扣款核验失败：${msg}`;
+      memLegs.forEach(l => {
+        l.status = "error";
+        l.verifyNote = msg;
+      });
+    } else {
+      const netDeducted = Math.max(0, Number(data.net_deducted || 0));
+      const liveBal = Number(data.member_balance || 0);
+      recheckoutState.memberVerifyDone = true;
+      recheckoutState.memberVerifyError = "";
+      recheckoutState.origMemVerifiedPaid = netDeducted;
+      recheckoutState.origMemLiveBalance = liveBal;
+      if (activeMember && Number(activeMember.id) === Number(orig.member_id)) {
+        activeMember.balance = liveBal;
+      }
+      const cached = (cachedMembersList || []).find(m => Number(m.id) === Number(orig.member_id));
+      if (cached) cached.balance = liveBal;
+      memLegs.forEach(l => {
+        l.amountRub = netDeducted;
+        l.amountOrig = netDeducted;
+        l.status = netDeducted > 0 ? "paid" : "unpaid";
+        l.verifyNote = netDeducted > 0
+          ? `云端已核实扣款 ${formatPosAmount(netDeducted)} ₽（结账时自动原路退回）`
+          : `云端核实未扣款或已退回（0 ₽）`;
+      });
+    }
+  } catch (e) {
+    const msg = (e && e.message) || "网络超时";
+    recheckoutState.memberVerifyDone = false;
+    recheckoutState.memberVerifyError = `会员扣款核验异常：${msg}`;
+    memLegs.forEach(l => {
+      l.status = "error";
+      l.verifyNote = msg;
+    });
+  }
+
+  updateMemberUI();
+  selectPayMethod(checkoutPayMethod || "cash");
+}
+
+function setRecheckoutLegStatus(legId, status) {
+  if (!recheckoutState || !Array.isArray(recheckoutState.origLegs)) return;
+  const leg = recheckoutState.origLegs.find(l => l.id === legId);
+  if (!leg || leg.kind === "member") return;
+  leg.status = status === "paid" ? "paid" : "unpaid";
+  renderRecheckoutCheckoutPanel();
+  if (checkoutPayMethod === "cash") {
+    renderCashCalculatorBox();
+  } else if (isPosRmbMethod(checkoutPayMethod)) {
+    renderRmbConvertBox(checkoutPayMethod);
+  }
+  updateConfirmPayButtonUI();
+}
+
+function selectRecheckoutRefundChannel(ch) {
+  if (!recheckoutState) return;
+  recheckoutState.refundChannel = ch || "cash";
+  renderRecheckoutCheckoutPanel();
+  updateConfirmPayButtonUI();
+}
+
+function computeRecheckoutSettlement() {
+  if (!recheckoutState || !recheckoutState.originalOrder) return null;
+  const orig = recheckoutState.originalOrder;
+  const newTotal = Number(document.getElementById("posSumPayable")?.textContent) || 0;
+  const origMemberId = orig.member_id ? Number(orig.member_id) : null;
+  const hasOrigMem = (recheckoutState.origLegs || []).some(l => l.kind === "member") || Number(orig.member_deduct_amount || 0) > 0;
+  const origMemVerifiedPaid = hasOrigMem ? Number(recheckoutState.origMemVerifiedPaid || 0) : 0;
+  const effMemBal = getEffectiveMemberBalanceForCheckout();
+
+  let newMemDeduct = 0;
+  if (checkoutPayMethod === "member") {
+    newMemDeduct = Math.min(newTotal, effMemBal);
+  } else if (checkoutPayMethod === "split") {
+    newMemDeduct = Math.min(newTotal, effMemBal);
+  }
+  const newNonMemPayable = Math.max(0, Number((newTotal - newMemDeduct).toFixed(2)));
+
+  const nonMemLegs = (recheckoutState.origLegs || []).filter(l => l.kind !== "member");
+  const allNonMemConfirmed = nonMemLegs.every(l => l.status === "paid" || l.status === "unpaid");
+  const origNonMemPaid = Number(
+    nonMemLegs.reduce((sum, l) => sum + (l.status === "paid" ? Number(l.amountRub || 0) : 0), 0).toFixed(2)
+  );
+  const netDiffRub = Number((newNonMemPayable - origNonMemPaid).toFixed(2));
+  const fxRate = getPosCnyToRubRate();
+
+  const activeCollectChannel = checkoutPayMethod === "split"
+    ? (splitSubMethod || "cash")
+    : (checkoutPayMethod === "member" ? "cash" : (checkoutPayMethod || "cash"));
+  const refundChannel = recheckoutState.refundChannel || "cash";
+
+  const absDiffRub = Math.abs(netDiffRub);
+  const absDiffCny = absDiffRub > 0.009 ? convertRubToRmb(absDiffRub, fxRate) : 0;
+
+  let blockReason = "";
+  if (hasOrigMem && (!recheckoutState.memberVerifyDone || recheckoutState.memberVerifyError)) {
+    blockReason = recheckoutState.memberVerifyError || "正在核验原单会员扣款，请稍候...";
+  } else if (!allNonMemConfirmed) {
+    blockReason = "请先逐笔确认原单非会员支付是否已收款";
+  } else if (orig.synced && (isPosEffectivelyOffline() || isPosOfflineAuthSession())) {
+    blockReason = "已上云订单反结账需要联网在线操作";
+  }
+
+  return {
+    origOrderNo: orig.order_no,
+    origTotal: Number(orig.total_price || 0),
+    newTotal,
+    origMemberId,
+    hasOrigMem,
+    origMemVerifiedPaid,
+    effMemBal,
+    newMemDeduct,
+    newNonMemPayable,
+    nonMemLegs,
+    allNonMemConfirmed,
+    origNonMemPaid,
+    netDiffRub,
+    absDiffRub,
+    absDiffCny,
+    fxRate,
+    activeCollectChannel,
+    refundChannel,
+    mode: netDiffRub > 0.009 ? "collect" : (netDiffRub < -0.009 ? "refund" : "even"),
+    blockReason,
+    canSubmit: !blockReason
+  };
+}
+
+function renderRecheckoutCheckoutPanel() {
+  const diffBox = document.getElementById("chkRecheckoutDiffBox");
+  const skipWrap = document.getElementById("chkSkipKitchenPrintWrap");
+  if (!diffBox) return;
+  if (!recheckoutState || !recheckoutState.originalOrder) {
+    diffBox.style.display = "none";
+    diffBox.innerHTML = "";
+    if (skipWrap) skipWrap.style.display = "none";
+    return;
+  }
+  if (skipWrap) skipWrap.style.display = "flex";
+
+  const st = computeRecheckoutSettlement();
+  if (!st) return;
+
+  const legsHtml = (recheckoutState.origLegs || []).map(leg => {
+    const amtStr = leg.currency === "CNY"
+      ? `¥ ${formatPosAmount(leg.amountOrig)} (约 ${formatPosAmount(leg.amountRub)} ₽)`
+      : `${formatPosAmount(leg.amountRub)} ₽`;
+    if (leg.kind === "member") {
+      let badge = `<span class="rc-status-badge warn">自动核验中...</span>`;
+      if (leg.status === "paid") badge = `<span class="rc-status-badge ok">系统已确认扣款</span>`;
+      else if (leg.status === "unpaid") badge = `<span class="rc-status-badge warn">核实未扣/已退</span>`;
+      else if (leg.status === "error") {
+        badge = `<button type="button" class="rc-confirm-btn active-unpaid" onclick="verifyRecheckoutOriginalMemberPayment()">核验失败 · 重试</button>`;
+      }
+      return `
+        <div class="rc-leg-row">
+          <div class="rc-leg-info">
+            <div class="rc-leg-title">原单会员余额：${amtStr}</div>
+            <div class="rc-leg-sub">${escHtml(leg.verifyNote || "将自动核验并在结账时原路退回")}</div>
+          </div>
+          <div class="rc-leg-actions">${badge}</div>
+        </div>
+      `;
+    }
+    const isNeg = leg.amountOrig < 0;
+    return `
+      <div class="rc-leg-row">
+        <div class="rc-leg-info">
+          <div class="rc-leg-title">原单「${escHtml(leg.label)}」：${amtStr}</div>
+          <div class="rc-leg-sub">${isNeg ? "前次反结账退款记录，请确认是否已退还" : "请核对收银台/收款码，确认该笔是否已实际收到"}</div>
+        </div>
+        <div class="rc-leg-actions">
+          <button type="button" class="rc-confirm-btn ${leg.status === "paid" ? "active-paid" : ""}" onclick="setRecheckoutLegStatus('${leg.id}', 'paid')">${isNeg ? "已退还" : "已收款"}</button>
+          <button type="button" class="rc-confirm-btn ${leg.status === "unpaid" ? "active-unpaid" : ""}" onclick="setRecheckoutLegStatus('${leg.id}', 'unpaid')">${isNeg ? "未退还" : "未收款"}</button>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  const hasAnyCnyInvolved =
+    (recheckoutState.origLegs || []).some(l => l.currency === "CNY" && l.status === "paid") ||
+    (st.mode === "collect" && isPosRmbMethod(st.activeCollectChannel)) ||
+    (st.mode === "refund" && isPosRmbMethod(st.refundChannel));
+
+  let netLineHtml = "";
+  let refundPickerHtml = "";
+  if (!st.allNonMemConfirmed) {
+    netLineHtml = `<div class="rc-calc-net even"><span>差额核算：</span><span>请先逐笔确认原单收款状态</span></div>`;
+  } else if (st.mode === "collect") {
+    const chLabel = (POS_PAY_METHOD_META[st.activeCollectChannel] || { label: "现金" }).label;
+    const cnyTip = (isPosRmbMethod(st.activeCollectChannel) || hasAnyCnyInvolved)
+      ? `（汇率 1¥=${st.fxRate}₽ → 折合 ¥ ${formatPosAmount(st.absDiffCny)}，只抹分不抹角）`
+      : "";
+    netLineHtml = `
+      <div class="rc-calc-net collect">
+        <span>需向顾客补收（${escHtml(chLabel)}）：</span>
+        <span>+${formatPosAmount(st.absDiffRub)} ₽</span>
+      </div>
+      ${cnyTip ? `<div style="font-size:11.5px;color:#047857;font-weight:700;text-align:right;">${escHtml(cnyTip)}</div>` : ""}
+    `;
+  } else if (st.mode === "refund") {
+    const refLabel = (POS_PAY_METHOD_META[st.refundChannel] || { label: "卢布现金" }).label;
+    const isRefCny = isPosRmbMethod(st.refundChannel);
+    const cnyTip = (isRefCny || hasAnyCnyInvolved)
+      ? `（汇率 1¥=${st.fxRate}₽ → 折合退还 ¥ ${formatPosAmount(st.absDiffCny)}，只抹分不抹角）`
+      : "";
+    netLineHtml = `
+      <div class="rc-calc-net refund">
+        <span>应退还顾客（${escHtml(refLabel)}）：</span>
+        <span>-${formatPosAmount(st.absDiffRub)} ₽</span>
+      </div>
+      ${cnyTip ? `<div style="font-size:11.5px;color:#047857;font-weight:700;text-align:right;">${escHtml(cnyTip)}</div>` : ""}
+    `;
+    const refundOpts = [
+      { key: "cash", label: "退卢布现金" },
+      { key: "card", label: "退卢布刷卡" },
+      { key: "transfer", label: "退卢布转账" },
+      { key: "wechat", label: `退微信 (¥${formatPosAmount(st.absDiffCny)})` },
+      { key: "alipay", label: `退支付宝 (¥${formatPosAmount(st.absDiffCny)})` }
+    ];
+    refundPickerHtml = `
+      <div style="margin-top:4px;font-size:11.5px;color:#475569;font-weight:700;">选择退还给顾客的渠道：</div>
+      <div class="rc-refund-channels">
+        ${refundOpts.map(o => `<button type="button" class="rc-refund-pill ${st.refundChannel === o.key ? "active" : ""}" onclick="selectRecheckoutRefundChannel('${o.key}')">${escHtml(o.label)}</button>`).join("")}
+      </div>
+    `;
+  } else {
+    netLineHtml = `<div class="rc-calc-net even"><span>非会员现金/渠道差额：</span><span>已持平（0 ₽，无需补收或退款）</span></div>`;
+  }
+
+  const memTrackHtml = (st.hasOrigMem || st.newMemDeduct > 0)
+    ? `<div class="rc-calc-row"><span>会员卡自动轨道：</span><b>原单退 +${formatPosAmount(st.origMemVerifiedPaid)} ₽ / 新单扣 -${formatPosAmount(st.newMemDeduct)} ₽</b></div>`
+    : "";
+
+  diffBox.innerHTML = `
+    <div class="rc-box-head">
+      <span>反结账核算 · 原单 ${escHtml(st.origOrderNo)}</span>
+      <span>原单 ${formatPosAmount(st.origTotal)} ₽ → 新单 ${formatPosAmount(st.newTotal)} ₽</span>
+    </div>
+    <div class="rc-legs-list">${legsHtml}</div>
+    <div class="rc-calc-panel">
+      ${memTrackHtml}
+      <div class="rc-calc-row"><span>原单已收非会员实付：</span><b>${formatPosAmount(st.origNonMemPaid)} ₽</b></div>
+      <div class="rc-calc-row"><span>新单需非会员支付：</span><b>${formatPosAmount(st.newNonMemPayable)} ₽</b></div>
+      ${netLineHtml}
+      ${refundPickerHtml}
+      ${st.blockReason ? `<div style="margin-top:4px;color:#DC2626;font-size:11.5px;font-weight:700;">提示：${escHtml(st.blockReason)}</div>` : ""}
+    </div>
+  `;
+  diffBox.style.display = "flex";
+}
+
+function computeRecheckoutItemDiff(origItems, newCart) {
+  const agg = (arr, isCart) => {
+    const map = new Map();
+    for (const it of (arr || [])) {
+      if (!it || it.is_fee || it.name_zh === "打包费") continue;
+      const name = String(it.name_zh || it.name || "菜品").trim();
+      const remark = String(isCart ? (it.remark || "") : (it.spice || it.remark || "")).trim();
+      const key = `${name}||${remark}`;
+      const cur = map.get(key) || { name_zh: name, remark, qty: 0 };
+      cur.qty += Math.max(0, Number(it.qty || 1));
+      map.set(key, cur);
+    }
+    return map;
+  };
+  const oldMap = agg(origItems, false);
+  const newMap = agg(newCart, true);
+  const allKeys = new Set([...oldMap.keys(), ...newMap.keys()]);
+  const added = [];
+  const removed = [];
+  for (const key of allKeys) {
+    const o = oldMap.get(key);
+    const n = newMap.get(key);
+    const delta = (n ? n.qty : 0) - (o ? o.qty : 0);
+    if (delta > 0) {
+      added.push({ name_zh: n.name_zh, remark: n.remark, qty: delta });
+    } else if (delta < 0) {
+      removed.push({ name_zh: o.name_zh, remark: o.remark, qty: Math.abs(delta) });
+    }
+  }
+  return { added, removed, unchanged: added.length === 0 && removed.length === 0 };
+}
+
 function openCheckoutModal() {
   if (!currentCart.length) return showPosToast("请先点单再进行结账", "warn");
   const canMem = hasPosCapability("members_lookup_consume");
@@ -5323,6 +5796,9 @@ function openCheckoutModal() {
 
   document.getElementById("chkTableText").textContent = currentDiningMode === "外卖" ? "外卖" : `${table} (堂食)`;
   document.getElementById("chkTotalPayable").textContent = `${formatPosAmount(payable)} ₽`;
+  const skipCb = document.getElementById("chkSkipKitchenPrint");
+  if (skipCb) skipCb.checked = false;
+
   document.getElementById("cashPaidInput").value = "";
   activeCheckoutKeypadTarget = "cashPaidInput";
   splitSubMethod = "cash";
@@ -5332,6 +5808,13 @@ function openCheckoutModal() {
     selectPayMethod("member");
   } else {
     selectPayMethod("cash");
+  }
+
+  if (recheckoutState && recheckoutState.originalOrder) {
+    renderRecheckoutCheckoutPanel();
+    verifyRecheckoutOriginalMemberPayment();
+  } else {
+    renderRecheckoutCheckoutPanel();
   }
 
   document.getElementById("checkoutModal").classList.add("open");
@@ -5345,8 +5828,17 @@ function closeCheckoutModal() {
 
 function getSplitRemainAmount() {
   const payable = Number(document.getElementById("posSumPayable").textContent) || 0;
-  const bal = activeMember ? Math.max(0, Number(activeMember.balance || 0)) : 0;
-  return Math.max(0, Number((payable - Math.min(payable, bal)).toFixed(2)));
+  const bal = getEffectiveMemberBalanceForCheckout();
+  const baseRemain = Math.max(0, Number((payable - Math.min(payable, bal)).toFixed(2)));
+  if (recheckoutState && recheckoutState.originalOrder) {
+    const nonMemLegs = (recheckoutState.origLegs || []).filter(l => l.kind !== "member");
+    const allConfirmed = nonMemLegs.every(l => l.status === "paid" || l.status === "unpaid");
+    if (allConfirmed) {
+      const origNonMemPaid = nonMemLegs.reduce((s, l) => s + (l.status === "paid" ? Number(l.amountRub || 0) : 0), 0);
+      return Math.max(0, Number((baseRemain - origNonMemPaid).toFixed(2)));
+    }
+  }
+  return baseRemain;
 }
 
 const POS_PAY_METHOD_META = {
@@ -5362,6 +5854,42 @@ function updateConfirmPayButtonUI() {
   const payable = Number(document.getElementById("posSumPayable").textContent) || 0;
   const btn = document.getElementById("btnExecuteCheckout");
   if (!btn) return;
+
+  if (recheckoutState && recheckoutState.originalOrder) {
+    const st = computeRecheckoutSettlement();
+    if (checkoutPayMethod === "member" && activeMember && st.effMemBal < payable) {
+      btn.disabled = false;
+      btn.innerHTML = `进入方案 A 组合结账 →`;
+      return;
+    }
+    if (!st.canSubmit) {
+      btn.disabled = true;
+      btn.innerHTML = `请先完成原单核验与确认`;
+      return;
+    }
+    btn.disabled = false;
+    if (st.mode === "collect") {
+      const ch = st.activeCollectChannel;
+      const meta = POS_PAY_METHOD_META[ch] || POS_PAY_METHOD_META.cash;
+      if (isPosRmbMethod(ch)) {
+        btn.innerHTML = `确认反结账并补收${meta.label} (¥ <span id="btnPaySum">${formatPosAmount(st.absDiffCny)}</span>)`;
+      } else {
+        btn.innerHTML = `确认反结账并补收${meta.label} (₽ <span id="btnPaySum">${formatPosAmount(st.absDiffRub)}</span>)`;
+      }
+    } else if (st.mode === "refund") {
+      const refMeta = POS_PAY_METHOD_META[st.refundChannel] || POS_PAY_METHOD_META.cash;
+      if (isPosRmbMethod(st.refundChannel)) {
+        btn.innerHTML = `确认反结账并退还${refMeta.label} (¥ <span id="btnPaySum">${formatPosAmount(st.absDiffCny)}</span>)`;
+      } else {
+        btn.innerHTML = `确认反结账并退还${refMeta.label} (₽ <span id="btnPaySum">${formatPosAmount(st.absDiffRub)}</span>)`;
+      }
+    } else {
+      btn.innerHTML = `确认反结账（差额已平 0 ₽）`;
+    }
+    return;
+  }
+
+  btn.disabled = false;
   if (checkoutPayMethod === "member" && activeMember && Number(activeMember.balance || 0) < payable) {
     btn.innerHTML = `进入方案 A 组合结账 →`;
   } else if (isPosRmbMethod(checkoutPayMethod)) {
@@ -5374,12 +5902,34 @@ function updateConfirmPayButtonUI() {
   }
 }
 
+function getActiveCashTargetRub() {
+  if (recheckoutState && recheckoutState.originalOrder) {
+    const st = computeRecheckoutSettlement();
+    if (st && st.allNonMemConfirmed) {
+      return st.mode === "collect" ? st.absDiffRub : 0;
+    }
+  }
+  return Number(document.getElementById("posSumPayable")?.textContent) || 0;
+}
+
 function renderRmbConvertBox(method) {
   const box = document.getElementById("rmbConvertBox");
   if (!box) return;
-  const payable = Number(document.getElementById("posSumPayable").textContent) || 0;
+  let targetRub = Number(document.getElementById("posSumPayable").textContent) || 0;
+  let modePrefix = "原账单";
+  if (recheckoutState && recheckoutState.originalOrder) {
+    const st = computeRecheckoutSettlement();
+    if (st && st.allNonMemConfirmed) {
+      if (st.mode !== "collect") {
+        box.style.display = "none";
+        return;
+      }
+      targetRub = st.absDiffRub;
+      modePrefix = "反结账需补收";
+    }
+  }
   const rate = getPosCnyToRubRate();
-  const rmbAmt = convertRubToRmb(payable, rate);
+  const rmbAmt = convertRubToRmb(targetRub, rate);
   const label = method === "alipay" ? "支付宝人民币收款" : "微信人民币收款";
 
   box.classList.toggle("is-alipay", method === "alipay");
@@ -5391,7 +5941,7 @@ function renderRmbConvertBox(method) {
   if (titleEl) titleEl.textContent = label;
   if (pillEl) pillEl.textContent = `当前汇率 1 ¥ = ${rate} ₽`;
   if (amtEl) amtEl.textContent = `¥ ${formatPosAmount(rmbAmt)}`;
-  if (subEl) subEl.textContent = `原账单 ${formatPosAmount(payable)} ₽ · 结算汇率 1 ¥ = ${rate} ₽（已自动抹零，以人民币入账并打印人民币小票）`;
+  if (subEl) subEl.textContent = `${modePrefix} ${formatPosAmount(targetRub)} ₽ · 结算汇率 1 ¥ = ${rate} ₽（只抹分不抹角，以人民币入账并打印人民币小票）`;
   box.style.display = "block";
 }
 
@@ -5401,12 +5951,22 @@ function renderCashCalculatorBox() {
   const exactBtn = document.getElementById("btnCashQuickExact");
   if (!cashBox) return;
 
-  const needCash = Number(document.getElementById("posSumPayable").textContent) || 0;
+  if (recheckoutState && recheckoutState.originalOrder) {
+    const st = computeRecheckoutSettlement();
+    if (st && st.allNonMemConfirmed && st.mode !== "collect") {
+      cashBox.style.display = "none";
+      return;
+    }
+  }
+
+  const needCash = getActiveCashTargetRub();
   if (titleEl) {
-    titleEl.textContent = `现金收款与找零计算（应收 ${formatPosAmount(needCash)} ₽）`;
+    titleEl.textContent = recheckoutState
+      ? `反结账现金补收与找零计算（需补收 ${formatPosAmount(needCash)} ₽）`
+      : `现金收款与找零计算（应收 ${formatPosAmount(needCash)} ₽）`;
   }
   if (exactBtn) {
-    exactBtn.textContent = `正好 (${Math.floor(needCash)})`;
+    exactBtn.textContent = `正好 (${Math.ceil(needCash)})`;
   }
   cashBox.style.display = "block";
   calculateCashChange();
@@ -5444,16 +6004,15 @@ function selectPayMethod(method) {
       openMemberSearchModal();
       return;
     }
-    const bal = Math.max(0, Number(activeMember.balance || 0));
+    const bal = getEffectiveMemberBalanceForCheckout();
     if (bal < payable) {
       if (sufficientBox) sufficientBox.style.display = "none";
       const diff = Math.max(0, Number((payable - bal).toFixed(1)));
       document.getElementById("insufficientDetailText").innerHTML =
-        `当前卡内余额：<b>${bal.toFixed(1)} ₽</b>，本次账单：<b>${payable.toFixed(1)} ₽</b>，尚缺：<b style="color:#DC2626;">${diff.toFixed(1)} ₽</b>`;
+        `当前可用余额：<b>${bal.toFixed(1)} ₽</b>，本次账单：<b>${payable.toFixed(1)} ₽</b>，尚缺：<b style="color:#DC2626;">${diff.toFixed(1)} ₽</b>`;
       document.getElementById("splitDeductBalText").textContent = `${bal.toFixed(1)} ₽`;
       document.getElementById("splitRemainText").textContent = `${diff.toFixed(1)} ₽`;
       if (insufficientBox) insufficientBox.style.display = "block";
-      updateConfirmPayButtonUI();
     } else {
       if (insufficientBox) insufficientBox.style.display = "none";
       if (sufficientBox) {
@@ -5462,27 +6021,28 @@ function selectPayMethod(method) {
         document.getElementById("sufRemainText").textContent = `${Math.max(0, bal - payable).toFixed(1)} ₽`;
         sufficientBox.style.display = "flex";
       }
-      updateConfirmPayButtonUI();
     }
   } else if (method === "cash") {
     if (sufficientBox) sufficientBox.style.display = "none";
     if (insufficientBox) insufficientBox.style.display = "none";
     if (rmbBox) rmbBox.style.display = "none";
     renderCashCalculatorBox();
-    updateConfirmPayButtonUI();
   } else if (isPosRmbMethod(method)) {
     if (sufficientBox) sufficientBox.style.display = "none";
     if (insufficientBox) insufficientBox.style.display = "none";
     if (cashBox) cashBox.style.display = "none";
     renderRmbConvertBox(method);
-    updateConfirmPayButtonUI();
   } else {
     if (sufficientBox) sufficientBox.style.display = "none";
     if (insufficientBox) insufficientBox.style.display = "none";
     if (cashBox) cashBox.style.display = "none";
     if (rmbBox) rmbBox.style.display = "none";
-    updateConfirmPayButtonUI();
   }
+
+  if (recheckoutState && recheckoutState.originalOrder) {
+    renderRecheckoutCheckoutPanel();
+  }
+  updateConfirmPayButtonUI();
 }
 
 function setCheckoutKeypadTarget(inputId) {
@@ -5490,7 +6050,7 @@ function setCheckoutKeypadTarget(inputId) {
 }
 
 function calculateCashChange() {
-  const targetAmt = Number(document.getElementById("posSumPayable").textContent) || 0;
+  const targetAmt = getActiveCashTargetRub();
   const paidRaw = document.getElementById("cashPaidInput").value;
   const changeEl = document.getElementById("cashChangeText");
   if (!changeEl) return;
@@ -5510,7 +6070,7 @@ function calculateCashChange() {
 }
 
 function fillCashQuick(val) {
-  const targetAmt = Number(document.getElementById("posSumPayable").textContent) || 0;
+  const targetAmt = getActiveCashTargetRub();
   document.getElementById("cashPaidInput").value = (val === "exact") ? Math.ceil(targetAmt) : val;
   calculateCashChange();
 }
@@ -5537,7 +6097,7 @@ function checkoutKeypadPress(char) {
 function openSplitCheckoutModal() {
   if (!activeMember) return openMemberSearchModal();
   const payable = Number(document.getElementById("posSumPayable").textContent) || 0;
-  const bal = Math.min(payable, Math.max(0, Number(activeMember.balance || 0)));
+  const bal = Math.min(payable, getEffectiveMemberBalanceForCheckout());
   const remain = getSplitRemainAmount();
 
   document.getElementById("splitModalTitle").textContent = `方案 A：组合结账 · ${activeMember.name}`;
@@ -5568,7 +6128,7 @@ function selectSplitSubMethod(sub) {
 
   const remain = getSplitRemainAmount();
   const payable = Number(document.getElementById("posSumPayable").textContent) || 0;
-  const bal = Math.min(payable, Math.max(0, Number(activeMember ? activeMember.balance : 0)));
+  const bal = Math.min(payable, getEffectiveMemberBalanceForCheckout());
 
   const cashBox = document.getElementById("splitCashCalcBox");
   const nonCashBox = document.getElementById("splitNonCashTipBox");
@@ -5592,7 +6152,7 @@ function selectSplitSubMethod(sub) {
     const subMeta = POS_PAY_METHOD_META[splitSubMethod] || { label: "卢布转账" };
     if (nonCashTitle) {
       nonCashTitle.textContent = isRmbSub
-        ? `请通过「${subMeta.label}」收取余款 ¥ ${formatPosAmount(remainRmb)}（原余款 ${formatPosAmount(remain)} ₽，已抹零）`
+        ? `请通过「${subMeta.label}」收取余款 ¥ ${formatPosAmount(remainRmb)}（原余款 ${formatPosAmount(remain)} ₽，只抹分不抹角）`
         : `请通过「${subMeta.label}」收取余款 ${formatPosAmount(remain)} ₽`;
     }
     if (nonCashDesc) {
@@ -5782,8 +6342,8 @@ function updateQuickRechargePreview() {
       const subEl = document.getElementById("quickRecRmbSub");
       if (titleEl) titleEl.textContent = quickRecPayMethod === "支付宝" ? "支付宝人民币充值" : "微信人民币充值";
       if (pillEl) pillEl.textContent = `当前汇率 1 ¥ = ${rate} ₽`;
-      if (amtEl) amtEl.textContent = `¥ ${rmbAmt}`;
-      if (subEl) subEl.textContent = `实充 ${act.toFixed(0)} ₽ ÷ ${rate}（已自动抹除小数点后数字）`;
+      if (amtEl) amtEl.textContent = `¥ ${formatPosAmount(rmbAmt)}`;
+      if (subEl) subEl.textContent = `实充 ${act.toFixed(0)} ₽ ÷ ${rate}（只抹分不抹角，保留到角）`;
     }
   }
 
@@ -5805,7 +6365,7 @@ function updateQuickRechargePreview() {
     if (submitBtn) {
       submitBtn.disabled = act <= 0 && gift <= 0;
       submitBtn.textContent = isRmb
-        ? `确认充值 ¥${rmbAmt} (${act.toFixed(0)} ₽) 并扣除本单 (余 ${Math.max(0, finalRemain).toFixed(1)} ₽)`
+        ? `确认充值 ¥${formatPosAmount(rmbAmt)} (${act.toFixed(0)} ₽) 并扣除本单 (余 ${Math.max(0, finalRemain).toFixed(1)} ₽)`
         : `确认充值 ${act.toFixed(0)} ₽ 并扣除本单 (余 ${Math.max(0, finalRemain).toFixed(1)} ₽)`;
     }
   }
@@ -5864,7 +6424,7 @@ async function submitQuickRecharge() {
     const isRmbRec = quickRecPayMethod === "微信" || quickRecPayMethod === "支付宝";
     const recFxRate = isRmbRec ? getPosCnyToRubRate() : null;
     const recRmbAmt = isRmbRec && act > 0 ? convertRubToRmb(act, recFxRate) : 0;
-    const recPayLabel = isRmbRec ? `${quickRecPayMethod} (¥${recRmbAmt})` : (quickRecPayMethod || "卢布现金");
+    const recPayLabel = isRmbRec ? `${quickRecPayMethod} (¥${formatPosAmount(recRmbAmt)})` : (quickRecPayMethod || "卢布现金");
     const res = await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {
       method: "POST",
       headers: HEADERS,
@@ -5876,7 +6436,7 @@ async function submitQuickRecharge() {
         p_payment_method: quickRecPayMethod,
         p_order_no: "",
         p_note: isRmbRec
-          ? `前台结账现场秒充 (${quickRecPayMethod} ¥${recRmbAmt}, 汇率 1¥=${recFxRate}₽)`
+          ? `前台结账现场秒充 (${quickRecPayMethod} ¥${formatPosAmount(recRmbAmt)}, 汇率 1¥=${recFxRate}₽)`
           : `前台结账现场秒充 (${quickRecPayMethod})`,
         p_operator_email: (authSession && authSession.email) || "",
         p_is_test: Boolean(isPosDebugMode)
@@ -6129,25 +6689,171 @@ async function callMemberDeductRPC(memberId, amount, orderNo) {
   }
 }
 
-// 真正执行结账出单（纯离线方式 0 毫秒本地 IndexedDB 落盘；会员扣款先走在线 RPC 原子防双花）
+function buildRecheckoutPaymentRecord(st, finalPayable) {
+  const fxRate = st.fxRate || getPosCnyToRubRate();
+  const paidNonMemLegs = (recheckoutState.origLegs || []).filter(l => l.kind !== "member" && l.status === "paid");
+
+  // 情况 1：原单没有已收款的非会员支付腿（例如原单纯会员或原单均未收款），按全新单方式构建
+  if (paidNonMemLegs.length === 0) {
+    if (st.newMemDeduct > 0 && st.newNonMemPayable <= 0.009) {
+      return {
+        finalPayMethodStr: "会员卡余额",
+        payCurrency: "RUB",
+        paidAmountCny: null,
+        appliedFxRate: null
+      };
+    }
+    if (st.newMemDeduct > 0) {
+      const subCh = st.activeCollectChannel || "cash";
+      const subMeta = POS_PAY_METHOD_META[subCh] || { label: "卢布现金" };
+      if (isPosRmbMethod(subCh)) {
+        const cny = convertRubToRmb(st.newNonMemPayable, fxRate);
+        return {
+          finalPayMethodStr: `组合支付 (会员卡余额 ${formatPosAmount(st.newMemDeduct)} ₽ + ${subMeta.label} ${formatPosAmount(cny)} ¥)`,
+          payCurrency: "CNY",
+          paidAmountCny: cny,
+          appliedFxRate: fxRate
+        };
+      }
+      return {
+        finalPayMethodStr: `组合支付 (会员卡余额 ${formatPosAmount(st.newMemDeduct)} ₽ + ${subMeta.label} ${formatPosAmount(st.newNonMemPayable)} ₽)`,
+        payCurrency: "RUB",
+        paidAmountCny: null,
+        appliedFxRate: null
+      };
+    }
+    const ch = st.activeCollectChannel || "cash";
+    const meta = POS_PAY_METHOD_META[ch] || { label: "卢布现金" };
+    if (isPosRmbMethod(ch)) {
+      const cny = convertRubToRmb(finalPayable, fxRate);
+      return {
+        finalPayMethodStr: meta.label,
+        payCurrency: "CNY",
+        paidAmountCny: cny,
+        appliedFxRate: fxRate
+      };
+    }
+    return {
+      finalPayMethodStr: meta.label,
+      payCurrency: "RUB",
+      paidAmountCny: null,
+      appliedFxRate: null
+    };
+  }
+
+  // 情况 2：原单存在已收款的非会员腿，组合记录“原已收腿 + 本次补收/退还腿 + 新会员腿”以保证跨渠道财务完全对账
+  const legs = [];
+  if (st.newMemDeduct > 0) {
+    legs.push({ channel: "member", label: "会员卡余额", amt: st.newMemDeduct, unit: "₽", isCny: false });
+  }
+  for (const l of paidNonMemLegs) {
+    legs.push({
+      channel: l.channel,
+      label: l.label,
+      amt: Number(l.amountOrig || 0),
+      unit: l.currency === "CNY" ? "¥" : "₽",
+      isCny: l.currency === "CNY"
+    });
+  }
+  if (st.mode === "collect" && st.absDiffRub > 0.009) {
+    const ch = st.activeCollectChannel || "cash";
+    const meta = POS_PAY_METHOD_META[ch] || { label: "卢布现金" };
+    if (isPosRmbMethod(ch)) {
+      legs.push({ channel: ch, label: meta.label, amt: st.absDiffCny, unit: "¥", isCny: true });
+    } else {
+      legs.push({ channel: ch, label: meta.label, amt: st.absDiffRub, unit: "₽", isCny: false });
+    }
+  } else if (st.mode === "refund" && st.absDiffRub > 0.009) {
+    const ch = st.refundChannel || "cash";
+    const meta = POS_PAY_METHOD_META[ch] || { label: "卢布现金" };
+    if (isPosRmbMethod(ch)) {
+      legs.push({ channel: ch, label: `${meta.label}退`, amt: -st.absDiffCny, unit: "¥", isCny: true });
+    } else {
+      legs.push({ channel: ch, label: `${meta.label}退`, amt: -st.absDiffRub, unit: "₽", isCny: false });
+    }
+  }
+
+  // 若所有腿属于同一单一渠道（如全现金收+全现金退，或全微信收+全微信退），简化为单一渠道
+  const distinctChannels = Array.from(new Set(legs.map(l => l.channel)));
+  if (distinctChannels.length === 1) {
+    const onlyCh = distinctChannels[0];
+    if (onlyCh === "member") {
+      return { finalPayMethodStr: "会员卡余额", payCurrency: "RUB", paidAmountCny: null, appliedFxRate: null };
+    }
+    const meta = POS_PAY_METHOD_META[onlyCh] || { label: legs[0].label };
+    if (isPosRmbMethod(onlyCh)) {
+      const netCny = Number(legs.reduce((s, l) => s + Number(l.amt || 0), 0).toFixed(2));
+      return {
+        finalPayMethodStr: meta.label,
+        payCurrency: "CNY",
+        paidAmountCny: netCny > 0 ? netCny : convertRubToRmb(finalPayable, fxRate),
+        appliedFxRate: fxRate
+      };
+    }
+    return { finalPayMethodStr: meta.label, payCurrency: "RUB", paidAmountCny: null, appliedFxRate: null };
+  }
+
+  const cnyLegsSum = Number(legs.filter(l => l.isCny).reduce((s, l) => s + Number(l.amt || 0), 0).toFixed(2));
+  const hasCny = legs.some(l => l.isCny);
+  const partsStr = legs.map(l => `${l.label} ${formatPosAmount(l.amt)} ${l.unit}`).join(" + ");
+  return {
+    finalPayMethodStr: `组合支付 (${partsStr})`,
+    payCurrency: hasCny ? "CNY" : "RUB",
+    paidAmountCny: hasCny && cnyLegsSum > 0 ? cnyLegsSum : null,
+    appliedFxRate: hasCny ? fxRate : null
+  };
+}
+
+// 真正执行结账出单（纯离线方式 0 毫秒本地 IndexedDB 落盘；会员扣款先走在线 RPC 原子防双花；反结账走 v2 原子事务）
 async function executeCheckoutOrder() {
   if (isCheckingOut || !currentCart.length) return;
   const { subtotal, discountAmt, pkgFee, finalPayable } = computeCartTotals();
   const table = getCurrentTableOrModeLabel();
+  const isRecheckout = Boolean(recheckoutState && recheckoutState.originalOrder);
+  const origOrder = isRecheckout ? recheckoutState.originalOrder : null;
+  const rcSt = isRecheckout ? computeRecheckoutSettlement() : null;
 
-  if (checkoutPayMethod === "cash") {
-    const paidRaw = document.getElementById("cashPaidInput").value;
-    if (paidRaw !== "" && Number(paidRaw) < finalPayable) {
-      alert(`实付现金额度 (${paidRaw} ₽) 少于应收金额 (${finalPayable.toFixed(1)} ₽)！`);
+  if (isRecheckout && rcSt) {
+    if (checkoutPayMethod === "member" && activeMember && rcSt.effMemBal < finalPayable) {
+      openSplitCheckoutModal();
       return;
     }
-  }
-  if (checkoutPayMethod === "split" && splitSubMethod === "cash") {
-    const needCash = getSplitRemainAmount();
-    const paidRaw = document.getElementById("splitCashPaidInput").value;
-    if (paidRaw !== "" && Number(paidRaw) < needCash) {
-      alert(`补交的实付现金 (${paidRaw} ₽) 少于需补金额 (${needCash.toFixed(1)} ₽)！`);
+    if (!rcSt.canSubmit) {
+      alert(rcSt.blockReason || "请先完成原单核验与分笔收款确认后再提交反结账。");
       return;
+    }
+    // 现金找零校验：仅针对需补收的净差额 NetDiff
+    if (rcSt.mode === "collect") {
+      if (checkoutPayMethod === "cash") {
+        const paidRaw = document.getElementById("cashPaidInput").value;
+        if (paidRaw !== "" && Number(paidRaw) < rcSt.absDiffRub) {
+          alert(`实付现金额度 (${paidRaw} ₽) 少于反结账需补收金额 (${rcSt.absDiffRub.toFixed(1)} ₽)！`);
+          return;
+        }
+      }
+      if (checkoutPayMethod === "split" && splitSubMethod === "cash") {
+        const paidRaw = document.getElementById("splitCashPaidInput").value;
+        if (paidRaw !== "" && Number(paidRaw) < rcSt.absDiffRub) {
+          alert(`补交的实付现金 (${paidRaw} ₽) 少于反结账需补收金额 (${rcSt.absDiffRub.toFixed(1)} ₽)！`);
+          return;
+        }
+      }
+    }
+  } else {
+    if (checkoutPayMethod === "cash") {
+      const paidRaw = document.getElementById("cashPaidInput").value;
+      if (paidRaw !== "" && Number(paidRaw) < finalPayable) {
+        alert(`实付现金额度 (${paidRaw} ₽) 少于应收金额 (${finalPayable.toFixed(1)} ₽)！`);
+        return;
+      }
+    }
+    if (checkoutPayMethod === "split" && splitSubMethod === "cash") {
+      const needCash = getSplitRemainAmount();
+      const paidRaw = document.getElementById("splitCashPaidInput").value;
+      if (paidRaw !== "" && Number(paidRaw) < needCash) {
+        alert(`补交的实付现金 (${paidRaw} ₽) 少于需补金额 (${needCash.toFixed(1)} ₽)！`);
+        return;
+      }
     }
   }
 
@@ -6158,14 +6864,86 @@ async function executeCheckoutOrder() {
   if (splitConfirmBtn) splitConfirmBtn.disabled = true;
 
   try {
-    let orderNo = "";
+    const isSyncedRecheckout = Boolean(isRecheckout && origOrder && origOrder.synced);
+    if (isSyncedRecheckout) {
+      if (isPosEffectivelyOffline()) {
+        alert("该订单已上传至云端，反结账修改需要联网同步更新云端记录，请恢复网络后再试。");
+        return;
+      }
+      if (isPosOfflineAuthSession()) {
+        alert("当前为离线登录会话，修改已上云订单请先点击右上角收银员重新联网验证。");
+        openPosLoginModal(false);
+        return;
+      }
+    }
+
+    const allocOrderNo = () => (isRecheckout && origOrder ? origOrder.order_no : allocateNextOrderNo());
+    let orderNo = allocOrderNo();
     let finalPayMethodStr = checkoutPayMethod;
     let memberDeductedAmt = 0;
     let payCurrency = "RUB";
     let paidAmountCny = null;
     let appliedFxRate = null;
+    let updatedMemberBalanceAfter = activeMember ? Number(activeMember.balance || 0) : null;
+    let recheckoutSettlementSummary = "";
+    let recheckoutItemDiff = null;
 
-    if (checkoutPayMethod === "member") {
+    if (isRecheckout && rcSt) {
+      // 反结账 v2：根据双轨核算构建支付方式与财务字段
+      memberDeductedAmt = rcSt.newMemDeduct;
+      const payRec = buildRecheckoutPaymentRecord(rcSt, finalPayable);
+      finalPayMethodStr = payRec.finalPayMethodStr;
+      payCurrency = payRec.payCurrency;
+      paidAmountCny = payRec.paidAmountCny;
+      appliedFxRate = payRec.appliedFxRate;
+
+      const needsMemberCloudSettlement = Boolean(
+        (rcSt.hasOrigMem && rcSt.origMemVerifiedPaid > 0) || memberDeductedAmt > 0
+      );
+      if (needsMemberCloudSettlement) {
+        if (!requirePosCapability("members_lookup_consume", "会员反结账结算")) return;
+        if (isPosEffectivelyOffline() || isPosOfflineAuthSession()) {
+          alert("反结账涉及会员余额退回或扣款，必须联网在线执行原子结算。");
+          return;
+        }
+      }
+
+      // 构建反结账结算摘要（供审计 note 与小票打印使用）
+      const deltaDesc = rcSt.mode === "collect"
+        ? `补收${(POS_PAY_METHOD_META[rcSt.activeCollectChannel] || { label: "现金" }).label} ${formatPosAmount(rcSt.absDiffRub)}₽${isPosRmbMethod(rcSt.activeCollectChannel) ? `(¥${formatPosAmount(rcSt.absDiffCny)})` : ""}`
+        : (rcSt.mode === "refund"
+          ? `退还${(POS_PAY_METHOD_META[rcSt.refundChannel] || { label: "现金" }).label} ${formatPosAmount(rcSt.absDiffRub)}₽${isPosRmbMethod(rcSt.refundChannel) ? `(¥${formatPosAmount(rcSt.absDiffCny)})` : ""}`
+          : "差额已平 0₽");
+      recheckoutSettlementSummary = `原${formatPosAmount(rcSt.origTotal)}₽→新${formatPosAmount(finalPayable)}₽ | 原已收非会员${formatPosAmount(rcSt.origNonMemPaid)}₽ | ${deltaDesc}`;
+      recheckoutItemDiff = computeRecheckoutItemDiff(recheckoutState.origItems || origOrder.items || [], currentCart);
+
+      // 若是未上云本地单且涉及会员余额变动，先在云端单事务内原子完成“退原会员 + 扣新会员”
+      if (!isSyncedRecheckout && needsMemberCloudSettlement) {
+        const memRes = await authFetch(`${SUPABASE_URL}/rpc/pos_recheckout_settle_member_only`, {
+          method: "POST",
+          headers: HEADERS,
+          body: JSON.stringify({
+            p_order_no: orderNo,
+            p_orig_member_id: rcSt.origMemberId || null,
+            p_new_member_id: activeMember ? Number(activeMember.id) : null,
+            p_new_deduct_amount: memberDeductedAmt,
+            p_reason: `POS反结账(${getCurrentCashierDisplayName()})`
+          }),
+          timeoutMs: 12000
+        });
+        const memData = await memRes.json().catch(() => ({}));
+        if (!memRes.ok || !memData || memData.ok === false) {
+          const errMsg = (memData && (memData.message || memData.error)) || `HTTP ${memRes.status}`;
+          alert(`反结账会员原子结算失败（已回滚）：${errMsg}`);
+          return;
+        }
+        if (memData.new_member_balance !== null && memData.new_member_balance !== undefined) {
+          updatedMemberBalanceAfter = Number(memData.new_member_balance);
+          if (activeMember) activeMember.balance = updatedMemberBalanceAfter;
+        }
+        await refreshMembersCache(false);
+      }
+    } else if (checkoutPayMethod === "member") {
       if (!activeMember || Number(activeMember.balance || 0) < finalPayable) {
         openSplitCheckoutModal();
         return;
@@ -6180,10 +6958,10 @@ async function executeCheckoutOrder() {
         openPosLoginModal(false);
         return;
       }
-      orderNo = allocateNextOrderNo();
       const ok = await callMemberDeductRPC(activeMember.id, finalPayable, orderNo);
       if (!ok) return;
       memberDeductedAmt = finalPayable;
+      updatedMemberBalanceAfter = activeMember ? Number(activeMember.balance || 0) : null;
       finalPayMethodStr = "会员卡余额";
     } else if (checkoutPayMethod === "split") {
       if (!activeMember) {
@@ -6206,11 +6984,11 @@ async function executeCheckoutOrder() {
           return;
         }
       }
-      orderNo = allocateNextOrderNo();
       if (memberDeductAmt > 0) {
         const ok = await callMemberDeductRPC(activeMember.id, memberDeductAmt, orderNo);
         if (!ok) return;
         memberDeductedAmt = memberDeductAmt;
+        updatedMemberBalanceAfter = activeMember ? Number(activeMember.balance || 0) : null;
       }
       if (isPosRmbMethod(splitSubMethod)) {
         appliedFxRate = getPosCnyToRubRate();
@@ -6221,7 +6999,6 @@ async function executeCheckoutOrder() {
         finalPayMethodStr = `组合支付 (会员卡余额 ${formatPosAmount(memberDeductAmt)} ₽ + ${subMethodLabel} ${formatPosAmount(diff)} ₽)`;
       }
     } else {
-      orderNo = allocateNextOrderNo();
       if (POS_PAY_METHOD_META[checkoutPayMethod]) {
         finalPayMethodStr = POS_PAY_METHOD_META[checkoutPayMethod].label;
         if (isPosRmbMethod(checkoutPayMethod)) {
@@ -6256,7 +7033,6 @@ async function executeCheckoutOrder() {
     }
 
     const spiceSummary = Array.from(new Set(currentCart.map(c => c.remark).filter(Boolean))).join(" / ");
-    const memberBalanceAfter = activeMember ? Number(activeMember.balance || 0) : null;
 
     const orderRecord = {
       order_no: orderNo,
@@ -6277,13 +7053,67 @@ async function executeCheckoutOrder() {
       member_name: activeMember ? activeMember.name : "",
       customer_phone: activeMember ? (activeMember.phone || "") : "",
       member_deduct_amount: memberDeductedAmt,
-      member_balance_after: memberBalanceAfter,
-      is_test: Boolean(isPosDebugMode),
+      member_balance_after: updatedMemberBalanceAfter,
+      is_test: isRecheckout && origOrder ? Boolean(origOrder.is_test) : Boolean(isPosDebugMode),
       is_paid: true,
       status: "done",
-      created_at: new Date().toISOString(),
-      synced: false
+      created_at: isRecheckout && origOrder ? origOrder.created_at : new Date().toISOString(),
+      synced: isSyncedRecheckout ? true : false,
+      ...(isRecheckout ? {
+        recheckout_count: Number((origOrder && origOrder.recheckout_count) || 0) + 1,
+        is_recheckout: true,
+        last_recheckout_at: new Date().toISOString(),
+        last_recheckout_by: getCurrentCashierDisplayName(),
+        prev_total_price: Number((origOrder && origOrder.total_price) || 0),
+        recheckout_item_diff: recheckoutItemDiff,
+        recheckout_settlement_summary: recheckoutSettlementSummary
+      } : {})
     };
+
+    if (isSyncedRecheckout) {
+      const cloudNote = `${orderRecord.payment_method || ""}${orderRecord.pay_currency === "CNY" && Number(orderRecord.paid_amount_cny || 0) > 0 ? ` ¥${formatPosAmount(orderRecord.paid_amount_cny)} (汇率1¥=${orderRecord.fx_rate || getPosCnyToRubRate()}₽)` : ""}${orderRecord.member_name ? ` · 会员:${orderRecord.member_name}` : ""} · [反结账:${getCurrentCashierDisplayName()} | ${recheckoutSettlementSummary}]`.trim();
+      const cloudPayload = {
+        order_no: orderRecord.order_no,
+        table_num: orderRecord.table_num,
+        dining_mode: orderRecord.dining_mode,
+        spice: orderRecord.spice || "",
+        nickname: orderRecord.member_name ? `POS · ${orderRecord.member_name}` : "POS前台",
+        items: orderRecord.items,
+        items_subtotal: orderRecord.items_subtotal,
+        packaging_fee: orderRecord.packaging_fee,
+        discount_amount: orderRecord.discount_amount,
+        total_price: orderRecord.total_price,
+        payment_method: orderRecord.payment_method,
+        pay_currency: orderRecord.pay_currency,
+        paid_amount_cny: orderRecord.paid_amount_cny,
+        fx_rate: orderRecord.fx_rate,
+        member_id: orderRecord.member_id,
+        orig_member_id: rcSt ? rcSt.origMemberId : null,
+        refund_orig_member: Boolean(rcSt && rcSt.hasOrigMem && rcSt.origMemVerifiedPaid > 0),
+        new_member_deduct_amount: memberDeductedAmt,
+        note: cloudNote
+      };
+      const upRes = await authFetch(`${SUPABASE_URL}/rpc/pos_recheckout_update_order`, {
+        method: "POST",
+        headers: HEADERS,
+        body: JSON.stringify({ p_order: cloudPayload }),
+        timeoutMs: 12000
+      });
+      const upData = await upRes.json().catch(() => ({}));
+      if (!upRes.ok || (upData && upData.ok === false)) {
+        const errMsg = (upData && (upData.message || upData.error)) || `HTTP ${upRes.status}`;
+        alert(`云端反结账原子更新失败（已回滚）：${errMsg}\n\n请检查网络或确认已执行最新 v45 SQL 升级脚本。`);
+        return;
+      }
+      orderRecord.synced_at = new Date().toISOString();
+      if (upData && upData.new_member_balance !== null && upData.new_member_balance !== undefined) {
+        orderRecord.member_balance_after = Number(upData.new_member_balance);
+        if (activeMember) activeMember.balance = Number(upData.new_member_balance);
+      }
+      if ((upData && Number(upData.refunded_member_amount || 0) > 0) || (upData && Number(upData.deducted_member_amount || 0) > 0)) {
+        await refreshMembersCache(false);
+      }
+    }
 
     // 极速落盘本地 IndexedDB（若会员已扣款但落盘异常，保留紧急备份并提示核对）
     try {
@@ -6307,18 +7137,30 @@ async function executeCheckoutOrder() {
     posSyncState.today_date = getLocalTodayDateStr();
     saveSyncState();
 
+    const skipKitchenPrint = Boolean(isRecheckout && document.getElementById("chkSkipKitchenPrint")?.checked);
     closeCheckoutModal();
     const actualCollectedRub = Math.max(0, Number((finalPayable - memberDeductedAmt).toFixed(2)));
-    const toastAmtText = (payCurrency === "CNY" && paidAmountCny !== null && checkoutPayMethod !== "split")
-      ? `实收 ¥${Number(paidAmountCny).toFixed(2)} (${finalPayMethodStr} · 汇率 1¥=${appliedFxRate}₽)`
-      : (memberDeductedAmt > 0
-          ? `会员账户支付 ${formatPosAmount(memberDeductedAmt)} ₽ · 实收 ${actualCollectedRub.toFixed(1)} ₽`
-          : `实收 ${actualCollectedRub.toFixed(1)} ₽ (${finalPayMethodStr})`);
-    showPosToast(`出单成功 [${orderNo}] ${toastAmtText}`, "success", 3800);
+    const toastAmtText = isRecheckout
+      ? `${recheckoutSettlementSummary}${skipKitchenPrint ? "（已跳过重打后厨小票）" : ""}`
+      : ((payCurrency === "CNY" && paidAmountCny !== null && checkoutPayMethod !== "split")
+        ? `实收 ¥${formatPosAmount(paidAmountCny)} (${finalPayMethodStr} · 汇率 1¥=${appliedFxRate}₽)`
+        : (memberDeductedAmt > 0
+            ? `会员账户支付 ${formatPosAmount(memberDeductedAmt)} ₽ · 实收 ${actualCollectedRub.toFixed(1)} ₽`
+            : `实收 ${actualCollectedRub.toFixed(1)} ₽ (${finalPayMethodStr})`));
+    showPosToast(
+      isRecheckout ? `反结账成功 [${orderNo}] ${toastAmtText}` : `出单成功 [${orderNo}] ${toastAmtText}`,
+      "success",
+      4500
+    );
 
-    // 异步非阻塞调用飞鹅云打印机出票（绝不拖慢或阻断本地结账流程）
-    autoPrintPosOrder(orderRecord);
+    // 异步非阻塞调用飞鹅云打印机出票（反结账勾选“不重打后厨小票”时跳过）
+    if (!skipKitchenPrint) {
+      autoPrintPosOrder(orderRecord);
+    }
 
+    recheckoutState = null;
+    const rcBanner = document.getElementById("posRecheckoutBanner");
+    if (rcBanner) rcBanner.style.display = "none";
     currentCart = [];
     currentSelectedCartIdx = -1;
     activeMember = null;
@@ -6626,9 +7468,10 @@ async function syncPendingOrders({ isManual = true, triggerSource = "manual" } =
           paid_amount_cny: o.paid_amount_cny ?? null,
           fx_rate: o.fx_rate ?? null,
           member_id: o.member_id || null,
+          status: o.status === "cancelled" ? "cancelled" : "done",
           is_test: Boolean(o.is_test),
           created_at: o.created_at,
-          note: `${o.payment_method || ""}${o.pay_currency === "CNY" && Number(o.paid_amount_cny || 0) > 0 ? ` ¥${Number(o.paid_amount_cny).toFixed(2)} (汇率1¥=${o.fx_rate || getPosCnyToRubRate()}₽)` : ""}${o.member_name ? ` · 会员:${o.member_name}` : ""}`.trim()
+          note: `${o.payment_method || ""}${o.pay_currency === "CNY" && Number(o.paid_amount_cny || 0) > 0 ? ` ¥${formatPosAmount(o.paid_amount_cny)} (汇率1¥=${o.fx_rate || getPosCnyToRubRate()}₽)` : ""}${o.member_name ? ` · 会员:${o.member_name}` : ""}${o.status === "cancelled" ? " · [POS作废]" : ""}`.trim()
         };
       });
 
@@ -7917,6 +8760,8 @@ async function renderTodayOrdersTable() {
           <span class="pos-tag ${o.synced ? "online" : "offline"}">
             ${o.synced ? "已上云" : "未上传"}
           </span>
+          ${o.status === "cancelled" ? '<span class="pos-tag offline">已取消</span>' : ""}
+          ${Number(o.recheckout_count || 0) > 0 ? '<span class="pos-tag" style="background:#FFF7ED;color:#C2410C;border-color:#FDBA74;">已反结账</span>' : ""}
           ${printedBadge}
           ${isOlderPending ? '<span class="pos-tag" style="background:#FEF3C7;color:#B45309;border-color:#F59E0B;">往日未传</span>' : ""}
           ${o.is_test ? '<span class="pos-tag" style="background:#EDE9FE;color:#6D28D9;border-color:#C4B5FD;">调试单</span>' : ""}
@@ -7924,9 +8769,9 @@ async function renderTodayOrdersTable() {
       </td>
       <td style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
         <button type="button" class="pos-btn-top" style="padding:4px 8px;font-size:11.5px;background:#EFF6FF;color:#1D4ED8;border-color:#93C5FD;" data-order-no="${escHtml(o.order_no)}" onclick="reprintLocalOrder(this.dataset.orderNo)">${printBtnLabel}</button>
-        ${!o.synced
-          ? `<button type="button" class="pos-btn-top pos-btn-danger" style="padding:4px 8px;font-size:11.5px;" data-order-no="${escHtml(o.order_no)}" onclick="cancelLocalPendingOrder(this.dataset.orderNo)">取消删除</button>`
-          : `<span style="font-size:11.5px;color:#94a3b8;">已归档</span>`
+        ${o.status === "cancelled"
+          ? `<span style="font-size:11.5px;color:#94a3b8;">已作废</span>`
+          : `<button type="button" class="pos-btn-top" style="padding:4px 8px;font-size:11.5px;background:#FFF7ED;color:#C2410C;border-color:#FDBA74;" data-order-no="${escHtml(o.order_no)}" onclick="startPosRecheckout(this.dataset.orderNo)">反结账</button><button type="button" class="pos-btn-top pos-btn-danger" style="padding:4px 8px;font-size:11.5px;" data-order-no="${escHtml(o.order_no)}" onclick="cancelPosLocalOrder(this.dataset.orderNo)">取消作废</button>`
         }
       </td>
     </tr>
@@ -7934,61 +8779,223 @@ async function renderTodayOrdersTable() {
   }).join("");
 }
 
-// 取消并删除本地未上传订单（若实扣过会员余额，自动先调退款 RPC 再删本地单）
-async function cancelLocalPendingOrder(orderNo) {
+// 取消/作废 POS 本地订单（保留记录并标为 cancelled，不纳入菜品与收入统计；若扣过会员余额则先退回）
+async function cancelPosLocalOrder(orderNo) {
+  if (!requirePosCapability("orders_cancel", "取消/作废订单")) return;
   const all = await idbGetAllOrders();
   const target = all.find(o => o.order_no === orderNo);
   if (!target) return;
-  if (target.synced) {
-    alert("该订单已上传至云端，无法仅在本地删除。");
+  if (target.status === "cancelled") {
+    showPosToast(`订单 [${orderNo}] 已处于作废状态`, "info");
+    return;
+  }
+  if (recheckoutState && recheckoutState.originalOrder && recheckoutState.originalOrder.order_no === orderNo) {
+    alert("该订单正在点单台反结账修改中，请先完成结账或点击「放弃反结账」后再作废。");
     return;
   }
 
   const memDeduct = Number(target.member_deduct_amount || 0);
   const needsRealRefund = Boolean(target.member_id && memDeduct > 0);
 
-  if (needsRealRefund) {
-    if (!confirm(`订单 [${orderNo}] 曾实际扣减会员「${target.member_name || target.member_id}」余额 ${memDeduct.toFixed(1)} ₽。\n\n取消并删除该单将尝试退回 ${memDeduct.toFixed(1)} ₽ 至会员卡，确定继续吗？`)) {
+  if (target.synced) {
+    if (isPosEffectivelyOffline() || isPosOfflineAuthSession()) {
+      alert("该订单已上传至云端，作废需要联网且使用在线账号操作。");
       return;
     }
+    const tip = needsRealRefund
+      ? `确定作废已上云订单 [${orderNo}]（${formatPosAmount(target.total_price)} ₽）吗？\n作废后记录保留可查，但不计入菜品与营业收入统计，并将自动退回会员余额 ${memDeduct.toFixed(1)} ₽。`
+      : `确定作废已上云订单 [${orderNo}]（${formatPosAmount(target.total_price)} ₽）吗？\n作废后记录保留可查，但不计入菜品与营业收入统计。`;
+    if (!confirm(tip)) return;
+
     try {
-      const res = await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {
+      const res = await authFetch(`${SUPABASE_URL}/rpc/pos_cancel_order`, {
         method: "POST",
         headers: HEADERS,
-        body: JSON.stringify({
-          p_member_id: target.member_id,
-          p_tx_type: "refund",
-          p_amount: memDeduct,
-          p_gift_amount: 0,
-          p_payment_method: "会员余额",
-          p_order_no: orderNo,
-          p_note: "POS取消待传订单退回余额",
-          p_operator_email: (authSession && authSession.email) || ""
-        })
+        body: JSON.stringify({ p_order_no: orderNo, p_reason: "POS前台作废" })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || (data && data.ok === false)) {
-        alert(`取消失败：${(data && (data.error || data.message)) || "会员退款需要店主权限或联网操作"}\n\n为确保资金账目安全，本地订单尚未删除。`);
+        alert(`作废失败：${(data && (data.message || data.error)) || `HTTP ${res.status}`}`);
         return;
       }
-      await refreshMembersCache(false);
+      if (Number(data && data.refunded_amount) > 0) {
+        await refreshMembersCache(false);
+      }
     } catch (e) {
-      alert("会员余额退款需要联网且使用店主账号，当前操作未执行，订单未删除。");
+      alert(`作废失败：${(e && e.message) || "网络异常"}`);
       return;
     }
   } else {
-    if (!confirm(`确定取消并删除本地待传订单 [${orderNo}]（${target.total_price} ₽）吗？\n删除后该单将作废，不会上传至云端。`)) {
-      return;
+    if (needsRealRefund) {
+      if (isPosEffectivelyOffline() || isPosOfflineAuthSession()) {
+        alert("该订单曾扣减会员余额，作废退回余额需要联网并完成云端验证。");
+        return;
+      }
+      if (!confirm(`订单 [${orderNo}] 曾实际扣减会员「${target.member_name || target.member_id}」余额 ${memDeduct.toFixed(1)} ₽。\n\n作废该单将退回 ${memDeduct.toFixed(1)} ₽ 至会员卡，并保留作废记录（不计入统计），确定继续吗？`)) {
+        return;
+      }
+      try {
+        const res = await authFetch(`${SUPABASE_URL}/rpc/pos_refund_member_for_order`, {
+          method: "POST",
+          headers: HEADERS,
+          body: JSON.stringify({
+            p_member_id: target.member_id,
+            p_amount: memDeduct,
+            p_order_no: orderNo,
+            p_reason: "POS作废未上传订单退回余额"
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || (data && data.ok === false)) {
+          alert(`作废失败：${(data && (data.message || data.error)) || "退回会员余额失败"}\n\n为确保账目安全，订单尚未作废。`);
+          return;
+        }
+        await refreshMembersCache(false);
+      } catch (e) {
+        alert(`会员余额退款异常：${(e && e.message) || "网络异常"}，订单尚未作废。`);
+        return;
+      }
+    } else {
+      if (!confirm(`确定作废本地待传订单 [${orderNo}]（${formatPosAmount(target.total_price)} ₽）吗？\n作废后订单记录将保留可查，但不计入菜品与营业收入统计。`)) {
+        return;
+      }
     }
   }
 
-  await idbDeleteOrder(orderNo);
+  target.status = "cancelled";
+  target.cancelled_at = new Date().toISOString();
+  target.cancelled_by = getCurrentCashierDisplayName();
+  await idbSaveOrder(target);
+
   const remain = await idbGetPendingOrders();
   posSyncState.pending_count = remain.length;
   posSyncState.has_pending_orders = remain.length > 0;
   saveSyncState();
   await renderTodayOrdersTable();
-  showPosToast(`已取消并删除待传订单 [${orderNo}]`, "warn");
+  showPosToast(`已作废订单 [${orderNo}]（记录已保留，不计入营业统计）`, "warn", 3500);
+}
+
+const cancelLocalPendingOrder = cancelPosLocalOrder;
+
+// 工具条「反结账」入口：直接打开今日 POS 订单列表供收银员点选反结账
+async function openRecheckoutOrderPicker() {
+  if (!requirePosStaffAuth("反结账")) return;
+  if (recheckoutState && recheckoutState.originalOrder) {
+    showPosToast(`当前正在反结账修改 [${recheckoutState.originalOrder.order_no}]，修改后直接点结账，或点「清台作废」即可放弃`, "info", 3800);
+    return;
+  }
+  await openTodayOrdersModal("pos");
+  showPosToast("请在下方 POS 订单列表中点击目标订单的「反结账」按钮", "info", 3200);
+}
+
+// 反结账 v2（延迟作废 / 只读载入）：点击反结账时不改动原单与会员余额，仅将菜品载入点单台；真正结账时才原子结算
+async function startPosRecheckout(orderNo) {
+  if (!requirePosStaffAuth("反结账")) return;
+  if (recheckoutState) {
+    alert(`当前正在反结账修改 [${recheckoutState.originalOrder.order_no}]，请先完成结账或点击「清台作废」放弃当前反结账。`);
+    return;
+  }
+  const all = await idbGetAllOrders();
+  const target = all.find(o => o.order_no === orderNo);
+  if (!target) {
+    showPosToast("未找到该本地订单", "warn");
+    return;
+  }
+  if (target.status === "cancelled") {
+    alert("已作废的订单不能反结账。");
+    return;
+  }
+  if (target.synced && (isPosEffectivelyOffline() || isPosOfflineAuthSession())) {
+    alert("该订单已上传至云端，反结账修改需要联网且使用在线账号操作。");
+    return;
+  }
+
+  if (currentCart.length > 0) {
+    if (!confirm("当前点单台还有未结账菜品，反结账将覆盖当前点单台内容，是否继续？")) {
+      return;
+    }
+  }
+
+  const rawItems = Array.isArray(target.items) ? target.items : [];
+  const origNonFeeItems = rawItems
+    .filter(it => it && !it.is_fee && it.name_zh !== "打包费")
+    .map(it => ({
+      dish_id: Number(it.id || it.dish_id || 0),
+      name_zh: it.name_zh || it.name || "菜品",
+      name_ru: it.name || it.name_zh || "",
+      price: Number(it.price || 0),
+      qty: Math.max(1, Number(it.qty || 1)),
+      remark: String(it.spice || it.remark || "").trim()
+    }));
+
+  const parsedLegs = parseOriginalOrderPaymentLegs(target);
+
+  recheckoutState = {
+    originalOrder: JSON.parse(JSON.stringify(target)),
+    origItems: JSON.parse(JSON.stringify(origNonFeeItems)),
+    origLegs: parsedLegs,
+    memberVerifyDone: false,
+    memberVerifyError: "",
+    origMemVerifiedPaid: 0,
+    origMemLiveBalance: null,
+    refundChannel: "cash"
+  };
+
+  currentCart = origNonFeeItems.map(it => ({ ...it }));
+  currentSelectedCartIdx = currentCart.length ? 0 : -1;
+
+  // 恢复堂食/外卖与桌号
+  setDiningMode(target.dining_mode === "takeaway" ? "外卖" : "堂食");
+  if (target.dining_mode !== "takeaway") {
+    const tblEl = document.getElementById("posTableInput");
+    if (tblEl && target.table_num) {
+      tblEl.value = target.table_num;
+    }
+  }
+
+  // 恢复会员绑定（仅只读恢复，不退不扣）
+  if (target.member_id) {
+    const foundMem = (cachedMembersList || []).find(m => Number(m.id) === Number(target.member_id));
+    activeMember = foundMem || {
+      id: target.member_id,
+      name: target.member_name || `会员#${target.member_id}`,
+      phone: target.customer_phone || "",
+      discount_rate: 100,
+      balance: Number(target.member_balance_after || 0)
+    };
+  } else {
+    activeMember = null;
+  }
+
+  const rcBanner = document.getElementById("posRecheckoutBanner");
+  const rcText = document.getElementById("posRecheckoutBannerText");
+  if (rcBanner && rcText) {
+    rcText.textContent = `正在反结账修改单：${orderNo}（原金额 ${formatPosAmount(target.total_price)} ₽ · 清台即放弃，原单未改动）`;
+    rcBanner.style.display = "flex";
+  }
+
+  closeTodayOrdersModal();
+  updateMemberUI();
+  renderCart();
+  updateNextOrderPreview();
+  showPosToast(`已将订单 [${orderNo}] 载入点单台，修改后点击结账核算差额；清台即可放弃`, "info", 4200);
+}
+
+async function cancelRecheckoutMode() {
+  if (!recheckoutState || !recheckoutState.originalOrder) return;
+  const orig = recheckoutState.originalOrder;
+  if (!confirm(`确定清空点单台并放弃反结账 [${orig.order_no}] 吗？原订单与会员余额均未发生任何改动。`)) return;
+
+  recheckoutState = null;
+  const rcBanner = document.getElementById("posRecheckoutBanner");
+  if (rcBanner) rcBanner.style.display = "none";
+  currentCart = [];
+  currentSelectedCartIdx = -1;
+  activeMember = null;
+  updateMemberUI();
+  renderCart();
+  updateNextOrderPreview();
+  showPosToast(`已放弃反结账，原单 [${orig.order_no}] 保持不变`, "info");
 }
 
 function closeTodayOrdersModal() {
