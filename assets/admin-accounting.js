@@ -398,7 +398,7 @@ function updateAiRateBadge() {
   const m = d.slice(0, 7);
   const rate = getRateForDate(d);
   const isCustom = financeMonthlyRates.has(m);
-  badge.innerHTML = `${m} 汇率：<b>1 ¥ = ${rate} ₽</b> ${isCustom ? '<span style="color:#15803D;">(本月专属)</span>' : '<span style="color:#64748b;">(默认汇率)</span>'}`;
+  badge.innerHTML = `<span style="white-space:nowrap;">${escHtml(m)} 汇率：<b>1 ¥ = ${rate} ₽</b></span> ${isCustom ? '<span style="color:#15803D;font-weight:700;white-space:nowrap;">(本月专属)</span>' : '<span style="color:#64748b;white-space:nowrap;">(默认汇率)</span>'}`;
 }
 
 async function quickSetMonthRateFromAiBar() {
@@ -3847,6 +3847,11 @@ function hydrateLegacyFinanceSummary(data, includeTest) {
   if (s.active_days === undefined) s.active_days = activeDays;
   if (s.elapsed_days === undefined) s.elapsed_days = daily.length;
   if (s.avg_order_value === undefined) s.avg_order_value = sysOrd > 0 ? Math.round(sysRev / sysOrd) : 0;
+  data._needs_v53_per_capita = (s.ai_per_capita === undefined);
+  if (s.ai_per_capita === undefined) s.ai_per_capita = null;
+  if (s.prev_month_per_capita === undefined) s.prev_month_per_capita = null;
+  if (s.est_diners === undefined) s.est_diners = null;
+  if (s.avg_diners_per_order === undefined) s.avg_diners_per_order = null;
   if (s.avg_daily_revenue === undefined) s.avg_daily_revenue = activeDays > 0 ? Math.round(totInc / activeDays) : 0;
   if (s.avg_daily_orders === undefined) s.avg_daily_orders = activeDays > 0 ? Number((sysOrd / activeDays).toFixed(1)) : 0;
   if (s.avg_daily_profit === undefined) s.avg_daily_profit = activeDays > 0 ? Math.round(net / activeDays) : 0;
@@ -4130,6 +4135,19 @@ function renderCategoryBreakdownCard(title, rows, totalRub, pctField, colorOffse
 function renderAovAnalysisCard(d) {
   const s = d.summary || {};
   const aov = d.aov_analysis || {};
+  const hasPerCapita = !d._needs_v53_per_capita && s.ai_per_capita !== null && s.ai_per_capita !== undefined;
+  const aiPerCapita = hasPerCapita ? Number(aov.ai_per_capita ?? s.ai_per_capita ?? 0) : null;
+  const prevPerCapita = hasPerCapita ? Number(aov.prev_month_per_capita ?? s.prev_month_per_capita ?? 0) : 0;
+  const pcMom = hasPerCapita
+    ? (aov.per_capita_mom_pct !== undefined && aov.per_capita_mom_pct !== null
+      ? Number(aov.per_capita_mom_pct)
+      : (prevPerCapita > 0 ? Number((((aiPerCapita - prevPerCapita) / prevPerCapita) * 100).toFixed(1)) : null))
+    : null;
+  const estDiners = hasPerCapita ? Number(aov.est_diners ?? s.est_diners ?? 0) : 0;
+  const avgDinersPerOrder = hasPerCapita ? Number(aov.avg_diners_per_order ?? s.avg_diners_per_order ?? 0) : 0;
+  const multiDinerOrders = hasPerCapita ? Number(aov.multi_diner_orders || 0) : 0;
+  const multiDinerPct = hasPerCapita ? Number(aov.multi_diner_pct || 0) : 0;
+
   const avgTicket = Number(aov.avg_ticket ?? s.avg_order_value ?? 0);
   const prevTicket = Number(aov.prev_month_avg_ticket ?? s.prev_month_aov ?? 0);
   const mom = aov.mom_change_pct !== undefined && aov.mom_change_pct !== null
@@ -4140,20 +4158,32 @@ function renderAovAnalysisCard(d) {
   const byMode = Array.isArray(aov.by_mode) ? aov.by_mode : [];
   const bands = Array.isArray(aov.price_bands) ? aov.price_bands : [];
 
+  const pcMomBadge = hasPerCapita
+    ? (pcMom === null
+      ? `<span style="font-size:11.5px;color:#64748b;">人均上月暂无对比</span>`
+      : `<span class="ratio-chip ${pcMom >= 0 ? "good" : "high"}">人均 ${pcMom >= 0 ? "↑ +" : "↓ "}${pcMom}% (上月 ${fmtRub(prevPerCapita)})</span>`)
+    : "";
+
   const momBadge = mom === null
-    ? `<span style="font-size:12px;color:#94a3b8;">上月暂无对比</span>`
-    : `<span class="ratio-chip ${mom >= 0 ? "good" : "high"}">${mom >= 0 ? "↑ +" : "↓ "}${mom}% 较上月 (${fmtRub(prevTicket)})</span>`;
+    ? `<span style="font-size:11.5px;color:#94a3b8;">客单上月暂无对比</span>`
+    : `<span class="ratio-chip ${mom >= 0 ? "good" : "high"}">客单 ${mom >= 0 ? "↑ +" : "↓ "}${mom}% (上月 ${fmtRub(prevTicket)})</span>`;
 
   const modeRows = byMode.length > 0
-    ? byMode.map(m => `
-        <tr>
-          <td><strong>${escHtml(m.label)}</strong></td>
-          <td>${Number(m.orders || 0)} 单 <span style="font-size:11px;color:#786452;">(${Number(m.pct_orders || 0)}%)</span></td>
-          <td style="color:#C86D14;font-weight:800;">${fmtRub(m.avg_ticket)}</td>
-          <td style="text-align:right;">${fmtRub(m.revenue)} <span style="font-size:11px;color:#786452;">(${Number(m.pct_revenue || 0)}%)</span></td>
-        </tr>
-      `).join("")
-    : `<tr><td colspan="4" style="text-align:center;color:#786452;">${d._legacy_v14 ? "执行 v15 SQL 后可查看分就餐方式客单价明细" : "该月暂无订单明细样本"}</td></tr>`;
+    ? byMode.map(m => {
+        const modePerCapita = m.per_capita !== undefined && m.per_capita !== null && Number(m.est_diners || 0) > 0
+          ? `<strong style="color:#0F766E;">${fmtRub(m.per_capita)}</strong><div style="font-size:10.5px;color:#64748b;">约${Number(m.est_diners || 0)}人</div>`
+          : `<span style="color:#94a3b8;">-</span>`;
+        return `
+          <tr>
+            <td><strong>${escHtml(m.label)}</strong></td>
+            <td>${Number(m.orders || 0)} 单 <span style="font-size:11px;color:#786452;">(${Number(m.pct_orders || 0)}%)</span></td>
+            <td>${modePerCapita}</td>
+            <td style="color:#C86D14;font-weight:800;">${fmtRub(m.avg_ticket)}</td>
+            <td style="text-align:right;">${fmtRub(m.revenue)} <span style="font-size:11px;color:#786452;">(${Number(m.pct_revenue || 0)}%)</span></td>
+          </tr>
+        `;
+      }).join("")
+    : `<tr><td colspan="5" style="text-align:center;color:#786452;">${d._legacy_v14 ? "执行 v15 SQL 后可查看分就餐方式明细" : "该月暂无订单明细样本"}</td></tr>`;
 
   const bandRows = bands.length > 0 && sampleOrders > 0
     ? bands.map(b => `
@@ -4173,42 +4203,50 @@ function renderAovAnalysisCard(d) {
     <div class="panel-card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
         <div>
-          <h3 style="margin:0;">${accIco("receipt")} 客单价分析（AOV）</h3>
+          <h3 style="margin:0;">${accIco("receipt")} AI 推算人均消费 & 客单价分析</h3>
           <div style="font-size:12px;color:#786452;margin-top:2px;">
-            有效单数 ${totalOrders} 单${sampleOrders > 0 && sampleOrders < totalOrders ? ` · 明细样本 ${sampleOrders} 笔` : ""}
+            有效单数 ${totalOrders} 单${hasPerCapita && estDiners > 0 ? ` · AI 推算总用餐 <b>${estDiners} 人次</b>（场均 <b>${avgDinersPerOrder} 人/单</b>）` : ""}${sampleOrders > 0 && sampleOrders < totalOrders ? ` · 明细样本 ${sampleOrders} 笔` : ""}
           </div>
         </div>
-        <div>${momBadge}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${pcMomBadge}${momBadge}</div>
+      </div>
+
+      <div class="ai-percapita-note">
+        ${accIco("sparkles", "ui-ico sm")}
+        <span>
+          <b>AI 人均推算口径：</b>结合每笔已收款订单中的「黄焖/砂锅/套餐份数」「纯米饭份数」「独立面/粉/炒饭/盖饭/饺子」「多人套餐权重」及「多道炒菜」综合推断单笔用餐人数（自动排除饮品、配菜、打包费与赠品券，每单至少计 1 人），从而还原多人合付大单后的真实人均消费。
+        </span>
       </div>
 
       <div class="analytics-kpi-grid" style="margin-bottom:10px;">
+        <div class="analytics-kpi" style="border-color:#99F6E4;background:#F0FDFA;">
+          <div class="analytics-kpi-lbl" style="color:#0F766E;font-weight:700;">AI 推算人均消费</div>
+          <div class="analytics-kpi-val" style="color:#0F766E;">${hasPerCapita ? (estDiners > 0 ? `${fmtRub(aiPerCapita)}/人` : "-") : "待升级 v53"}</div>
+        </div>
         <div class="analytics-kpi">
           <div class="analytics-kpi-lbl">本月平均客单价</div>
           <div class="analytics-kpi-val" style="color:#C86D14;">${fmtRub(avgTicket)}</div>
         </div>
         <div class="analytics-kpi">
-          <div class="analytics-kpi-lbl">中位数客单价</div>
-          <div class="analytics-kpi-val">${sampleOrders > 0 ? fmtRub(aov.median_ticket) : "-"}</div>
+          <div class="analytics-kpi-lbl">多人合付单占比</div>
+          <div class="analytics-kpi-val" style="font-size:16px;">${hasPerCapita && sampleOrders > 0 ? `${multiDinerPct}% (${multiDinerOrders}单)` : (sampleOrders > 0 ? fmtRub(aov.median_ticket) : "-")}</div>
         </div>
         <div class="analytics-kpi">
-          <div class="analytics-kpi-lbl">单笔最高 / 最低</div>
-          <div class="analytics-kpi-val" style="font-size:16px;">${sampleOrders > 0 ? `${fmtRub(aov.max_ticket)} / ${fmtRub(aov.min_ticket)}` : "-"}</div>
-        </div>
-        <div class="analytics-kpi">
-          <div class="analytics-kpi-lbl">日均单量</div>
-          <div class="analytics-kpi-val">${Number(s.avg_daily_orders || 0)} 单/天</div>
+          <div class="analytics-kpi-lbl">中位数 / 单笔最高</div>
+          <div class="analytics-kpi-val" style="font-size:15.5px;">${sampleOrders > 0 ? `${fmtRub(aov.median_ticket)} / ${fmtRub(aov.max_ticket)}` : "-"}</div>
         </div>
       </div>
 
       <div class="aov-two-col">
         <div class="aov-mini-box">
-          <div style="font-size:13px;font-weight:800;color:#2C1E14;margin-bottom:8px;">按就餐方式客单价对比</div>
+          <div style="font-size:13px;font-weight:800;color:#2C1E14;margin-bottom:8px;">按就餐方式：AI 人均 & 客单价对比</div>
           <div style="overflow-x:auto;">
             <table class="stats-table finance-compact-table" style="box-shadow:none;">
               <thead>
                 <tr>
                   <th>方式</th>
                   <th>单量</th>
+                  <th>AI 人均</th>
                   <th>客单价</th>
                   <th style="text-align:right;">营业额</th>
                 </tr>
@@ -4312,10 +4350,13 @@ function renderDailyProfitChart(dailySeries) {
     const exp = Number(d.expense || 0);
     const ord = Number(d.order_count || 0);
     const aov = Number(d.avg_ticket || 0);
+    const perCapita = Number(d.ai_per_capita || 0);
+    const diners = Number(d.est_diners || 0);
     const dbgTxt = d.has_debug ? " [含调试]" : "";
+    const pcTxt = perCapita > 0 ? `, AI人均 ${fmtRub(perCapita)} (约${diners}人)` : "";
     const incH = inc > 0 ? Math.max(2, (inc / maxVal) * chartH) : 0;
     const expH = exp > 0 ? Math.max(2, (exp / maxVal) * chartH) : 0;
-    bars += `<rect x="${(cx - barW - barGap).toFixed(1)}" y="${(padT + chartH - incH).toFixed(1)}" width="${barW.toFixed(1)}" height="${incH.toFixed(1)}" rx="2" fill="#16A34A"><title>${d.date}${dbgTxt} 收入: ${fmtRub(inc)} (${ord}单, 客单价 ${fmtRub(aov)})</title></rect>`;
+    bars += `<rect x="${(cx - barW - barGap).toFixed(1)}" y="${(padT + chartH - incH).toFixed(1)}" width="${barW.toFixed(1)}" height="${incH.toFixed(1)}" rx="2" fill="#16A34A"><title>${d.date}${dbgTxt} 收入: ${fmtRub(inc)} (${ord}单, 客单价 ${fmtRub(aov)}${pcTxt})</title></rect>`;
     bars += `<rect x="${(cx + barGap).toFixed(1)}" y="${(padT + chartH - expH).toFixed(1)}" width="${barW.toFixed(1)}" height="${expH.toFixed(1)}" rx="2" fill="#DC2626"><title>${d.date}${dbgTxt} 支出: ${fmtRub(exp)} · 净利: ${fmtRub(inc - exp)}</title></rect>`;
     const dayNum = Number(String(d.date).slice(-2));
     const showTick = isCompactMobile
@@ -4363,9 +4404,19 @@ function renderFinanceProfitSummary() {
 
   const legacyWarnHtml = d._legacy_v14 ? `
     <div class="panel-card" style="background:#FFFBEB;border-color:#F59E0B;color:#92400E;font-size:13px;padding:10px 14px;">
-      ${accIco("alert", "ui-ico sm")} 数据库仍为 v14 汇总函数，请执行 <code>supabase_upgrade_v15_finance_debug.sql</code>。
+      ${accIco("alert", "ui-ico sm")} 数据库仍为 v14 汇总函数，请执行 <code>supabase_upgrade_v53_ai_per_capita.sql</code>。
     </div>
-  ` : "";
+  ` : (d._needs_v53_per_capita ? `
+    <div class="panel-card" style="background:#F0FDFA;border-color:#5EEAD4;color:#115E59;font-size:12.5px;padding:9px 13px;">
+      ${accIco("sparkles", "ui-ico sm")} 提示：在 Supabase SQL Editor 执行 <code>supabase_upgrade_v53_ai_per_capita.sql</code> 后，经营利润总表与近 6 个月对比将自动展示「AI 推算人均消费」。
+    </div>
+  ` : "");
+
+  const hasPerCapita = !d._needs_v53_per_capita && s.ai_per_capita !== null && s.ai_per_capita !== undefined;
+  const aiPerCapitaVal = hasPerCapita ? Number(s.ai_per_capita || 0) : 0;
+  const estDinersVal = hasPerCapita ? Number(s.est_diners || 0) : 0;
+  const avgDinersOrderVal = hasPerCapita ? Number(s.avg_diners_per_order || 0) : 0;
+  const prevPerCapitaVal = hasPerCapita ? Number(s.prev_month_per_capita || 0) : 0;
 
   const debugNoticeHtml = includeTest ? `
     <div class="profit-debug-notice">
@@ -4381,6 +4432,9 @@ function renderFinanceProfitSummary() {
   const monthHistoryList = Array.isArray(d.monthly_history) ? d.monthly_history : [];
   const monthRows = monthHistoryList.map(m => {
     const mNet = Number(m.net_profit || 0);
+    const mPcCell = m.ai_per_capita !== undefined && m.ai_per_capita !== null && Number(m.est_diners || 0) > 0
+      ? `<strong style="color:#0F766E;">${fmtRub(m.ai_per_capita)}</strong><div style="font-size:11px;color:#786452;">约${Number(m.est_diners)}人 · ${Number(m.avg_diners_per_order || 0)}人/单</div>`
+      : "-";
     return `
       <tr style="${m.month_key === d.month_key ? "background:#FDF3E1;font-weight:700;" : ""}">
         <td>
@@ -4390,6 +4444,7 @@ function renderFinanceProfitSummary() {
         <td>1¥ = ${m.month_rate}₽ ${m.has_custom_rate ? '<span style="font-size:11px;color:#15803D;">(专属)</span>' : '<span style="font-size:11px;color:#94a3b8;">(默认)</span>'}</td>
         <td style="color:#15803D;">${fmtRub(m.total_income)}</td>
         <td>${m.avg_daily_revenue !== undefined ? fmtRub(m.avg_daily_revenue) : "-"}</td>
+        <td>${mPcCell}</td>
         <td>${m.avg_order_value !== undefined ? fmtRub(m.avg_order_value) : "-"}</td>
         <td style="color:#B91C1C;">${fmtRub(m.expense)}${m.expense_archived ? ` <span class="ai-sketch-chip" style="font-size:10.5px;padding:1px 5px;background:#FFFBEB;border-color:#F59E0B;color:#92400E;">已归档</span>` : ""}<div style="font-size:11px;color:#786452;">${fmtMoney(m.exp_rub_orig)}₽ + ${fmtMoney(m.exp_cny_orig)}¥</div></td>
         <td>${m.expense_ratio_pct !== undefined ? `${Number(m.expense_ratio_pct)}%` : "-"}</td>
@@ -4406,6 +4461,7 @@ function renderFinanceProfitSummary() {
         const isCurrent = m.month_key === d.month_key;
         const mNetColor = mNet >= 0 ? "#15803D" : "#B91C1C";
         const mMarginColor = mMargin >= 0 ? "#15803D" : "#B91C1C";
+        const mHasPc = m.ai_per_capita !== undefined && m.ai_per_capita !== null && Number(m.est_diners || 0) > 0;
         return `
           <div class="monthly-compare-card${isCurrent ? " is-current" : ""}">
             <div class="monthly-compare-head">
@@ -4431,21 +4487,23 @@ function renderFinanceProfitSummary() {
                 <div class="monthly-compare-sub">${fmtMoney(m.exp_rub_orig)}₽ + ${fmtMoney(m.exp_cny_orig)}¥</div>
               </div>
               <div class="monthly-compare-item">
-                <div class="monthly-compare-lbl">日均营业额</div>
-                <div class="monthly-compare-val">${m.avg_daily_revenue !== undefined ? fmtRub(m.avg_daily_revenue) : "-"}</div>
+                <div class="monthly-compare-lbl">AI 推算人均</div>
+                <div class="monthly-compare-val" style="color:#0F766E;">${mHasPc ? `${fmtRub(m.ai_per_capita)}/人` : "-"}</div>
+                ${mHasPc ? `<div class="monthly-compare-sub">约 ${Number(m.est_diners)} 人次 · ${Number(m.avg_diners_per_order || 0)}人/单</div>` : ""}
               </div>
               <div class="monthly-compare-item">
                 <div class="monthly-compare-lbl">平均客单价</div>
                 <div class="monthly-compare-val">${m.avg_order_value !== undefined ? fmtRub(m.avg_order_value) : "-"}</div>
+                <div class="monthly-compare-sub">${Number(m.order_count || 0)} 单</div>
               </div>
               <div class="monthly-compare-item">
-                <div class="monthly-compare-lbl">支出 / 营收</div>
+                <div class="monthly-compare-lbl">日均营业额</div>
+                <div class="monthly-compare-val">${m.avg_daily_revenue !== undefined ? fmtRub(m.avg_daily_revenue) : "-"}</div>
+              </div>
+              <div class="monthly-compare-item">
+                <div class="monthly-compare-lbl">支出/营收 · 汇率</div>
                 <div class="monthly-compare-val">${m.expense_ratio_pct !== undefined ? `${Number(m.expense_ratio_pct)}%` : "-"}</div>
-              </div>
-              <div class="monthly-compare-item">
-                <div class="monthly-compare-lbl">当月汇率</div>
-                <div class="monthly-compare-val">1¥ = ${m.month_rate}₽</div>
-                <div class="monthly-compare-sub">${m.has_custom_rate ? "本月专属" : "默认汇率"}</div>
+                <div class="monthly-compare-sub">1¥=${m.month_rate}₽ (${m.has_custom_rate ? "专属" : "默认"})</div>
               </div>
             </div>
           </div>
@@ -4477,24 +4535,30 @@ function renderFinanceProfitSummary() {
       </div>
     </div>
 
-    <!-- 1. 核心经营 6 维 KPI -->
+    <!-- 1. 核心经营 7 维 KPI（手机端首卡通栏 + 下方 3 组两列对称） -->
     <div class="profit-kpi-grid">
-      <div class="profit-kpi-card" style="border-left-color:#C86D14;">
+      <div class="profit-kpi-card kpi-span-mobile" style="border-left-color:#C86D14;">
         <div class="analytics-kpi-lbl">本月总营业额（卢布口径） ${includeTest && (dbgOrdersRev > 0 || dbgIncRub > 0) ? `<span class="debug-inline-badge">${accIco("flask", "ui-ico sm")} 含调试</span>` : ""}</div>
         <div class="analytics-kpi-val" style="color:#C86D14;">${fmtRub(s.total_income_rub)}</div>
         <div class="profit-kpi-sub">系统订单 ${fmtRub(s.system_revenue)} (${s.system_orders || 0}单) + 账本收入 ${fmtRub(s.extra_income_rub)}</div>
       </div>
 
-      <div class="profit-kpi-card" style="border-left-color:#0EA5E9;">
-        <div class="analytics-kpi-lbl">日均营业额（按有效营业日）</div>
-        <div class="analytics-kpi-val" style="color:#0369A1;">${fmtRub(s.avg_daily_revenue)}</div>
-        <div class="profit-kpi-sub">有效营业 <b>${s.active_days || 0}</b> 天${s.elapsed_days ? `（当月已过 ${s.elapsed_days} 天）` : ""} · 日均 <b>${Number(s.avg_daily_orders || 0)} 单</b></div>
+      <div class="profit-kpi-card" style="border-left-color:#0F766E;background:#F9FEFD;">
+        <div class="analytics-kpi-lbl">AI 推算人均消费 <span class="ai-percapita-chip">${accIco("sparkles", "ui-ico sm")} 智能</span></div>
+        <div class="analytics-kpi-val" style="color:#0F766E;">${hasPerCapita ? (estDinersVal > 0 ? `${fmtRub(aiPerCapitaVal)}/人` : "-") : "待执行 v53"}</div>
+        <div class="profit-kpi-sub">${hasPerCapita ? (estDinersVal > 0 ? `推算约 <b>${estDinersVal}</b> 人次（${avgDinersOrderVal}人/单）${prevPerCapitaVal > 0 ? ` · 上月 ${fmtRub(prevPerCapitaVal)}` : ""}` : "暂无有效订单样本") : "执行 v53 SQL 后自动计算"}</div>
       </div>
 
       <div class="profit-kpi-card" style="border-left-color:#8B5CF6;">
         <div class="analytics-kpi-lbl">平均客单价（AOV）</div>
         <div class="analytics-kpi-val" style="color:#6D28D9;">${fmtRub(s.avg_order_value)}</div>
         <div class="profit-kpi-sub">系统单量 ${s.system_orders || 0} 单${s.prev_month_aov > 0 ? ` · 上月 ${fmtRub(s.prev_month_aov)}` : ""}</div>
+      </div>
+
+      <div class="profit-kpi-card" style="border-left-color:#0EA5E9;">
+        <div class="analytics-kpi-lbl">日均营业额（按有效营业日）</div>
+        <div class="analytics-kpi-val" style="color:#0369A1;">${fmtRub(s.avg_daily_revenue)}</div>
+        <div class="profit-kpi-sub">有效营业 <b>${s.active_days || 0}</b> 天${s.elapsed_days ? `（当月已过 ${s.elapsed_days} 天）` : ""} · 日均 <b>${Number(s.avg_daily_orders || 0)} 单</b></div>
       </div>
 
       <div class="profit-kpi-card" style="border-left-color:#B91C1C;">
@@ -4546,6 +4610,7 @@ function renderFinanceProfitSummary() {
               <th>当月汇率</th>
               <th>总营业额</th>
               <th>日均营业额</th>
+              <th>AI 推算人均</th>
               <th>客单价</th>
               <th>总支出 (原币)</th>
               <th>支出/营收</th>
@@ -4662,10 +4727,13 @@ async function pushFinanceReportToWecom(forceTest = false) {
   const head = effectiveIsTest
     ? `🧪 **【调试战报】${d.month_key} 月经营利润快报**（仅发调试群）`
     : `📊 **${d.month_key} 月门店经营利润快报（卢布口径）**`;
+  const aiPcReportPart = Number(s.ai_per_capita || 0) > 0
+    ? ` · AI人均 **${fmtRub(s.ai_per_capita)}/人** (约${Number(s.est_diners || 0)}人次)`
+    : "";
   const md = [
     head,
     `> 统计区间：${d.start_date} ~ ${d.end_date} · 汇率 1¥ = ${d.month_rate}₽`,
-    `> 总营业额：**${fmtRub(s.total_income_rub)}**（日均 **${fmtRub(s.avg_daily_revenue)}** · 客单价 **${fmtRub(s.avg_order_value)}**）`,
+    `> 总营业额：**${fmtRub(s.total_income_rub)}**（日均 **${fmtRub(s.avg_daily_revenue)}**${aiPcReportPart} · 客单价 **${fmtRub(s.avg_order_value)}**）`,
     `> 总支出：**${fmtRub(s.total_expense_rub)}**（占营收 **${s.expense_ratio_pct}%** · 卢布 ${fmtMoney(s.expense_rub_orig)}₽ + 人民币 ${fmtMoney(s.expense_cny_orig)}¥）`,
     `> 净利润：**${Number(s.net_profit_rub || 0) >= 0 ? "+" : ""}${fmtRub(s.net_profit_rub)}**（利润率 **${s.profit_margin_pct}%**）`,
     ...(topExps.length ? ["", "**各项支出占营业额分布：**", ...topExps] : [])

@@ -44,6 +44,59 @@ header { background: #2C1E14; color: #FDF3E1; padding: 12px 20px; display: flex;
 .sub-tab-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 7px 14px; border-radius: 999px; border: 1px solid #DECBB4; background: #fff; color: #5C432D; cursor: pointer; font-weight: 700; font-size: 13px; transition: background 0.14s, border-color 0.14s; }
 .sub-tab-btn:hover { background: #FDF7EC; }
 .sub-tab-btn.active { background: #2C1E14; color: #FDF3E1; border-color: #2C1E14; }
+.sub-tab-meta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  margin-top: -4px;
+  margin-bottom: 12px;
+  background: #FFFBF4;
+  border: 1px solid #E8D8C3;
+  border-radius: 10px;
+}
+.sub-tab-meta-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: #5C432D;
+  line-height: 1.45;
+  min-width: 0;
+}
+.sub-tab-meta-bar .btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.ai-percapita-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #115E59;
+  background: #F0FDFA;
+  border: 1px solid #99F6E4;
+  border-radius: 9px;
+  padding: 8px 11px;
+  margin-bottom: 11px;
+}
+.ai-percapita-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #CCFBF1;
+  color: #0F766E;
+  border: 1px solid #99F6E4;
+  vertical-align: middle;
+}
 .rate-inline-grid { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; color: #5C432D; padding: 12px; background: #FDF7EC; border: 1px solid #E8D8C3; border-radius: 10px; margin-bottom: 12px; }
 .rate-inline-grid input { width: 90px; padding: 6px 10px; border: 1px solid #D99B52; border-radius: 8px; font-size: 15px; font-weight: 700; text-align: center; color: #2C1E14; background: #fff; }
 .notify-bar { background: #FFFDF9; border: 1px solid #E8D8C3; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: #5C432D; }
@@ -2494,6 +2547,21 @@ body.admin-debug-mode .tabs {
   .analytics-kpi,
   .profit-kpi-card {
     padding: 10px 11px;
+  }
+  .profit-kpi-card.kpi-span-mobile {
+    grid-column: 1 / -1;
+  }
+  .sub-tab-meta-bar {
+    margin-top: -2px;
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .sub-tab-meta-info {
+    font-size: 12px;
+  }
+  .sub-tab-meta-bar .btn {
+    padding: 5px 10px;
+    font-size: 12px;
   }
   .analytics-kpi-val {
     font-size: 17px;
