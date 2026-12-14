@@ -664,7 +664,7 @@ function showAdminPrintNotice(msg, type = "warn", durationMs = 7500) {
   if (!box) {
     box = document.createElement("div");
     box.id = "adminFeiePrintToastBox";
-    box.style.cssText = "position:fixed;top:18px;right:18px;z-index:99999;display:flex;flex-direction:column;gap:8px;max-width:420px;pointer-events:none;";
+    box.style.cssText = "position:fixed;top:14px;right:12px;left:auto;z-index:99999;display:flex;flex-direction:column;gap:8px;max-width:min(420px,calc(100vw - 24px));pointer-events:none;";
     document.body.appendChild(box);
   }
   const el = document.createElement("div");
@@ -830,7 +830,11 @@ let latestAnalyticsData = null;
 let lastAnalyticsOrdersSig = "";
 let isLoadingOrderAnalytics = false;
 
-const ANALYTICS_PIE_PALETTE = ["#C86D14", "#EA580C", "#F59E0B", "#16A34A", "#0EA5E9", "#8B5CF6", "#94A3B8", "#EC4899", "#14B8A6"];
+const ANALYTICS_PIE_PALETTE = [
+  "#C86D14", "#EA580C", "#F59E0B", "#16A34A", "#0EA5E9", "#8B5CF6",
+  "#EC4899", "#14B8A6", "#E11D48", "#2563EB", "#65A30D", "#D97706",
+  "#7C3AED", "#0891B2", "#DC2626", "#059669", "#4F46E5", "#94A3B8"
+];
 
 function getStatDishKey(d) {
   if (d && d.dish_key) return String(d.dish_key);
@@ -1018,12 +1022,52 @@ function setAnalyticsCategory(catKey) {
   if (latestAnalyticsData) renderOrderAnalytics();
 }
 
+function positionAnalyticsDropdownMenu(wrap) {
+  if (!wrap || typeof window === "undefined") return;
+  const menu = wrap.querySelector(".analytics-cat-menu");
+  if (!menu) return;
+  menu.style.left = "";
+  menu.style.right = "";
+  if (!wrap.classList.contains("open")) return;
+
+  const vw = window.innerWidth || document.documentElement.clientWidth || 375;
+  const margin = 12;
+  const maxAllowedW = Math.max(200, vw - margin * 2);
+  const wrapRect = wrap.getBoundingClientRect();
+  const menuRect = menu.getBoundingClientRect();
+  const menuW = Math.min(menuRect.width || 280, maxAllowedW);
+
+  if (menuRect.left < margin || menuRect.right > vw - margin || vw <= 640) {
+    let targetViewportLeft;
+    if (vw <= 640) {
+      // 手机端：尽量与触发器左对齐，同时严格夹紧在 [margin, vw - margin - menuW] 内
+      targetViewportLeft = Math.max(margin, Math.min(wrapRect.left, vw - margin - menuW));
+    } else if (menuRect.left < margin) {
+      // 桌面端左侧溢出：优先左对齐触发器并夹紧至视口内
+      targetViewportLeft = Math.max(margin, Math.min(wrapRect.left, vw - margin - menuW));
+    } else {
+      targetViewportLeft = Math.max(margin, vw - margin - menuW);
+    }
+    const relLeft = Math.round(targetViewportLeft - wrapRect.left);
+    menu.style.left = `${relLeft}px`;
+    menu.style.right = "auto";
+  }
+}
+
+function positionOpenAnalyticsDropdowns() {
+  if (typeof document === "undefined" || !document.querySelectorAll) return;
+  document.querySelectorAll(".analytics-cat-dropdown.open").forEach(wrap => {
+    positionAnalyticsDropdownMenu(wrap);
+  });
+}
+
 function syncDropdownOpenDom(wrapId, isOpen) {
   const wrap = document.getElementById(wrapId);
   if (wrap) {
     wrap.classList.toggle("open", isOpen);
     const btn = wrap.querySelector(".analytics-cat-trigger");
     if (btn) btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    positionAnalyticsDropdownMenu(wrap);
   }
 }
 
@@ -1035,6 +1079,7 @@ function syncAllCatPieDishDropdownsDom() {
     wrap.classList.toggle("open", isOpen);
     const btn = wrap.querySelector(".analytics-cat-trigger");
     if (btn) btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    positionAnalyticsDropdownMenu(wrap);
   });
 }
 
@@ -1240,6 +1285,9 @@ function selectAllAnalyticsCatPieDishes(catKey, includeAll) {
 
 if (typeof document !== "undefined" && !window.__analyticsCatDropdownOutsideBound) {
   window.__analyticsCatDropdownOutsideBound = true;
+  window.addEventListener("resize", () => {
+    positionOpenAnalyticsDropdowns();
+  });
   document.addEventListener("click", (ev) => {
     if (analyticsCatDropdownOpen) {
       const wrap = document.getElementById("analyticsCatDropdownWrap");
@@ -1500,7 +1548,8 @@ function renderHourlyWaveChart(hourlyStats, hourlyByDow) {
     const isPeak = peakVal > 0 && p.v === peakVal;
     dotsAndLabels += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isPeak ? 5 : 3.5}" fill="${isPeak ? '#DC2626' : '#C86D14'}" stroke="#fff" stroke-width="1.5"/>`;
     if (isPeak && p.v > 0) {
-      dotsAndLabels += `<text x="${p.x.toFixed(1)}" y="${Math.max(14, p.y - 9).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="800" fill="#DC2626">峰值 ${p.v}${isRev ? '₽' : '单'}</text>`;
+      const peakX = Math.max(padL + 32, Math.min(W - padR - 36, p.x));
+      dotsAndLabels += `<text x="${peakX.toFixed(1)}" y="${Math.max(14, p.y - 9).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="800" fill="#DC2626">峰值 ${p.v}${isRev ? '₽' : '单'}</text>`;
     }
     if (n <= 15 || idx % 2 === 0 || idx === n - 1) {
       dotsAndLabels += `<text x="${p.x.toFixed(1)}" y="${padT + chartH + 18}" text-anchor="middle" font-size="11" fill="#5C432D">${p.hour}时</text>`;
@@ -1559,17 +1608,7 @@ function renderDishPieAndRankings(dishStats) {
   }
 
   const totalSoldQty = rawSlices.reduce((s, x) => s + x.qty, 0);
-  let slices = rawSlices;
-  if (rawSlices.length > 7) {
-    const top6 = rawSlices.slice(0, 6);
-    const rest = rawSlices.slice(6);
-    top6.push({
-      label: `其他 (${rest.length} 项)`,
-      qty: rest.reduce((s, x) => s + x.qty, 0),
-      revenue: rest.reduce((s, x) => s + x.revenue, 0)
-    });
-    slices = top6;
-  }
+  const slices = rawSlices;
 
   const palette = ANALYTICS_PIE_PALETTE;
   const pieSvg = buildDonutPieSvg(slices, totalSoldQty, palette, {
@@ -1675,17 +1714,21 @@ function renderDishPieAndRankings(dishStats) {
     <div class="rank-tables-grid">
       <div class="rank-box">
         <div class="rank-box-title">${pencilIcon('flame', true)} 热门前五名（销量最高）</div>
-        <table class="stats-table" style="box-shadow:none;border-radius:0;">
-          <thead><tr><th>菜品</th><th>销量</th><th>销售额</th></tr></thead>
-          <tbody>${renderRankRows(top5, selectedCount === 0 ? "请先在右上角勾选菜品系列" : "暂无热销记录")}</tbody>
-        </table>
+        <div class="table-scroll-x">
+          <table class="stats-table" style="box-shadow:none;border-radius:0;">
+            <thead><tr><th>菜品</th><th>销量</th><th>销售额</th></tr></thead>
+            <tbody>${renderRankRows(top5, selectedCount === 0 ? "请先在右上角勾选菜品系列" : "暂无热销记录")}</tbody>
+          </table>
+        </div>
       </div>
       <div class="rank-box">
         <div class="rank-box-title cold">${pencilIcon('snowflake', true)} 销量最少前五名（仅在售菜品）</div>
-        <table class="stats-table" style="box-shadow:none;border-radius:0;">
-          <thead><tr><th>菜品</th><th>销量</th><th>销售额</th></tr></thead>
-          <tbody>${renderRankRows(bottom5, selectedCount === 0 ? "请先在右上角勾选菜品系列" : "暂无在售菜品")}</tbody>
-        </table>
+        <div class="table-scroll-x">
+          <table class="stats-table" style="box-shadow:none;border-radius:0;">
+            <thead><tr><th>菜品</th><th>销量</th><th>销售额</th></tr></thead>
+            <tbody>${renderRankRows(bottom5, selectedCount === 0 ? "请先在右上角勾选菜品系列" : "暂无在售菜品")}</tbody>
+          </table>
+        </div>
       </div>
     </div>
   `;
@@ -1755,17 +1798,7 @@ function renderCategoryBreakdownPies(dishStats) {
 
         const catTotalQty = activeCatDishes.reduce((s, x) => s + x.qty, 0);
         const catTotalRev = activeCatDishes.reduce((s, x) => s + x.revenue, 0);
-        let slices = activeCatDishes;
-        if (activeCatDishes.length > 8) {
-          const top7 = activeCatDishes.slice(0, 7);
-          const rest = activeCatDishes.slice(7);
-          top7.push({
-            label: `其他 (${rest.length} 道)`,
-            qty: rest.reduce((s, x) => s + x.qty, 0),
-            revenue: rest.reduce((s, x) => s + x.revenue, 0)
-          });
-          slices = top7;
-        }
+        const slices = activeCatDishes;
 
         const pieSvg = buildDonutPieSvg(slices, catTotalQty, palette, {
           cx: 90,
@@ -1784,7 +1817,7 @@ function renderCategoryBreakdownPies(dishStats) {
                 <div class="pie-legend-row">
                   <div style="display:flex;align-items:center;gap:7px;min-width:0;">
                     <span class="pie-dot" style="background:${palette[idx % palette.length]};"></span>
-                    <span style="font-weight:700;color:#2C1E14;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escHtml(sl.label)}</span>
+                    <span style="font-weight:700;color:#2C1E14;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escHtml(sl.label)}">${escHtml(sl.label)}</span>
                   </div>
                   <div style="white-space:nowrap;font-weight:700;color:#5C432D;">${sl.qty}份 (${pct}%) · ${Math.round(sl.revenue)}₽</div>
                 </div>
@@ -2012,4 +2045,5 @@ function renderOrderAnalytics() {
       ${renderCategoryBreakdownPies(latestAnalyticsData.dish_stats)}
     </div>
   `;
+  positionOpenAnalyticsDropdowns();
 }

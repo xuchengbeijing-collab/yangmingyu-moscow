@@ -5,6 +5,12 @@ let activeAdjustMemberId = null;
 let activeAdjustTxType = "recharge"; // recharge | consume | refund | adjust
 let editingMemberId = null;
 
+function isAdminDebugMember(m) {
+  if (!m) return false;
+  if (m.is_test === true) return true;
+  return String(m.name || "").trim() === "许丞";
+}
+
 function generateDefaultMemberNo() {
   let maxSeq = 0;
   if (Array.isArray(adminMembersList)) {
@@ -133,6 +139,7 @@ function renderMembersList() {
           <span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span>${escHtml(m.name)}</span>
             <span class="tag">${escHtml(m.member_no || `#${m.id}`)}</span>
+            ${isAdminDebugMember(m) ? `<span class="tag" style="background:#EDE9FE;color:#6D28D9;border:1px solid #C4B5FD;">调试会员（不计营收）</span>` : ""}
             ${disc < 100 ? `<span class="tag" style="background:#FEF3C7;color:#92400E;">${discountText}</span>` : ""}
             ${acctStatusTag}
             ${onlinePayTag}
@@ -181,8 +188,37 @@ function renderMembersList() {
   }).join("");
 }
 
+function positionMemberActionMenu(menu) {
+  if (!menu || typeof window === "undefined") return;
+  const wrap = menu.parentElement;
+  if (!wrap) return;
+  menu.style.left = "";
+  menu.style.right = "";
+  menu.classList.remove("flip-down");
+  if (!menu.classList.contains("open")) return;
+
+  const vw = window.innerWidth || document.documentElement.clientWidth || 375;
+  const margin = 12;
+  const wrapRect = wrap.getBoundingClientRect();
+  let menuRect = menu.getBoundingClientRect();
+  if (menuRect.top < margin) {
+    menu.classList.add("flip-down");
+    menuRect = menu.getBoundingClientRect();
+  }
+  const menuW = Math.min(menuRect.width || 180, Math.max(150, vw - margin * 2));
+  if (menuRect.left < margin || menuRect.right > vw - margin) {
+    const targetLeft = Math.max(margin, Math.min(wrapRect.left, vw - margin - menuW));
+    menu.style.left = `${Math.round(targetLeft - wrapRect.left)}px`;
+    menu.style.right = "auto";
+  }
+}
+
 function closeAllMemberActionMenus() {
-  document.querySelectorAll(".member-more-menu.open").forEach(el => el.classList.remove("open"));
+  document.querySelectorAll(".member-more-menu.open").forEach(el => {
+    el.classList.remove("open", "flip-down");
+    el.style.left = "";
+    el.style.right = "";
+  });
 }
 
 function toggleMemberActionMenu(memberId, event) {
@@ -191,11 +227,17 @@ function toggleMemberActionMenu(memberId, event) {
   if (!menu) return;
   const wasOpen = menu.classList.contains("open");
   closeAllMemberActionMenus();
-  if (!wasOpen) menu.classList.add("open");
+  if (!wasOpen) {
+    menu.classList.add("open");
+    positionMemberActionMenu(menu);
+  }
 }
 
 if (typeof document !== "undefined" && !window.__memberMoreMenuBound) {
   window.__memberMoreMenuBound = true;
+  window.addEventListener("resize", () => {
+    document.querySelectorAll(".member-more-menu.open").forEach(positionMemberActionMenu);
+  });
   document.addEventListener("click", () => closeAllMemberActionMenus());
 }
 
@@ -338,7 +380,7 @@ async function saveMemberForm() {
         p_order_no: "",
         p_note: "开卡首充",
         p_operator_email: (authSession && authSession.email) || "",
-        p_is_test: typeof isAdminDebugMode === "function" && isAdminDebugMode()
+        p_is_test: (typeof isAdminDebugMode === "function" && isAdminDebugMode()) || isAdminDebugMember(newMember) || String(name || "").trim() === "许丞"
       })
     });
     const adjData = await adjRes.json().catch(() => ({}));
@@ -780,7 +822,8 @@ async function submitMemberAdjust() {
     return;
   }
 
-  const isDbg = typeof isAdminDebugMode === "function" && isAdminDebugMode();
+  const targetMem = adminMembersList.find(x => x.id === activeAdjustMemberId);
+  const isDbg = (typeof isAdminDebugMode === "function" && isAdminDebugMode()) || isAdminDebugMember(targetMem);
   const finalNote = note || (isDbg ? "调试充值" : "");
 
   const res = await authFetch(`${SUPABASE_URL}/rpc/member_adjust_balance`, {
