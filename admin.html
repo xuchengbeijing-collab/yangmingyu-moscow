@@ -6,7 +6,7 @@
   <title>杨铭宇黄焖鸡 · 商家后台</title>
   <link rel="icon" type="image/png" href="mascot.png" />
   <link rel="apple-touch-icon" href="mascot.png" />
-  <link rel="stylesheet" href="assets/admin.css?v=20261213_09" />
+  <link rel="stylesheet" href="assets/admin.css?v=20261214_01" />
   <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js" integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+" crossorigin="anonymous"></script>
 </head>
 <body>
@@ -768,7 +768,7 @@
                     <div style="font-size:12px;color:#786452;line-height:1.55;margin-bottom:8px;">
                       每行一条，用逗号或制表符分隔：<b>姓名, 手机号, 期初余额</b>（可选第 4 列填折扣如 <code>90</code> 表示9折，第 5 列填备注）。若手机号已存在则更新其期初余额，不存在则自动建卡。
                     </div>
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+                    <div class="resp-grid-2" style="margin-bottom:8px;">
                       <div>
                         <label style="display:block;font-size:11.5px;font-weight:700;color:#5C432D;margin-bottom:3px;">导入方式</label>
                         <select id="batchInitMemberMode" style="width:100%;padding:7px 9px;border:1px solid #DECBB4;border-radius:7px;font-size:12.5px;background:#fff;">
@@ -1135,7 +1135,7 @@
             <option value="init">老系统期初余额导入（不计入营收 · 仅店主）</option>
           </select>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div class="resp-grid-2">
           <div class="edit-field">
             <label id="mFormInitAmountLabel">充值金额 (₽)</label>
             <input id="mFormInitAmount" type="number" min="0" placeholder="例如：5000" />
@@ -1146,7 +1146,7 @@
           </div>
         </div>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <div class="resp-grid-2">
         <div class="edit-field">
           <label>会员折扣（100=原价，90=9折）</label>
           <input id="mFormDiscount" type="number" min="10" max="100" value="100" />
@@ -1358,7 +1358,7 @@
         <button type="button" class="ai-preset-pill" data-preset="custom" onclick="applyAiProviderPreset('custom', this)">+ 自定义</button>
       </div>
 
-      <div style="display:grid;grid-template-columns:1fr 150px;gap:8px;">
+      <div class="resp-grid-asym-150">
         <div class="edit-field">
           <label>接口名称 *</label>
           <input id="aiProvName" placeholder="例如：智谱 GLM / DeepSeek" />
@@ -1377,7 +1377,7 @@
         <input id="aiProvBaseUrl" placeholder="https://open.bigmodel.cn/api/paas/v4/chat/completions" />
       </div>
 
-      <div style="display:grid;grid-template-columns:1fr 165px;gap:8px;">
+      <div class="resp-grid-asym-165">
         <div class="edit-field">
           <label>API Key（留空则复用右侧 Secret）</label>
           <div class="pwd-input-wrap">
@@ -1435,7 +1435,7 @@
   <div class="modal-bg" id="editAccountingModal">
     <div class="modal-box" style="max-width:480px;">
       <h3>编辑收支流水</h3>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <div class="resp-grid-2">
         <div class="edit-field">
           <label>收 / 支</label>
           <select id="editAccType" onchange="onEditAccTypeChange()" style="width:100%;padding:9px;border:1px solid #DECBB4;border-radius:8px;">
@@ -1448,7 +1448,7 @@
           <input id="editAccDate" type="date" />
         </div>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <div class="resp-grid-2">
         <div class="edit-field">
           <label>科目分类</label>
           <select id="editAccCategory" style="width:100%;padding:9px;border:1px solid #DECBB4;border-radius:8px;"></select>
@@ -1462,7 +1462,7 @@
         <label>事由 / 明细 *</label>
         <input id="editAccTitle" />
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <div class="resp-grid-2">
         <div class="edit-field">
           <label>数量（选填）</label>
           <input id="editAccQuantity" type="number" step="0.001" min="0" placeholder="如：123、11.7" />
@@ -1483,7 +1483,7 @@
         <option value="份"></option>
         <option value="次"></option>
       </datalist>
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+      <div class="resp-grid-3">
         <div class="edit-field">
           <label>币种</label>
           <select id="editAccCurrency" onchange="onEditAccCurrencyChange()" style="width:100%;padding:9px;border:1px solid #DECBB4;border-radius:8px;">
@@ -1500,7 +1500,7 @@
           <input id="editAccRate" type="number" step="0.01" min="0.01" />
         </div>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <div class="resp-grid-2">
         <div class="edit-field">
           <label>经手人</label>
           <input id="editAccHandler" />
@@ -1629,9 +1629,9 @@
   <script src="assets/receipt-template.js?v=20261213_10"></script>
   <script src="assets/feie-wifi-guide.js?v=20261213_07"></script>
   <script src="assets/admin-audio.js?v=20261211_03"></script>
-  <script src="assets/admin-orders.js?v=20261213_11"></script>
+  <script src="assets/admin-orders.js?v=20261214_01"></script>
   <script src="assets/admin-menu-lottery.js?v=20261213_02"></script>
-  <script src="assets/admin-members.js?v=20261213_06"></script>
+  <script src="assets/admin-members.js?v=20261214_01"></script>
   <script src="assets/admin-xlsx.js?v=20261212_04"></script>
   <script src="assets/admin-accounting.js?v=20261213_03"></script>
   <script src="assets/admin-operators.js?v=20261212_25"></script>
