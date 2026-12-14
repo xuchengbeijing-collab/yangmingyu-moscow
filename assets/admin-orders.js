@@ -2417,7 +2417,7 @@ function renderDishPieAndRankings(dishStats) {
       <div class="rank-box">
         <div class="rank-box-title">${pencilIcon('flame', true)} 热门前五名（销量最高）</div>
         <div class="table-scroll-x">
-          <table class="stats-table" style="box-shadow:none;border-radius:0;">
+          <table class="stats-table finance-compact-table" style="box-shadow:none;border-radius:0;">
             <thead><tr><th>菜品</th><th>销量</th><th>销售额</th></tr></thead>
             <tbody>${renderRankRows(top5, selectedCount === 0 ? "请先在右上角勾选菜品系列" : "暂无热销记录")}</tbody>
           </table>
@@ -2426,7 +2426,7 @@ function renderDishPieAndRankings(dishStats) {
       <div class="rank-box">
         <div class="rank-box-title cold">${pencilIcon('snowflake', true)} 销量最少前五名（仅在售菜品）</div>
         <div class="table-scroll-x">
-          <table class="stats-table" style="box-shadow:none;border-radius:0;">
+          <table class="stats-table finance-compact-table" style="box-shadow:none;border-radius:0;">
             <thead><tr><th>菜品</th><th>销量</th><th>销售额</th></tr></thead>
             <tbody>${renderRankRows(bottom5, selectedCount === 0 ? "请先在右上角勾选菜品系列" : "暂无在售菜品")}</tbody>
           </table>

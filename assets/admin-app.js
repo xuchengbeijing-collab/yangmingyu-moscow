@@ -308,6 +308,9 @@ async function init() {
   fetchRate();
   archiveAndCleanupOldOrders();
   fetchOrders(true);
+  if (typeof checkAdminMemberOverdraftAlert === "function") {
+    checkAdminMemberOverdraftAlert();
+  }
   if (!pollTimer) pollTimer = setInterval(() => fetchOrders(false), 5000);
   if (!rateTimer) rateTimer = setInterval(checkMoscowRateReminder, 20000);
   scheduleMidnightRefresh();

@@ -34,6 +34,8 @@ const POS_STORAGE_KEY_LISTEN = "pos_listen_enabled";
 const POS_STORAGE_KEY_VIEWED_ONLINE = "pos_viewed_online_orders";
 const POS_STORAGE_KEY_OFFLINE_PERMS = "pos_offline_perms";
 const POS_STORAGE_KEY_AUTO_SYNC_TIME = "ymg_pos_auto_sync_time";
+const POS_STORAGE_KEY_AUTO_SYNC_INTERVAL = "ymg_pos_auto_sync_interval_min";
+const POS_STORAGE_KEY_OFFLINE_MEMBER_DEDUCTS = "ymg_pos_offline_member_deducts_v1";
 const POS_STORAGE_KEY_FEIE_PRINTER = "ymg_pos_feie_printer_v1";
 const POS_STORAGE_KEY_FEIE_PENDING = "ymg_pos_feie_pending_prints_v1";
 const DEBUG_SESSION_KEY = "ymg_debug_authed";
@@ -160,6 +162,10 @@ let autoPrintedOnlineOrderIds = new Set();
 let autoPrintedOnlineDate = "";
 let posOfflinePerms = { ...DEFAULT_POS_OFFLINE_PERMS };
 let posAutoSyncTime = { hour: 22, minute: 30 };
+let posAutoSyncIntervalMin = 60; // 默认每 1 小时自动批量上云（遇网络不佳自动延缓）
+let posAutoSyncPickerMin = 60;
+let posAutoSyncDeferredRetryAt = 0;
+let pendingOfflineMemberDeducts = [];
 let autoSyncPickerHour = 22;
 let autoSyncPickerMinute = 30;
 let autoSyncWheelsBuilt = false;
@@ -238,7 +244,7 @@ function formatLocalDateTime(d = new Date()) {
   return `${datePart} ${hh}:${mm}:${ss}`;
 }
 
-// 持久化同步状态对象（严格遵循断点续传与日结防漏交规范）
+// 持久化同步状态对象（严格遵循断点续传与定时防漏交规范）
 let posSyncState = {
   last_uploaded_order_id: "",
   last_uploaded_at: "",
@@ -246,6 +252,8 @@ let posSyncState = {
   today_date: getLocalTodayDateStr(),
   pending_count: 0,
   last_auto_sync_date: "",
+  last_hourly_sync_at: 0,
+  sync_deferred: false,
   auto_sync_failed: false
 };
 
@@ -278,6 +286,7 @@ function isPosEffectivelyOffline() {
 
 function markPosCloudReachable(reachable) {
   const next = Boolean(reachable);
+  const wasUnreachable = !posCloudReachable;
   if (next) {
     posCloudFailCount = 0;
     posCloudNextRetryAt = 0;
@@ -291,6 +300,22 @@ function markPosCloudReachable(reachable) {
     posCloudReachable = next;
     updateNetworkStatusUI();
     if (typeof updateMemberUI === "function") updateMemberUI();
+    if (typeof updateAutoSyncTimeTipUI === "function") updateAutoSyncTimeTipUI();
+  }
+  // 当云端从不可达恢复为可达且存在延缓/待上传订单或离线会员扣款时，自动补传
+  if (
+    next &&
+    (wasUnreachable || posSyncState.sync_deferred) &&
+    hasCloudAuthSession() &&
+    !isSyncingOrders &&
+    (posSyncState.pending_count > 0 || (typeof getPendingOfflineMemberDeductsCount === "function" && getPendingOfflineMemberDeductsCount() > 0))
+  ) {
+    posAutoSyncDeferredRetryAt = 0;
+    setTimeout(() => {
+      if (!isSyncingOrders && navigator.onLine !== false && posCloudReachable && hasCloudAuthSession()) {
+        syncPendingOrders({ isManual: false, triggerSource: "reconnect" });
+      }
+    }, 1500);
   }
 }
 
@@ -340,11 +365,13 @@ function updateAutoSyncFailStrip() {
   const strip = document.getElementById("posAutoSyncFailStrip");
   const txt = document.getElementById("posAutoSyncFailText");
   if (!strip) return;
-  if (posSyncState.auto_sync_failed && posSyncState.pending_count > 0) {
+  const offlineDeductCnt = typeof getPendingOfflineMemberDeductsCount === "function" ? getPendingOfflineMemberDeductsCount() : 0;
+  const hasPending = posSyncState.pending_count > 0 || offlineDeductCnt > 0;
+  if (posSyncState.auto_sync_failed && hasPending) {
     strip.style.display = "flex";
     if (txt) {
-      const timeTag = typeof getPosAutoSyncTimeLabel === "function" ? getPosAutoSyncTimeLabel() : "22:30";
-      txt.innerHTML = `<svg class="pos-ico" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> ${escHtml(timeTag)} 自动上传未成功：本地仍有 ${posSyncState.pending_count} 笔营业订单尚未备份至云端，请检查网络后点击“立即重传”！`;
+      const deductPart = offlineDeductCnt > 0 ? `（含 ${offlineDeductCnt} 笔离线会员扣款待核销）` : "";
+      txt.innerHTML = `<svg class="pos-ico" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> 自动上云因网络不佳已延缓：本地仍有 ${posSyncState.pending_count} 笔待传订单${escHtml(deductPart)}，网络恢复后将自动补传，也可手动点击「立即重传」。`;
     }
   } else {
     strip.style.display = "none";
@@ -1484,11 +1511,17 @@ async function restorePosDeviceIdentityOnBoot() {
   } catch (e) {}
   let lsMeta = loadPosDeviceMeta();
 
-  const [idbInst, idbCode, idbMeta] = await Promise.all([
+  const [idbInst, idbCode, idbMeta, idbOfflineDeducts] = await Promise.all([
     idbGetMetaValue("instance_id"),
     idbGetMetaValue("device_code"),
-    idbGetMetaValue("device_meta")
+    idbGetMetaValue("device_meta"),
+    idbGetMetaValue("offline_member_deducts")
   ]);
+
+  if ((!pendingOfflineMemberDeducts || !pendingOfflineMemberDeducts.length) && Array.isArray(idbOfflineDeducts) && idbOfflineDeducts.length) {
+    pendingOfflineMemberDeducts = idbOfflineDeducts.filter(x => x && !x.synced && x.order_no && Number(x.member_id) > 0 && Number(x.amount) > 0);
+    try { localStorage.setItem(POS_STORAGE_KEY_OFFLINE_MEMBER_DEDUCTS, JSON.stringify(pendingOfflineMemberDeducts)); } catch (e) {}
+  }
 
   if ((!lsInst || lsInst.length < 8) && typeof idbInst === "string" && idbInst.length >= 8) {
     try { localStorage.setItem(POS_STORAGE_KEY_INSTANCE_ID, idbInst); } catch (e) {}
@@ -1594,10 +1627,11 @@ async function syncPosDeviceWithCloud({
       if (posUrlRequestedDeviceCode) {
         sendDesired = posUrlRequestedDeviceCode;
         sendStrict = true;
-      } else if (meta.source === "provisional" && !meta.cloud_bound) {
+      } else if (meta.source === "provisional" && !meta.cloud_bound && !/^\d{2,4}$/.test(localCode)) {
         const pending = await idbGetPendingOrders().catch(() => []);
         sendDesired = pending.length > 0 ? localCode : null;
       } else {
+        // 已有本机设备码（如 04、01 等数字码或已绑定码）始终作为期望码上报云端，避免被随意刷新
         sendDesired = localCode;
       }
     }
@@ -1905,16 +1939,26 @@ function loadPersistedStates() {
     updatePosSyncMenuButtonUI();
 
     try {
-      const rawSyncTime = localStorage.getItem(POS_STORAGE_KEY_AUTO_SYNC_TIME);
-      if (rawSyncTime) {
-        const parsedTime = JSON.parse(rawSyncTime);
-        const h = Number(parsedTime?.hour);
-        const m = Number(parsedTime?.minute);
-        if (!isNaN(h) && h >= 0 && h <= 23 && !isNaN(m) && m >= 0 && m <= 59) {
-          posAutoSyncTime = { hour: Math.floor(h), minute: Math.floor(m) };
+      const rawSyncInterval = localStorage.getItem(POS_STORAGE_KEY_AUTO_SYNC_INTERVAL);
+      if (rawSyncInterval !== null && rawSyncInterval !== "") {
+        const iv = Math.floor(Number(rawSyncInterval));
+        if ([30, 60, 120, 180].includes(iv)) {
+          posAutoSyncIntervalMin = iv;
+          posAutoSyncPickerMin = iv;
         }
       }
     } catch (e) {}
+
+    try {
+      const rawOfflineDeducts = localStorage.getItem(POS_STORAGE_KEY_OFFLINE_MEMBER_DEDUCTS);
+      if (rawOfflineDeducts) {
+        const parsedDeducts = JSON.parse(rawOfflineDeducts);
+        if (Array.isArray(parsedDeducts)) {
+          pendingOfflineMemberDeducts = parsedDeducts.filter(x => x && !x.synced && x.order_no && Number(x.member_id) > 0 && Number(x.amount) > 0);
+        }
+      }
+    } catch (e) {}
+
     updateAutoSyncTimeTipUI();
   } catch (e) {
     console.warn("读取本地缓存出错:", e);
@@ -1929,23 +1973,255 @@ function saveSyncState() {
   updateAutoSyncFailStrip();
 }
 
+// ================= 3.2 离线会员卡扣款本地队列（方案 A：仅限未开启线上支付会员） & 触控无键盘刷新 =================
+function savePendingOfflineMemberDeducts() {
+  const clean = (Array.isArray(pendingOfflineMemberDeducts) ? pendingOfflineMemberDeducts : [])
+    .filter(x => x && !x.synced && x.order_no && Number(x.member_id) > 0 && Number(x.amount) > 0);
+  pendingOfflineMemberDeducts = clean;
+  try {
+    localStorage.setItem(POS_STORAGE_KEY_OFFLINE_MEMBER_DEDUCTS, JSON.stringify(clean));
+  } catch (e) {}
+  idbSetMetaValue("offline_member_deducts", clean);
+  updateTopSyncStatusUI();
+  updateAutoSyncFailStrip();
+  updateAutoSyncTimeTipUI();
+}
+
+function getPendingOfflineMemberDeductsCount() {
+  return (Array.isArray(pendingOfflineMemberDeducts) ? pendingOfflineMemberDeducts : [])
+    .filter(x => x && !x.synced && Number(x.amount) > 0).length;
+}
+
+function getPendingOfflineDeductSumForMember(memberId, excludeOrderNo = "") {
+  const mid = Number(memberId || 0);
+  if (!mid) return 0;
+  const ex = String(excludeOrderNo || "").trim();
+  const sum = (Array.isArray(pendingOfflineMemberDeducts) ? pendingOfflineMemberDeducts : [])
+    .filter(x => x && !x.synced && Number(x.member_id) === mid && (!ex || String(x.order_no || "") !== ex))
+    .reduce((acc, x) => acc + Math.max(0, Number(x.amount || 0)), 0);
+  return Number(sum.toFixed(2));
+}
+
+function getMemberLocalAvailableBalance(member, excludeOrderNo = "") {
+  if (!member) return 0;
+  const baseBal = Number(member.balance || 0);
+  const pending = getPendingOfflineDeductSumForMember(member.id, excludeOrderNo);
+  return Number(Math.max(0, baseBal - pending).toFixed(2));
+}
+
+function canMemberDeductOffline(member) {
+  if (!member || !Number(member.id)) {
+    return { ok: false, reason: "请先选择需要扣款的会员" };
+  }
+  if (String(member.status || "active") !== "active") {
+    return { ok: false, reason: "该会员卡已冻结，离线模式不可扣款，请改用现付/刷卡/转账" };
+  }
+  if (member.online_pay_enabled === true) {
+    return { ok: false, reason: "该会员已开启线上支付，为防线下/线上同时扣卡透支，断网时不可扣卡，请改用现付/刷卡/转账（仍享会员折扣）" };
+  }
+  if (member.require_frontdesk_confirm === true) {
+    return { ok: false, reason: "该会员开启了手机确认扣款，断网时无法发送手机确认，请改用现付/刷卡/转账" };
+  }
+  return { ok: true, reason: "" };
+}
+
+function recordOfflineMemberDeduct({ order_no, member_id, member_name, amount, payment_method, is_test, created_at }) {
+  const no = String(order_no || "").trim();
+  const mid = Number(member_id || 0);
+  const amt = Number(Number(amount || 0).toFixed(2));
+  if (!no || !mid || amt <= 0) return false;
+  pendingOfflineMemberDeducts = (pendingOfflineMemberDeducts || []).filter(x => String(x.order_no || "") !== no);
+  pendingOfflineMemberDeducts.push({
+    order_no: no,
+    member_id: mid,
+    member_name: String(member_name || ""),
+    amount: amt,
+    payment_method: String(payment_method || "会员余额(离线补扣)"),
+    note: "POS断网本地扣卡·联网补扣",
+    is_test: Boolean(is_test),
+    operator_email: (authSession && authSession.email) || "",
+    created_at: created_at || new Date().toISOString(),
+    synced: false
+  });
+  savePendingOfflineMemberDeducts();
+  return true;
+}
+
+function removeOfflineMemberDeductByOrderNo(orderNo) {
+  const no = String(orderNo || "").trim();
+  if (!no) return false;
+  const before = (pendingOfflineMemberDeducts || []).length;
+  pendingOfflineMemberDeducts = (pendingOfflineMemberDeducts || []).filter(x => String(x.order_no || "") !== no);
+  if (pendingOfflineMemberDeducts.length !== before) {
+    savePendingOfflineMemberDeducts();
+    return true;
+  }
+  return false;
+}
+
+async function idbMarkOrdersOfflineDeductSynced(orderNos) {
+  if (!orderNos || !orderNos.length) return true;
+  const db = await ensureIdbReady();
+  if (!db) return true;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE_ORDERS, "readwrite");
+      const store = tx.objectStore(IDB_STORE_ORDERS);
+      const nowIso = new Date().toISOString();
+      orderNos.forEach(no => {
+        const getReq = store.get(no);
+        getReq.onsuccess = () => {
+          const rec = getReq.result;
+          if (rec && rec.member_deduct_offline) {
+            rec.member_deduct_synced = true;
+            rec.member_deduct_synced_at = nowIso;
+            store.put(rec);
+          }
+        };
+      });
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    } catch (e) {
+      resolve(false);
+    }
+  });
+}
+
+async function syncPendingOfflineMemberDeducts({ silent = true } = {}) {
+  const unsynced = (pendingOfflineMemberDeducts || []).filter(x => x && !x.synced && x.order_no && Number(x.member_id) > 0 && Number(x.amount) > 0);
+  if (!unsynced.length) {
+    return { ok: true, syncedCount: 0, overdraftCount: 0, overdraftItems: [] };
+  }
+  if (navigator.onLine === false || !hasCloudAuthSession()) {
+    return { ok: false, skipped: true, syncedCount: 0, overdraftCount: 0, overdraftItems: [] };
+  }
+  try {
+    const res = await authFetch(`${SUPABASE_URL}/rpc/pos_sync_offline_member_deducts`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({ p_deducts: unsynced }),
+      timeoutMs: 12000
+    });
+    if (res.status === 404) {
+      const errMsg = "数据库尚未执行 v52 离线会员补扣升级脚本，暂无法核销离线会员扣款";
+      if (!silent) showPosToast(errMsg, "warn", 4600);
+      return { ok: false, unmigrated: true, error: errMsg, syncedCount: 0, overdraftCount: 0, overdraftItems: [] };
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data || data.ok === false) {
+      const errMsg = (data && (data.message || data.error)) || `离线会员补扣失败 (HTTP ${res.status})`;
+      if (!silent) showPosToast(errMsg, "warn", 4200);
+      return { ok: false, error: errMsg, syncedCount: 0, overdraftCount: 0, overdraftItems: [] };
+    }
+    const confirmedNos = Array.isArray(data.synced_order_nos)
+      ? data.synced_order_nos.map(x => String(x || "").trim()).filter(Boolean)
+      : [];
+    const failedCount = Number(data.failed_count || 0);
+    if (failedCount > 0) {
+      const failedMsgs = (Array.isArray(data.results) ? data.results : [])
+        .filter(r => r && r.ok === false)
+        .map(r => `${r.order_no || ""}:${r.message || r.error || "失败"}`)
+        .join("；");
+      console.warn("离线会员补扣部分失败:", failedMsgs);
+      if (!silent) showPosToast(`部分离线扣款未入账（${failedCount} 笔）：${failedMsgs}`, "warn", 5200);
+    }
+    if (confirmedNos.length > 0) {
+      const doneSet = new Set(confirmedNos);
+      pendingOfflineMemberDeducts = (pendingOfflineMemberDeducts || []).filter(x => !doneSet.has(String(x.order_no || "").trim()));
+      savePendingOfflineMemberDeducts();
+      await idbMarkOrdersOfflineDeductSynced(confirmedNos);
+      await refreshMembersCache(false).catch(() => {});
+    }
+    const overdraftItems = Array.isArray(data.overdraft_items) ? data.overdraft_items : [];
+    const overdraftCount = Number(data.overdraft_count || overdraftItems.length || 0);
+    const serverSyncedCount = Number(data.synced_count || confirmedNos.length || 0);
+    if (overdraftCount > 0) {
+      const names = overdraftItems.map(it => `${it.member_name || "#" + it.member_id}(余 ${it.balance_after}₽)`).join("、");
+      showPosToast(`注意：${overdraftCount} 笔离线会员补扣发生余额透支（${names}），已按账目优先落账并在后台标红提醒`, "warn", 7000);
+    } else if (serverSyncedCount > 0 && !silent) {
+      showPosToast(`已核销 ${serverSyncedCount} 笔离线会员扣款并同步最新余额`, "success", 3200);
+    }
+    return {
+      ok: true,
+      syncedCount: confirmedNos.length,
+      failedCount,
+      overdraftCount,
+      overdraftItems
+    };
+  } catch (e) {
+    const errMsg = (e && e.message) || "离线会员补扣网络异常";
+    if (!silent) showPosToast(errMsg, "warn", 3800);
+    return { ok: false, error: errMsg, syncedCount: 0, overdraftCount: 0, overdraftItems: [] };
+  }
+}
+
+// 无键盘触控屏安全刷新（检查新版 SW 并清理静态壳缓存，绝不删除 IndexedDB 订单与本地登录态）
+async function forceRefreshPosApp() {
+  if (currentCart.length > 0) {
+    const okCart = window.confirm(
+      `当前点单台还有 ${currentCart.length} 道未结账菜品，刷新界面会清空点单台（已结账待上传订单、挂单与登录状态会完整保留）。确定刷新吗？`
+    );
+    if (!okCart) return;
+  }
+  const btn = document.getElementById("btnPosForceRefresh");
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<svg class="pos-ico" viewBox="0 0 24 24"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg><span>刷新中...</span>`;
+  }
+  try {
+    if (navigator.onLine !== false) {
+      // 1) 触发 Service Worker 更新
+      if ("serviceWorker" in navigator) {
+        try {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg) {
+            await reg.update().catch(() => {});
+            if (reg.waiting) {
+              try { reg.waiting.postMessage({ type: "SKIP_WAITING" }); } catch (e) {}
+            }
+          }
+        } catch (e) {}
+      }
+      // 2) 仅清理静态壳 CacheStorage（绝不动 IndexedDB 账单库和 localStorage）
+      if (typeof caches !== "undefined" && typeof caches.keys === "function") {
+        try {
+          const keys = await caches.keys();
+          await Promise.all(
+            keys.filter(k => k.startsWith("cod8-pos-shell-")).map(k => caches.delete(k))
+          );
+        } catch (e) {}
+      }
+    }
+    window.__POS_INTENTIONAL_RELOAD__ = true;
+    // 保留 ?dev= 等已有参数并刷新页面
+    window.location.reload();
+  } catch (e) {
+    window.__POS_INTENTIONAL_RELOAD__ = true;
+    window.location.reload();
+  }
+}
+
 function updateTopSyncStatusUI() {
   const badge = document.getElementById("posSyncStatus");
   if (!badge) return;
+  const offlineDeductCnt = getPendingOfflineMemberDeductsCount();
+  const deductTag = offlineDeductCnt > 0 ? ` · ${offlineDeductCnt} 离线扣卡` : "";
   if (!hasPosCapability("local_orders_view")) {
     badge.className = "pos-tag pos-tag-btn pos-auth-locked";
     badge.style.color = "#94A3B8";
     badge.style.borderColor = "rgba(148,163,184,0.35)";
-    badge.textContent = posSyncState.pending_count > 0
-      ? `● 待登录 (${posSyncState.pending_count} 待上传)`
+    badge.textContent = (posSyncState.pending_count > 0 || offlineDeductCnt > 0)
+      ? `● 待登录 (${posSyncState.pending_count} 待上传${deductTag})`
       : `● 未登录`;
     return;
   }
-  if (posSyncState.pending_count > 0 || posSyncState.has_pending_orders) {
+  if (posSyncState.pending_count > 0 || posSyncState.has_pending_orders || offlineDeductCnt > 0) {
     badge.className = "pos-tag pos-tag-btn";
     badge.style.color = "#F59E0B";
     badge.style.borderColor = "rgba(245,158,11,0.45)";
-    badge.textContent = `● 未上传 (${posSyncState.pending_count} 单)`;
+    badge.textContent = posSyncState.pending_count > 0
+      ? `● 未上传 (${posSyncState.pending_count} 单${deductTag})`
+      : `● 待核销 (${offlineDeductCnt} 笔离线扣卡)`;
   } else {
     badge.className = "pos-tag pos-tag-btn online";
     badge.style.color = "#4ADE80";
@@ -4702,24 +4978,39 @@ function updateMemberUI() {
   }
   if (activeMember) {
     const effBal = getEffectiveMemberBalanceForCheckout();
+    const pendingOffSum = getPendingOfflineDeductSumForMember(activeMember.id);
     const dbgMemberTag = isPosDebugMember(activeMember) ? " [调试会员·不计营收]" : "";
+    const pendingTag = pendingOffSum > 0 ? ` (含离线待核销 -${formatPosAmount(pendingOffSum)} ₽)` : "";
     const hasBoost = recheckoutState && recheckoutState.originalOrder &&
       Number(recheckoutState.originalOrder.member_id || 0) === Number(activeMember.id) &&
       Number(recheckoutState.origMemVerifiedPaid || 0) > 0;
+    const offlineElig = canMemberDeductOffline(activeMember);
     if (chkInfo) {
       chkInfo.textContent = hasBoost
-        ? `${activeMember.name}${dbgMemberTag} (${activeMember.phone}) 卡余额: ${activeMember.balance} ₽ (含原单可退 ${formatPosAmount(recheckoutState.origMemVerifiedPaid)} ₽ → 可用 ${formatPosAmount(effBal)} ₽)`
-        : `${activeMember.name}${dbgMemberTag} (${activeMember.phone}) 余额: ${activeMember.balance} ₽`;
+        ? `${activeMember.name}${dbgMemberTag} (${activeMember.phone}) 可用余额: ${formatPosAmount(effBal)} ₽ (含原单可退 ${formatPosAmount(recheckoutState.origMemVerifiedPaid)} ₽)${pendingTag}`
+        : `${activeMember.name}${dbgMemberTag} (${activeMember.phone}) 可用余额: ${formatPosAmount(effBal)} ₽${pendingTag}`;
     }
     if (chkBalDesc) {
-      chkBalDesc.textContent = isOffline
-        ? (isPosOfflineAuthSession() && navigator.onLine !== false ? "离线登录（需联网验证后扣余额）" : "离线模式（可享折扣，不可扣余额）")
-        : (hasBoost ? `可用: ${formatPosAmount(effBal)} ₽` : `余额: ${activeMember.balance} ₽`);
+      if (isOffline) {
+        if (offlineElig.ok) {
+          chkBalDesc.textContent = `离线扣卡可用: ${formatPosAmount(effBal)} ₽`;
+        } else if (activeMember.online_pay_enabled === true) {
+          chkBalDesc.textContent = "已开线上支付 · 离线不可扣卡";
+        } else if (activeMember.status !== "active") {
+          chkBalDesc.textContent = "会员已冻结 · 不可扣卡";
+        } else {
+          chkBalDesc.textContent = "需手机确认 · 离线不可扣卡";
+        }
+      } else {
+        chkBalDesc.textContent = hasBoost
+          ? `可用: ${formatPosAmount(effBal)} ₽`
+          : `可用: ${formatPosAmount(effBal)} ₽`;
+      }
     }
     if (switchBtn) switchBtn.style.display = "inline-flex";
   } else {
     if (chkInfo) chkInfo.textContent = "散客（无会员折扣）";
-    if (chkBalDesc) chkBalDesc.textContent = isOffline ? "离线模式（可查折扣，仅享现付）" : "未绑定会员";
+    if (chkBalDesc) chkBalDesc.textContent = isOffline ? "离线可选未开线上支付会员" : "未绑定会员";
     if (switchBtn) switchBtn.style.display = "none";
   }
   const chkModal = document.getElementById("checkoutModal");
@@ -5642,14 +5933,23 @@ function parseOriginalOrderPaymentLegs(order) {
 
 function getEffectiveMemberBalanceForCheckout() {
   if (!activeMember) return 0;
-  const baseBal = Math.max(0, Number(activeMember.balance || 0));
+  const origOrder = recheckoutState && recheckoutState.originalOrder ? recheckoutState.originalOrder : null;
+  const isRecheckoutSameMemOffline = Boolean(
+    origOrder &&
+    !origOrder.synced &&
+    origOrder.member_deduct_offline &&
+    !origOrder.member_deduct_synced &&
+    Number(origOrder.member_id || 0) === Number(activeMember.id)
+  );
+  // 若正在反结账同一位会员尚未同步的离线扣卡单，排除原单自身的本地待扣款避免重复扣除
+  const baseBal = getMemberLocalAvailableBalance(activeMember, isRecheckoutSameMemOffline ? origOrder.order_no : "");
   if (
-    recheckoutState &&
-    recheckoutState.originalOrder &&
+    !isRecheckoutSameMemOffline &&
+    origOrder &&
     recheckoutState.memberVerifyDone &&
     !recheckoutState.memberVerifyError &&
-    Number(recheckoutState.originalOrder.member_id || 0) > 0 &&
-    Number(recheckoutState.originalOrder.member_id) === Number(activeMember.id)
+    Number(origOrder.member_id || 0) > 0 &&
+    Number(origOrder.member_id) === Number(activeMember.id)
   ) {
     return Number((baseBal + Math.max(0, Number(recheckoutState.origMemVerifiedPaid || 0))).toFixed(2));
   }
@@ -5666,6 +5966,23 @@ async function verifyRecheckoutOriginalMemberPayment() {
     recheckoutState.memberVerifyDone = true;
     recheckoutState.memberVerifyError = "";
     recheckoutState.origMemVerifiedPaid = 0;
+    renderRecheckoutCheckoutPanel();
+    updateConfirmPayButtonUI();
+    return;
+  }
+
+  // 若原单是尚未上传/核销的本地离线扣卡单，直接本地核验，无需强制联网
+  if (!orig.synced && orig.member_deduct_offline && !orig.member_deduct_synced) {
+    const localMemPaid = Math.max(0, Number(orig.member_deduct_amount || 0));
+    recheckoutState.memberVerifyDone = true;
+    recheckoutState.memberVerifyError = "";
+    recheckoutState.origMemVerifiedPaid = localMemPaid;
+    memLegs.forEach(l => {
+      l.amountRub = localMemPaid;
+      l.amountOrig = localMemPaid;
+      l.status = localMemPaid > 0 ? "paid" : "unpaid";
+      l.verifyNote = "本地离线扣卡（尚未上云，可直接本地修改/撤销）";
+    });
     renderRecheckoutCheckoutPanel();
     updateConfirmPayButtonUI();
     return;
@@ -6012,7 +6329,13 @@ function openCheckoutModal() {
   splitSubMethod = "cash";
   updateMemberUI();
 
-  if (canMem && activeMember && !isPosEffectivelyOffline() && hasCloudAuthSession()) {
+  const isOfflineNow = isPosEffectivelyOffline() || isPosOfflineAuthSession();
+  const canAutoMember = Boolean(
+    canMem &&
+    activeMember &&
+    (!isOfflineNow || canMemberDeductOffline(activeMember).ok)
+  );
+  if (canAutoMember) {
     selectPayMethod("member");
   } else {
     selectPayMethod("cash");
@@ -6098,12 +6421,16 @@ function updateConfirmPayButtonUI() {
   }
 
   btn.disabled = false;
-  if (checkoutPayMethod === "member" && activeMember && Number(activeMember.balance || 0) < payable) {
+  const effBalNow = getEffectiveMemberBalanceForCheckout();
+  const isOfflineMemNow = isPosEffectivelyOffline() || isPosOfflineAuthSession();
+  if (checkoutPayMethod === "member" && activeMember && effBalNow < payable) {
     btn.innerHTML = `进入方案 A 组合结账 →`;
   } else if (isPosRmbMethod(checkoutPayMethod)) {
     const meta = POS_PAY_METHOD_META[checkoutPayMethod] || POS_PAY_METHOD_META.wechat;
     const rmbAmt = convertRubToRmb(payable);
     btn.innerHTML = `${meta.btnText} (¥ <span id="btnPaySum">${formatPosAmount(rmbAmt)}</span>)`;
+  } else if (checkoutPayMethod === "member" && isOfflineMemNow) {
+    btn.innerHTML = `确认离线会员扣款 (₽ <span id="btnPaySum">${formatPosAmount(payable)}</span>)`;
   } else {
     const meta = POS_PAY_METHOD_META[checkoutPayMethod] || POS_PAY_METHOD_META.member;
     btn.innerHTML = `${meta.btnText} (₽ <span id="btnPaySum">${formatPosAmount(payable)}</span>)`;
@@ -6184,12 +6511,13 @@ function selectPayMethod(method) {
   if (method === "member" && !requirePosCapability("members_lookup_consume", "会员卡余额扣款")) {
     method = "cash";
   }
-  if ((method === "member" || method === "split") && (isPosEffectivelyOffline() || isPosOfflineAuthSession())) {
-    const msg = isPosOfflineAuthSession() && navigator.onLine !== false
-      ? "当前为离线登录会话，会员扣余额请先点击右上角收银员联网验证，或改用现金 / 刷卡 / 转账（仍享会员折扣）"
-      : "当前处于离线状态，不可核销会员卡余额，请改用现金 / 刷卡 / 转账（仍享受会员折扣）";
-    showPosToast(msg, "warn", 3600);
-    method = "cash";
+  const isOfflineMode = isPosEffectivelyOffline() || isPosOfflineAuthSession();
+  if ((method === "member" || method === "split") && isOfflineMode && activeMember) {
+    const elig = canMemberDeductOffline(activeMember);
+    if (!elig.ok) {
+      showPosToast(elig.reason, "warn", 4200);
+      method = "cash";
+    }
   }
   checkoutPayMethod = method;
   document.querySelectorAll(".pay-method-btn").forEach(btn => {
@@ -6199,6 +6527,8 @@ function selectPayMethod(method) {
   const payable = Number(document.getElementById("posSumPayable").textContent) || 0;
   const sufficientBox = document.getElementById("memberSufficientBox");
   const insufficientBox = document.getElementById("memberInsufficientBox");
+  const offlineTipBox = document.getElementById("memberOfflineDeductTip");
+  const rechBtn = document.getElementById("btnInsufficientRechargeEntry");
   const cashBox = document.getElementById("cashCalcBox");
   const rmbBox = document.getElementById("rmbConvertBox");
 
@@ -6208,9 +6538,16 @@ function selectPayMethod(method) {
     if (!activeMember) {
       if (sufficientBox) sufficientBox.style.display = "none";
       if (insufficientBox) insufficientBox.style.display = "none";
+      if (offlineTipBox) offlineTipBox.style.display = "none";
       pendingMemberPaySelect = true;
       openMemberSearchModal();
       return;
+    }
+    if (offlineTipBox) {
+      offlineTipBox.style.display = isOfflineMode ? "block" : "none";
+    }
+    if (rechBtn) {
+      rechBtn.style.display = isOfflineMode ? "none" : "";
     }
     const bal = getEffectiveMemberBalanceForCheckout();
     if (bal < payable) {
@@ -6233,16 +6570,19 @@ function selectPayMethod(method) {
   } else if (method === "cash") {
     if (sufficientBox) sufficientBox.style.display = "none";
     if (insufficientBox) insufficientBox.style.display = "none";
+    if (offlineTipBox) offlineTipBox.style.display = "none";
     if (rmbBox) rmbBox.style.display = "none";
     renderCashCalculatorBox();
   } else if (isPosRmbMethod(method)) {
     if (sufficientBox) sufficientBox.style.display = "none";
     if (insufficientBox) insufficientBox.style.display = "none";
+    if (offlineTipBox) offlineTipBox.style.display = "none";
     if (cashBox) cashBox.style.display = "none";
     renderRmbConvertBox(method);
   } else {
     if (sufficientBox) sufficientBox.style.display = "none";
     if (insufficientBox) insufficientBox.style.display = "none";
+    if (offlineTipBox) offlineTipBox.style.display = "none";
     if (cashBox) cashBox.style.display = "none";
     if (rmbBox) rmbBox.style.display = "none";
   }
@@ -7090,12 +7430,14 @@ async function executeCheckoutOrder() {
     let orderNo = allocOrderNo();
     let finalPayMethodStr = checkoutPayMethod;
     let memberDeductedAmt = 0;
+    let memberDeductOfflineFlag = false;
     let payCurrency = "RUB";
     let paidAmountCny = null;
     let appliedFxRate = null;
-    let updatedMemberBalanceAfter = activeMember ? Number(activeMember.balance || 0) : null;
+    let updatedMemberBalanceAfter = activeMember ? getEffectiveMemberBalanceForCheckout() : null;
     let recheckoutSettlementSummary = "";
     let recheckoutItemDiff = null;
+    const isOfflineCheckoutMode = isPosEffectivelyOffline() || isPosOfflineAuthSession();
 
     if (isRecheckout && rcSt) {
       // 反结账 v2：根据双轨核算构建支付方式与财务字段
@@ -7106,16 +7448,13 @@ async function executeCheckoutOrder() {
       paidAmountCny = payRec.paidAmountCny;
       appliedFxRate = payRec.appliedFxRate;
 
-      const needsMemberCloudSettlement = Boolean(
-        (rcSt.hasOrigMem && rcSt.origMemVerifiedPaid > 0) || memberDeductedAmt > 0
+      const isOrigUnsyncedOfflineMem = Boolean(
+        origOrder && !origOrder.synced && origOrder.member_deduct_offline && !origOrder.member_deduct_synced
       );
-      if (needsMemberCloudSettlement) {
-        if (!requirePosCapability("members_lookup_consume", "会员反结账结算")) return;
-        if (isPosEffectivelyOffline() || isPosOfflineAuthSession()) {
-          alert("反结账涉及会员余额退回或扣款，必须联网在线执行原子结算。");
-          return;
-        }
-      }
+      const needsMemberCloudSettlement = Boolean(
+        !isOrigUnsyncedOfflineMem &&
+        ((rcSt.hasOrigMem && rcSt.origMemVerifiedPaid > 0) || memberDeductedAmt > 0)
+      );
 
       // 构建反结账结算摘要（供审计 note 与小票打印使用）
       const deltaDesc = rcSt.mode === "collect"
@@ -7126,78 +7465,154 @@ async function executeCheckoutOrder() {
       recheckoutSettlementSummary = `原${formatPosAmount(rcSt.origTotal)}₽→新${formatPosAmount(finalPayable)}₽ | 原已收非会员${formatPosAmount(rcSt.origNonMemPaid)}₽ | ${deltaDesc}`;
       recheckoutItemDiff = computeRecheckoutItemDiff(recheckoutState.origItems || origOrder.items || [], currentCart);
 
-      // 若是未上云本地单且涉及会员余额变动，先在云端单事务内原子完成“退原会员 + 扣新会员”
-      if (!isSyncedRecheckout && needsMemberCloudSettlement) {
-        const memRes = await authFetch(`${SUPABASE_URL}/rpc/pos_recheckout_settle_member_only`, {
-          method: "POST",
-          headers: HEADERS,
-          body: JSON.stringify({
-            p_order_no: orderNo,
-            p_orig_member_id: rcSt.origMemberId || null,
-            p_new_member_id: activeMember ? Number(activeMember.id) : null,
-            p_new_deduct_amount: memberDeductedAmt,
-            p_reason: `POS反结账(${getCurrentCashierDisplayName()})`
-          }),
-          timeoutMs: 12000
-        });
-        const memData = await memRes.json().catch(() => ({}));
-        if (!memRes.ok || !memData || memData.ok === false) {
-          const errMsg = (memData && (memData.message || memData.error)) || `HTTP ${memRes.status}`;
-          alert(`反结账会员原子结算失败（已回滚）：${errMsg}`);
+      if (isOrigUnsyncedOfflineMem) {
+        // 原单是尚未上云核销的离线扣卡单：先移除旧本地待扣记录，再按当前在线/离线状态处理新扣款
+        if (memberDeductedAmt > 0) {
+          if (!requirePosCapability("members_lookup_consume", "会员反结账结算")) return;
+          if (isOfflineCheckoutMode) {
+            const elig = canMemberDeductOffline(activeMember);
+            if (!elig.ok) {
+              alert(elig.reason);
+              return;
+            }
+            const availBefore = getMemberLocalAvailableBalance(activeMember, orderNo);
+            removeOfflineMemberDeductByOrderNo(orderNo);
+            recordOfflineMemberDeduct({
+              order_no: orderNo,
+              member_id: activeMember.id,
+              member_name: activeMember.name,
+              amount: memberDeductedAmt,
+              payment_method: finalPayMethodStr,
+              is_test: Boolean(origOrder.is_test) || isPosDebugMember(activeMember),
+              created_at: origOrder.created_at
+            });
+            memberDeductOfflineFlag = true;
+            updatedMemberBalanceAfter = Number((availBefore - memberDeductedAmt).toFixed(2));
+          } else {
+            removeOfflineMemberDeductByOrderNo(orderNo);
+            const ok = await callMemberDeductRPC(activeMember.id, memberDeductedAmt, orderNo);
+            if (!ok) {
+              // 恢复旧离线扣款记录避免丢账
+              if (Number(origOrder.member_deduct_amount || 0) > 0 && origOrder.member_id) {
+                recordOfflineMemberDeduct({
+                  order_no: orderNo,
+                  member_id: origOrder.member_id,
+                  member_name: origOrder.member_name,
+                  amount: origOrder.member_deduct_amount,
+                  payment_method: origOrder.payment_method,
+                  is_test: Boolean(origOrder.is_test),
+                  created_at: origOrder.created_at
+                });
+              }
+              return;
+            }
+            updatedMemberBalanceAfter = activeMember ? Number(activeMember.balance || 0) : null;
+          }
+        } else {
+          removeOfflineMemberDeductByOrderNo(orderNo);
+        }
+      } else if (needsMemberCloudSettlement) {
+        if (!requirePosCapability("members_lookup_consume", "会员反结账结算")) return;
+        if (isOfflineCheckoutMode) {
+          alert("原单已涉及云端会员实扣或本次需云端结算，请恢复网络并使用在线账号后再反结账。");
           return;
         }
-        if (memData.new_member_balance !== null && memData.new_member_balance !== undefined) {
-          updatedMemberBalanceAfter = Number(memData.new_member_balance);
-          if (activeMember) activeMember.balance = updatedMemberBalanceAfter;
+        // 若是未上云本地单且涉及会员余额变动，先在云端单事务内原子完成“退原会员 + 扣新会员”
+        if (!isSyncedRecheckout) {
+          const memRes = await authFetch(`${SUPABASE_URL}/rpc/pos_recheckout_settle_member_only`, {
+            method: "POST",
+            headers: HEADERS,
+            body: JSON.stringify({
+              p_order_no: orderNo,
+              p_orig_member_id: rcSt.origMemberId || null,
+              p_new_member_id: activeMember ? Number(activeMember.id) : null,
+              p_new_deduct_amount: memberDeductedAmt,
+              p_reason: `POS反结账(${getCurrentCashierDisplayName()})`
+            }),
+            timeoutMs: 12000
+          });
+          const memData = await memRes.json().catch(() => ({}));
+          if (!memRes.ok || !memData || memData.ok === false) {
+            const errMsg = (memData && (memData.message || memData.error)) || `HTTP ${memRes.status}`;
+            alert(`反结账会员原子结算失败（已回滚）：${errMsg}`);
+            return;
+          }
+          if (memData.new_member_balance !== null && memData.new_member_balance !== undefined) {
+            updatedMemberBalanceAfter = Number(memData.new_member_balance);
+            if (activeMember) activeMember.balance = updatedMemberBalanceAfter;
+          }
+          await refreshMembersCache(false);
         }
-        await refreshMembersCache(false);
       }
     } else if (checkoutPayMethod === "member") {
-      if (!activeMember || Number(activeMember.balance || 0) < finalPayable) {
+      const effBalNow = getEffectiveMemberBalanceForCheckout();
+      if (!activeMember || effBalNow < finalPayable) {
         openSplitCheckoutModal();
         return;
       }
       if (!requirePosCapability("members_lookup_consume", "会员消费扣款")) return;
-      if (isPosEffectivelyOffline()) {
-        alert("当前处于离线状态，会员卡余额扣款必须联网实时核销以防超扣/双花。\n请改用「现金 / 刷卡 / 转账 / 微信 / 支付宝」结账（仍可享会员折扣）。");
-        return;
+      if (isOfflineCheckoutMode) {
+        const elig = canMemberDeductOffline(activeMember);
+        if (!elig.ok) {
+          alert(elig.reason);
+          return;
+        }
+        recordOfflineMemberDeduct({
+          order_no: orderNo,
+          member_id: activeMember.id,
+          member_name: activeMember.name,
+          amount: finalPayable,
+          payment_method: "会员余额(离线补扣)",
+          is_test: Boolean(isPosDebugMode) || isPosDebugMember(activeMember),
+          created_at: new Date().toISOString()
+        });
+        memberDeductedAmt = finalPayable;
+        memberDeductOfflineFlag = true;
+        updatedMemberBalanceAfter = Number((effBalNow - finalPayable).toFixed(2));
+        finalPayMethodStr = "会员卡余额";
+      } else {
+        const ok = await callMemberDeductRPC(activeMember.id, finalPayable, orderNo);
+        if (!ok) return;
+        memberDeductedAmt = finalPayable;
+        updatedMemberBalanceAfter = activeMember ? Number(activeMember.balance || 0) : null;
+        finalPayMethodStr = "会员卡余额";
       }
-      if (isPosOfflineAuthSession()) {
-        alert("当前为离线登录会话，会员卡余额扣款需要先联网验证身份。\n请点击右上角收银员重新输入密码验证，或改用现付/刷卡/转账结账（仍可享会员折扣）。");
-        openPosLoginModal(false);
-        return;
-      }
-      const ok = await callMemberDeductRPC(activeMember.id, finalPayable, orderNo);
-      if (!ok) return;
-      memberDeductedAmt = finalPayable;
-      updatedMemberBalanceAfter = activeMember ? Number(activeMember.balance || 0) : null;
-      finalPayMethodStr = "会员卡余额";
     } else if (checkoutPayMethod === "split") {
       if (!activeMember) {
         alert("请先绑定会员再使用组合支付");
         return;
       }
-      const memberDeductAmt = Math.min(finalPayable, Math.max(0, Number(activeMember.balance || 0)));
+      const effBalNow = getEffectiveMemberBalanceForCheckout();
+      const memberDeductAmt = Math.min(finalPayable, Math.max(0, effBalNow));
       const subMethodLabel = (POS_PAY_METHOD_META[splitSubMethod] || { label: "卢布转账" }).label;
       const diff = Math.max(0, Number((finalPayable - memberDeductAmt).toFixed(2)));
 
       if (memberDeductAmt > 0) {
         if (!requirePosCapability("members_lookup_consume", "会员消费扣款")) return;
-        if (isPosEffectivelyOffline()) {
-          alert("当前处于离线状态，组合支付中的会员余额部分必须联网实时核销。\n请改用现付/刷卡/转账全额结账（仍可享会员折扣）。");
-          return;
+        if (isOfflineCheckoutMode) {
+          const elig = canMemberDeductOffline(activeMember);
+          if (!elig.ok) {
+            alert(elig.reason);
+            return;
+          }
+          recordOfflineMemberDeduct({
+            order_no: orderNo,
+            member_id: activeMember.id,
+            member_name: activeMember.name,
+            amount: memberDeductAmt,
+            payment_method: "组合支付-会员余额(离线补扣)",
+            is_test: Boolean(isPosDebugMode) || isPosDebugMember(activeMember),
+            created_at: new Date().toISOString()
+          });
+          memberDeductedAmt = memberDeductAmt;
+          memberDeductOfflineFlag = true;
+          updatedMemberBalanceAfter = Number((effBalNow - memberDeductAmt).toFixed(2));
+        } else {
+          const ok = await callMemberDeductRPC(activeMember.id, memberDeductAmt, orderNo);
+          if (!ok) return;
+          memberDeductedAmt = memberDeductAmt;
+          updatedMemberBalanceAfter = activeMember ? Number(activeMember.balance || 0) : null;
         }
-        if (isPosOfflineAuthSession()) {
-          alert("当前为离线登录会话，会员卡余额扣款需要先联网验证身份。");
-          openPosLoginModal(false);
-          return;
-        }
-      }
-      if (memberDeductAmt > 0) {
-        const ok = await callMemberDeductRPC(activeMember.id, memberDeductAmt, orderNo);
-        if (!ok) return;
-        memberDeductedAmt = memberDeductAmt;
-        updatedMemberBalanceAfter = activeMember ? Number(activeMember.balance || 0) : null;
       }
       if (isPosRmbMethod(splitSubMethod)) {
         appliedFxRate = getPosCnyToRubRate();
@@ -7267,7 +7682,10 @@ async function executeCheckoutOrder() {
       member_name: activeMember ? activeMember.name : "",
       customer_phone: activeMember ? (activeMember.phone || "") : "",
       member_deduct_amount: memberDeductedAmt,
+      member_deduct_offline: Boolean(memberDeductOfflineFlag),
+      member_deduct_synced: memberDeductOfflineFlag ? false : true,
       member_balance_after: updatedMemberBalanceAfter,
+      note: memberDeductOfflineFlag ? "[离线扣卡·待联网核销]" : "",
       is_test: (isRecheckout && origOrder ? Boolean(origOrder.is_test) : Boolean(isPosDebugMode)) || isPosDebugMember(activeMember),
       is_paid: true,
       status: "done",
@@ -7359,7 +7777,7 @@ async function executeCheckoutOrder() {
       : ((payCurrency === "CNY" && paidAmountCny !== null && checkoutPayMethod !== "split")
         ? `实收 ¥${formatPosAmount(paidAmountCny)} (${finalPayMethodStr} · 汇率 1¥=${appliedFxRate}₽)`
         : (memberDeductedAmt > 0
-            ? `会员账户支付 ${formatPosAmount(memberDeductedAmt)} ₽ · 实收 ${actualCollectedRub.toFixed(1)} ₽`
+            ? `${memberDeductOfflineFlag ? "离线扣卡(待联网核销)" : "会员账户支付"} ${formatPosAmount(memberDeductedAmt)} ₽ · 实收 ${actualCollectedRub.toFixed(1)} ₽`
             : `实收 ${actualCollectedRub.toFixed(1)} ₽ (${finalPayMethodStr})`));
     showPosToast(
       isRecheckout ? `反结账成功 [${orderNo}] ${toastAmtText}` : `出单成功 [${orderNo}] ${toastAmtText}`,
@@ -7388,112 +7806,60 @@ async function executeCheckoutOrder() {
   }
 }
 
+function getPosAutoSyncIntervalLabel(mins = posAutoSyncIntervalMin) {
+  const m = Number(mins) || 60;
+  if (m < 60) return `每 ${m} 分钟`;
+  const hrs = m / 60;
+  return Number.isInteger(hrs) ? `每 ${hrs} 小时` : `每 ${m} 分钟`;
+}
+
 function getPosAutoSyncTimeLabel() {
-  const hh = String(posAutoSyncTime.hour).padStart(2, "0");
-  const mm = String(posAutoSyncTime.minute).padStart(2, "0");
-  return `${hh}:${mm}`;
+  return getPosAutoSyncIntervalLabel(posAutoSyncIntervalMin);
 }
 
 function updateAutoSyncTimeTipUI() {
   const txtEl = document.getElementById("posAutoSyncTipText");
-  if (txtEl) {
-    txtEl.textContent = `${getPosAutoSyncTimeLabel()} 自动批量上云`;
+  if (!txtEl) return;
+  const offlineDeductCnt = typeof getPendingOfflineMemberDeductsCount === "function" ? getPendingOfflineMemberDeductsCount() : 0;
+  const totalNeedSync = Number(posSyncState.pending_count || 0) + offlineDeductCnt;
+  if (posSyncState.sync_deferred && totalNeedSync > 0) {
+    txtEl.textContent = `网络不佳已延缓 · 待补传(${totalNeedSync})`;
+  } else {
+    txtEl.textContent = `${getPosAutoSyncIntervalLabel()}自动上云`;
   }
 }
 
-function buildAutoSyncWheelsIfNeeded() {
-  if (autoSyncWheelsBuilt) return;
-  const hWheel = document.getElementById("autoSyncHourWheel");
-  const mWheel = document.getElementById("autoSyncMinuteWheel");
-  if (!hWheel || !mWheel) return;
-
-  hWheel.innerHTML = Array.from({ length: 24 }, (_, i) =>
-    `<div class="pos-wheel-item" data-val="${i}">${String(i).padStart(2, "0")}</div>`
-  ).join("");
-  mWheel.innerHTML = Array.from({ length: 60 }, (_, i) =>
-    `<div class="pos-wheel-item" data-val="${i}">${String(i).padStart(2, "0")}</div>`
-  ).join("");
-
-  const bindWheel = (wheelEl, maxIdx, onPick) => {
-    let snapTimer = null;
-    const syncSelectedVisual = () => {
-      const idx = Math.max(0, Math.min(maxIdx, Math.round(wheelEl.scrollTop / 44)));
-      wheelEl.querySelectorAll(".pos-wheel-item").forEach((el, k) => {
-        el.classList.toggle("selected", k === idx);
-      });
-      onPick(idx);
-    };
-    wheelEl.addEventListener("scroll", () => {
-      syncSelectedVisual();
-      clearTimeout(snapTimer);
-      snapTimer = setTimeout(() => {
-        const idx = Math.max(0, Math.min(maxIdx, Math.round(wheelEl.scrollTop / 44)));
-        if (Math.abs(wheelEl.scrollTop - idx * 44) > 2) {
-          wheelEl.scrollTo({ top: idx * 44, behavior: "smooth" });
-        }
-      }, 90);
-    }, { passive: true });
-
-    wheelEl.addEventListener("wheel", (e) => {
-      e.preventDefault();
-      const cur = Math.round(wheelEl.scrollTop / 44);
-      const step = e.deltaY > 0 ? 1 : -1;
-      const next = Math.max(0, Math.min(maxIdx, cur + step));
-      wheelEl.scrollTo({ top: next * 44, behavior: "smooth" });
-    }, { passive: false });
-
-    wheelEl.addEventListener("click", (e) => {
-      const itemEl = e.target.closest(".pos-wheel-item");
-      if (!itemEl) return;
-      const val = Number(itemEl.dataset.val);
-      if (!isNaN(val)) {
-        wheelEl.scrollTo({ top: val * 44, behavior: "smooth" });
-      }
-    });
-  };
-
-  bindWheel(hWheel, 23, (val) => {
-    autoSyncPickerHour = val;
-    updateAutoSyncWheelPreviewUI();
+function highlightAutoSyncIntervalPresets(activeMin) {
+  document.querySelectorAll("#autoSyncIntervalPresets [data-sync-min]").forEach(btn => {
+    const val = Number(btn.dataset.syncMin);
+    const isAct = val === Number(activeMin);
+    btn.style.background = isAct ? "#C86D14" : "";
+    btn.style.color = isAct ? "#FFFFFF" : "";
+    btn.style.borderColor = isAct ? "#C86D14" : "";
   });
-  bindWheel(mWheel, 59, (val) => {
-    autoSyncPickerMinute = val;
-    updateAutoSyncWheelPreviewUI();
-  });
-
-  autoSyncWheelsBuilt = true;
 }
 
-function updateAutoSyncWheelPreviewUI() {
-  const prev = document.getElementById("autoSyncWheelPreview");
-  if (prev) {
-    prev.textContent = `${String(autoSyncPickerHour).padStart(2, "0")}:${String(autoSyncPickerMinute).padStart(2, "0")}`;
-  }
-}
-
-function scrollAutoSyncWheelsTo(hour, minute, smooth = true) {
-  autoSyncPickerHour = Math.max(0, Math.min(23, Math.floor(Number(hour) || 0)));
-  autoSyncPickerMinute = Math.max(0, Math.min(59, Math.floor(Number(minute) || 0)));
-  const hWheel = document.getElementById("autoSyncHourWheel");
-  const mWheel = document.getElementById("autoSyncMinuteWheel");
-  const behavior = smooth ? "smooth" : "auto";
-  if (hWheel) {
-    hWheel.scrollTo({ top: autoSyncPickerHour * 44, behavior });
-    hWheel.querySelectorAll(".pos-wheel-item").forEach((el, k) => el.classList.toggle("selected", k === autoSyncPickerHour));
-  }
-  if (mWheel) {
-    mWheel.scrollTo({ top: autoSyncPickerMinute * 44, behavior });
-    mWheel.querySelectorAll(".pos-wheel-item").forEach((el, k) => el.classList.toggle("selected", k === autoSyncPickerMinute));
-  }
-  updateAutoSyncWheelPreviewUI();
+function selectAutoSyncIntervalPreset(mins) {
+  const iv = Math.floor(Number(mins) || 60);
+  if (![30, 60, 120, 180].includes(iv)) return;
+  posAutoSyncPickerMin = iv;
+  highlightAutoSyncIntervalPresets(iv);
+  const curLbl = document.getElementById("autoSyncIntervalCurrentLabel");
+  if (curLbl) curLbl.textContent = `${getPosAutoSyncIntervalLabel(iv)}自动批量上云`;
 }
 
 function openAutoSyncTimeModal() {
-  buildAutoSyncWheelsIfNeeded();
+  posAutoSyncPickerMin = posAutoSyncIntervalMin || 60;
+  const curLbl = document.getElementById("autoSyncIntervalCurrentLabel");
+  if (curLbl) curLbl.textContent = `${getPosAutoSyncIntervalLabel(posAutoSyncPickerMin)}自动批量上云`;
+  const stLine = document.getElementById("autoSyncIntervalStatusLine");
+  if (stLine) {
+    const lastTxt = posSyncState.last_uploaded_at ? `最近成功上云：${posSyncState.last_uploaded_at}` : "今日尚无上云记录";
+    const defTxt = posSyncState.sync_deferred ? " · 当前因网络不佳延缓中，联网后将自动补传" : " · 遇网络不佳自动延缓，待网络变好后自动补传";
+    stLine.textContent = `${lastTxt}${defTxt}`;
+  }
+  highlightAutoSyncIntervalPresets(posAutoSyncPickerMin);
   document.getElementById("autoSyncTimeModal").classList.add("open");
-  requestAnimationFrame(() => {
-    scrollAutoSyncWheelsTo(posAutoSyncTime.hour, posAutoSyncTime.minute, false);
-  });
 }
 
 function closeAutoSyncTimeModal() {
@@ -7501,34 +7867,23 @@ function closeAutoSyncTimeModal() {
 }
 
 function saveAutoSyncTimeSetting() {
-  const prevTotal = posAutoSyncTime.hour * 60 + posAutoSyncTime.minute;
-  const nextH = autoSyncPickerHour;
-  const nextM = autoSyncPickerMinute;
-  const nextTotal = nextH * 60 + nextM;
-
-  posAutoSyncTime = { hour: nextH, minute: nextM };
+  posAutoSyncIntervalMin = [30, 60, 120, 180].includes(Number(posAutoSyncPickerMin)) ? Number(posAutoSyncPickerMin) : 60;
   try {
-    localStorage.setItem(POS_STORAGE_KEY_AUTO_SYNC_TIME, JSON.stringify(posAutoSyncTime));
+    localStorage.setItem(POS_STORAGE_KEY_AUTO_SYNC_INTERVAL, String(posAutoSyncIntervalMin));
   } catch (e) {}
-
-  // 若把上云时间调到比当前更晚，重置今日已自动执行标记以便到点再次触发
-  const now = new Date();
-  const nowTotal = now.getHours() * 60 + now.getMinutes();
-  const today = getLocalTodayDateStr(now);
-  if (nextTotal > nowTotal && (posSyncState.last_auto_sync_date === today || prevTotal !== nextTotal)) {
-    posSyncState.last_auto_sync_date = "";
-    posSyncState.auto_sync_failed = false;
-    saveSyncState();
-  }
-
+  posAutoSyncDeferredRetryAt = 0;
   updateAutoSyncTimeTipUI();
   closeAutoSyncTimeModal();
-  showPosToast(`已设置每日 ${getPosAutoSyncTimeLabel()} 自动批量上云`, "success", 2400);
+  showPosToast(`已设置${getPosAutoSyncIntervalLabel()}自动批量上云（遇断网/弱网自动延缓）`, "success", 2600);
 }
 
-// ================= 8. 每日定时自动上云 & 断点续传 =================
+// ================= 8. 每小时网络感知自动上云 & 断点续传 =================
 function startClockAndAutoSyncTimer() {
   if (clockTimer) clearInterval(clockTimer);
+  // 若从未记录过最近周期时间，先以启动时刻为起点（避免刚开页立刻无故触发，若本机已有积压待传则由 1 小时周期或重连触发）
+  if (!posSyncState.last_hourly_sync_at) {
+    posSyncState.last_hourly_sync_at = Date.now();
+  }
   clockTimer = setInterval(() => {
     const now = new Date();
     const hhNum = now.getHours();
@@ -7547,12 +7902,29 @@ function startClockAndAutoSyncTimer() {
       syncDailySeqWithIndexedDB();
     }
 
-    // 每天系统时间到达设定时间后自动触发一次批量静默上传（防止浏览器降频漏掉单秒）
-    const targetH = Number(posAutoSyncTime.hour) || 0;
-    const targetM = Number(posAutoSyncTime.minute) || 0;
-    if ((hhNum > targetH || (hhNum === targetH && mmNum >= targetM)) && posSyncState.last_auto_sync_date !== today) {
-      console.log(`⏰ ${getPosAutoSyncTimeLabel()} 日结定时器触发：开始执行今日流水批量静默上云...`);
-      syncPendingOrders({ isManual: false, triggerSource: "auto_2230" });
+    // 每 1 小时（或自定义间隔）定时批量静默上云；若当前网络不佳/断网则自动延缓，待网络恢复再自动补传
+    const nowMs = now.getTime();
+    const intervalMs = Math.max(30, Number(posAutoSyncIntervalMin) || 60) * 60 * 1000;
+    const offlineDeductCnt = getPendingOfflineMemberDeductsCount();
+    const hasAnythingPending = (posSyncState.pending_count > 0 || posSyncState.has_pending_orders || offlineDeductCnt > 0);
+    const dueByInterval = (nowMs - Number(posSyncState.last_hourly_sync_at || 0)) >= intervalMs;
+    const dueByDeferredRetry = posSyncState.sync_deferred && posAutoSyncDeferredRetryAt > 0 && nowMs >= posAutoSyncDeferredRetryAt;
+
+    if (hasAnythingPending && !isSyncingOrders && (dueByInterval || dueByDeferredRetry)) {
+      if (navigator.onLine === false || !posCloudReachable || !hasCloudAuthSession()) {
+        if (!posSyncState.sync_deferred) {
+          posSyncState.sync_deferred = true;
+          saveSyncState();
+          updateAutoSyncTimeTipUI();
+        }
+        // 网络不佳时延缓 5 分钟后再探一次（若收到 online 事件或心跳恢复则立刻补传）
+        posAutoSyncDeferredRetryAt = nowMs + 5 * 60 * 1000;
+      } else {
+        console.log(`⏰ ${getPosAutoSyncIntervalLabel()}定时器触发：开始执行本地流水与离线会员扣款自动上云...`);
+        posSyncState.last_hourly_sync_at = nowMs;
+        posAutoSyncDeferredRetryAt = 0;
+        syncPendingOrders({ isManual: false, triggerSource: "auto_hourly" });
+      }
     }
   }, 1000);
 
@@ -7584,69 +7956,71 @@ async function triggerManualSync(isManual = true) {
   if (isManual && !requirePosCapability("sync_upload", "手动备份上传订单")) return false;
   return await syncPendingOrders({
     isManual,
-    triggerSource: isManual ? "manual" : "auto_2230"
+    triggerSource: isManual ? "manual" : "auto_hourly"
   });
 }
 
-// 核心批量上传（按创建时间 & 单号升序，分片幂等断点续传）
+// 核心批量上传（按创建时间 & 单号升序，先补扣离线会员卡，再分片幂等断点续传订单）
 async function syncPendingOrders({ isManual = true, triggerSource = "manual" } = {}) {
   if (isSyncingOrders) {
     if (isManual) showPosToast("正在上传中，请稍候...", "info");
     return false;
   }
 
-  const today = getLocalTodayDateStr();
+  const isAutoTrigger = triggerSource === "auto_hourly" || triggerSource === "auto_2230" || triggerSource === "reconnect";
   // 按创建时间升序 + 单号升序获取所有未同步订单（严格从 last_uploaded_order_id 断点往后继续）
   const pendingList = await idbGetPendingOrders();
+  const offlineDeductCnt = getPendingOfflineMemberDeductsCount();
 
-  if (!pendingList.length) {
+  if (!pendingList.length && offlineDeductCnt === 0) {
     posSyncState.pending_count = 0;
     posSyncState.has_pending_orders = false;
     posSyncState.auto_sync_failed = false;
-    if (triggerSource === "auto_2230") {
-      posSyncState.last_auto_sync_date = today;
-      setSyncBannerState("success", `${getPosAutoSyncTimeLabel()} 今日流水已全量备份至云端 (共0待传)`);
-      setTimeout(() => setSyncBannerState(null, ""), 10000);
-    } else if (isManual) {
-      showPosToast("今日订单全部已在云端备份完毕，无需重复上传！", "success");
+    posSyncState.sync_deferred = false;
+    posSyncState.last_hourly_sync_at = Date.now();
+    if (isManual) {
+      showPosToast("今日订单与会员扣款均已在云端备份完毕，无需重复上传！", "success");
     }
     saveSyncState();
+    updateAutoSyncTimeTipUI();
     return true;
   }
 
   if (navigator.onLine === false) {
-    if (triggerSource === "auto_2230") {
-      posSyncState.last_auto_sync_date = today;
-      posSyncState.auto_sync_failed = true;
+    if (isAutoTrigger) {
+      posSyncState.sync_deferred = true;
+      posAutoSyncDeferredRetryAt = Date.now() + 5 * 60 * 1000;
       saveSyncState();
-      setSyncBannerState("error", `${getPosAutoSyncTimeLabel()} 自动上传未成功（当前离线）`);
+      updateAutoSyncTimeTipUI();
+      setSyncBannerState("error", "网络断开，自动上云已延缓待联网补传");
     } else if (isManual) {
-      alert("当前处于离线状态，无法连接云端。订单已安全保存在本地，可先点击「导出本地备份」，待联网后再上传！");
+      alert("当前处于离线状态，无法连接云端。订单与离线会员扣款已安全保存在本地，可先点击「导出本地备份」，待联网后再上传！");
     }
     return false;
   }
 
   if (!hasCloudAuthSession()) {
-    if (triggerSource === "auto_2230") {
-      posSyncState.last_auto_sync_date = today;
+    if (isAutoTrigger) {
+      posSyncState.sync_deferred = true;
       posSyncState.auto_sync_failed = true;
+      posAutoSyncDeferredRetryAt = Date.now() + 5 * 60 * 1000;
       saveSyncState();
-      setSyncBannerState("error", `${getPosAutoSyncTimeLabel()} 自动上传待验证（当前为离线登录）`);
+      updateAutoSyncTimeTipUI();
+      setSyncBannerState("error", "当前为离线登录，请联网验证后自动补传");
     } else if (isManual) {
       openPosLoginModal(false);
-      alert("当前为离线登录会话，上传订单前请重新输入密码完成云端身份验证！");
-    } else {
-      showPosToast(`本地有 ${pendingList.length} 笔待传订单，请点击右上角收银员输入密码联网验证后自动上传`, "warn", 4200);
+      alert("当前为离线登录会话，上传订单与核销离线会员扣款前请重新输入密码完成云端身份验证！");
     }
     return false;
   }
 
   if (isManual) {
-    const okConfirm = confirm(`检测到本地有 ${pendingList.length} 笔订单待上云备份，是否立即上传？`);
+    const deductHint = offlineDeductCnt > 0 ? `（含 ${offlineDeductCnt} 笔离线会员扣款待核销）` : "";
+    const okConfirm = confirm(`检测到本地有 ${pendingList.length} 笔待传订单${deductHint}，是否立即上云备份？`);
     if (!okConfirm) return false;
   }
 
-  // 上传前确保本机设备码已写入云端防撞车注册表（静默登记，不改已有未上传单号）
+  // 上传前确保本机设备码（如 04）已写入云端防撞车注册表（静默登记，不改已有未上传单号）
   if (!loadPosDeviceMeta().cloud_bound) {
     await syncPosDeviceWithCloud({ mode: "auto", silent: true }).catch(() => {});
   }
@@ -7654,13 +8028,27 @@ async function syncPendingOrders({ isManual = true, triggerSource = "manual" } =
   isSyncingOrders = true;
   setSyncBannerState(
     "syncing",
-    triggerSource === "auto_2230" ? "正在自动上传今日流水..." : `正在上传今日流水 (${pendingList.length} 单)...`
+    isAutoTrigger
+      ? `正在自动上云 (${pendingList.length} 单${offlineDeductCnt > 0 ? ` + ${offlineDeductCnt} 笔扣卡` : ""})...`
+      : `正在上传流水 (${pendingList.length} 单${offlineDeductCnt > 0 ? ` + ${offlineDeductCnt} 笔扣卡` : ""})...`
   );
 
   let totalUploaded = 0;
+  let deductSyncedCount = 0;
   const CHUNK_SIZE = 50;
 
   try {
+    // 1. 优先幂等补扣离线期间本地记录的会员扣款（账目优先落账，允许透支为负并在后台标红）
+    if (offlineDeductCnt > 0) {
+      const deductRes = await syncPendingOfflineMemberDeducts({ silent: !isManual });
+      if (deductRes && deductRes.ok) {
+        deductSyncedCount = Number(deductRes.syncedCount || 0);
+      } else if (deductRes && !deductRes.skipped && !deductRes.unmigrated) {
+        throw new Error(deductRes.error || "离线会员补扣失败");
+      }
+    }
+
+    // 2. 分片上传本地未传订单
     for (let i = 0; i < pendingList.length; i += CHUNK_SIZE) {
       const chunk = pendingList.slice(i, i + CHUNK_SIZE);
       const chunkPayload = chunk.map(o => {
@@ -7686,7 +8074,7 @@ async function syncPendingOrders({ isManual = true, triggerSource = "manual" } =
           status: o.status === "cancelled" ? "cancelled" : "done",
           is_test: Boolean(o.is_test),
           created_at: o.created_at,
-          note: `${o.payment_method || ""}${o.pay_currency === "CNY" && Number(o.paid_amount_cny || 0) > 0 ? ` ¥${formatPosAmount(o.paid_amount_cny)} (汇率1¥=${o.fx_rate || getPosCnyToRubRate()}₽)` : ""}${o.member_name ? ` · 会员:${o.member_name}` : ""}${o.status === "cancelled" ? " · [POS作废]" : ""}`.trim()
+          note: `${o.payment_method || ""}${o.pay_currency === "CNY" && Number(o.paid_amount_cny || 0) > 0 ? ` ¥${formatPosAmount(o.paid_amount_cny)} (汇率1¥=${o.fx_rate || getPosCnyToRubRate()}₽)` : ""}${o.member_name ? ` · 会员:${o.member_name}` : ""}${o.member_deduct_offline ? " · [离线扣卡]" : ""}${o.status === "cancelled" ? " · [POS作废]" : ""}`.trim()
         };
       });
 
@@ -7724,33 +8112,37 @@ async function syncPendingOrders({ isManual = true, triggerSource = "manual" } =
     }
 
     const finalRemain = await idbGetPendingOrders();
+    const remainDeducts = getPendingOfflineMemberDeductsCount();
     posSyncState.pending_count = finalRemain.length;
     posSyncState.has_pending_orders = finalRemain.length > 0;
+    posSyncState.last_hourly_sync_at = Date.now();
+    posSyncState.sync_deferred = remainDeducts > 0 || finalRemain.length > 0;
     posSyncState.auto_sync_failed = false;
-    if (triggerSource === "auto_2230") {
-      posSyncState.last_auto_sync_date = today;
-    }
     saveSyncState();
+    updateAutoSyncTimeTipUI();
 
-    const timeTag = triggerSource === "auto_2230" ? getPosAutoSyncTimeLabel() : formatLocalDateTime(new Date()).slice(11, 16);
-    const doneMsg = `${timeTag} 今日流水已全量备份至云端 (共${totalUploaded}单)`;
+    const timeTag = formatLocalDateTime(new Date()).slice(11, 16);
+    const deductDoneText = deductSyncedCount > 0 ? `，核销离线扣卡 ${deductSyncedCount} 笔` : "";
+    const doneMsg = `${timeTag} 流水已备份至云端 (共${totalUploaded}单${deductDoneText})`;
     setSyncBannerState("success", doneMsg);
     setTimeout(() => setSyncBannerState(null, ""), 15000);
 
-    if (isManual) showPosToast(`✅ ${doneMsg}`, "success", 3800);
+    if (isManual) showPosToast(doneMsg, "success", 3800);
     return true;
   } catch (e) {
     console.error("批量上传出错:", e);
     const remain = await idbGetPendingOrders();
     posSyncState.pending_count = remain.length;
     posSyncState.has_pending_orders = remain.length > 0;
-    if (triggerSource === "auto_2230") {
-      posSyncState.last_auto_sync_date = today;
+    posSyncState.sync_deferred = true;
+    posAutoSyncDeferredRetryAt = Date.now() + 5 * 60 * 1000;
+    if (isAutoTrigger) {
       posSyncState.auto_sync_failed = true;
     }
     saveSyncState();
+    updateAutoSyncTimeTipUI();
 
-    setSyncBannerState("error", triggerSource === "auto_2230" ? `${getPosAutoSyncTimeLabel()} 自动上传未成功` : "上传中断，断点已保存");
+    setSyncBannerState("error", isAutoTrigger ? "网络不佳，自动上云已延缓待重传" : "上传中断，断点已保存");
 
     if (e.code === "POS_NOT_AUTHENTICATED" || e.code === "POS_SESSION_EXPIRED") {
       if (isManual) {
@@ -7758,7 +8150,7 @@ async function syncPendingOrders({ isManual = true, triggerSource = "manual" } =
         alert("请先登录收银员账号后再备份上传订单！");
       }
     } else if (isManual) {
-      alert(`备份上传中断：${e.message || "网络异常"}\n已完成部分已保存断点，下次点击将自动续传剩余 ${remain.length} 单。`);
+      alert(`备份上传中断：${e.message || "网络异常"}\n已完成部分已保存断点，下次将自动续传剩余 ${remain.length} 单。`);
     }
     return false;
   } finally {
@@ -7838,13 +8230,15 @@ async function handleShiftClosing() {
     return;
   }
 
-  if (pending.length > 0) {
+  const offlineDeductPending = getPendingOfflineMemberDeductsCount();
+  if (pending.length > 0 || offlineDeductPending > 0) {
     const offlineTip = (isPosEffectivelyOffline() || isPosOfflineAuthSession())
       ? `<br/>当前处于离线/未云端验证状态，可先点击「导出本地备份 (JSON)」留存文件，待联网后再一键上传至云端。`
       : "";
+    const deductWarnText = offlineDeductPending > 0 ? `（含 <b>${offlineDeductPending}</b> 笔离线会员扣款待核销）` : "";
     bodyEl.innerHTML = `
       <div style="background:#FEF2F2;border:2px solid #F59E0B;border-radius:10px;padding:14px;margin-bottom:14px;">
-        <h4 style="color:#B91C1C;font-size:16px;margin-bottom:8px;">⚠️ 警告：检测到今日还有 [ ${pending.length} ] 笔订单尚未上传至云端服务器！</h4>
+        <h4 style="color:#B91C1C;font-size:16px;margin-bottom:8px;">警告：检测到今日还有 [ ${pending.length} ] 笔订单尚未上传至云端服务器${deductWarnText}！</h4>
         <p style="font-size:13px;color:#7F1D1D;line-height:1.6;">
           未上传前直接清理浏览器缓存将导致云端后台统计漏单。建议先一键上传备份或导出本地文件后再交班！${offlineTip}
         </p>
@@ -7903,11 +8297,12 @@ async function uploadAndCloseShift() {
   }
 }
 
-// 浏览器原生关闭防误触拦截
+// 浏览器原生关闭防误触拦截（触控刷新按钮主动刷新时放行）
 window.onbeforeunload = (e) => {
-  if (posSyncState.has_pending_orders || posSyncState.pending_count > 0 || currentCart.length > 0) {
+  if (window.__POS_INTENTIONAL_RELOAD__) return;
+  if (posSyncState.has_pending_orders || posSyncState.pending_count > 0 || getPendingOfflineMemberDeductsCount() > 0 || currentCart.length > 0) {
     e.preventDefault();
-    e.returnValue = "系统还有未上传的营业订单，确定要离开吗？请先完成日结上传！";
+    e.returnValue = "系统还有未上传的营业订单，确定要离开吗？请先完成上传！";
     return e.returnValue;
   }
 };
@@ -8975,6 +9370,7 @@ async function renderTodayOrdersTable() {
           <span class="pos-tag ${o.synced ? "online" : "offline"}">
             ${o.synced ? "已上云" : "未上传"}
           </span>
+          ${o.member_deduct_offline && !o.member_deduct_synced && o.status !== "cancelled" ? '<span class="pos-tag" style="background:#FFFBEB;color:#B45309;border-color:#F59E0B;">离线扣卡·待核销</span>' : ""}
           ${o.status === "cancelled" ? '<span class="pos-tag offline">已取消</span>' : ""}
           ${Number(o.recheckout_count || 0) > 0 ? '<span class="pos-tag" style="background:#FFF7ED;color:#C2410C;border-color:#FDBA74;">已反结账</span>' : ""}
           ${printedBadge}
@@ -9041,9 +9437,18 @@ async function cancelPosLocalOrder(orderNo) {
       return;
     }
   } else {
-    if (needsRealRefund) {
+    const isUnsyncedOfflineMem = Boolean(target.member_deduct_offline && !target.member_deduct_synced);
+    if (needsRealRefund && isUnsyncedOfflineMem) {
+      if (!confirm(`订单 [${orderNo}] 使用了离线会员扣卡 ${memDeduct.toFixed(1)} ₽（尚未上传云端核销）。\n\n作废该单将直接撤销本地待核销扣款并恢复可用余额，且保留作废记录（不计入统计），确定继续吗？`)) {
+        return;
+      }
+      removeOfflineMemberDeductByOrderNo(orderNo);
+      target.member_deduct_offline = false;
+      target.member_deduct_synced = true;
+      target.member_deduct_amount = 0;
+    } else if (needsRealRefund) {
       if (isPosEffectivelyOffline() || isPosOfflineAuthSession()) {
-        alert("该订单曾扣减会员余额，作废退回余额需要联网并完成云端验证。");
+        alert("该订单曾在线扣减云端会员余额，作废退回余额需要联网并完成云端验证。");
         return;
       }
       if (!confirm(`订单 [${orderNo}] 曾实际扣减会员「${target.member_name || target.member_id}」余额 ${memDeduct.toFixed(1)} ₽。\n\n作废该单将退回 ${memDeduct.toFixed(1)} ₽ 至会员卡，并保留作废记录（不计入统计），确定继续吗？`)) {
@@ -9372,15 +9777,21 @@ window.addEventListener("online", () => {
   posCloudFailCount = 0;
   posCloudNextRetryAt = 0;
   posCloudReachable = true;
+  posAutoSyncDeferredRetryAt = 0;
   updateNetworkStatusUI();
   updateMemberUI();
+  updateAutoSyncTimeTipUI();
   showPosToast("网络已恢复连接", "success", 2200);
   runLightweightHeartbeat(true);
-  if (posSyncState.pending_count > 0 && !isSyncingOrders) {
+  if (hasCloudAuthSession()) {
+    syncPosDeviceWithCloud({ mode: "auto", silent: true }).catch(() => {});
+  }
+  const pendingDeducts = getPendingOfflineMemberDeductsCount();
+  if ((posSyncState.pending_count > 0 || pendingDeducts > 0) && !isSyncingOrders) {
     if (hasCloudAuthSession()) {
       syncPendingOrders({ isManual: false, triggerSource: "reconnect" });
     } else if (isPosOfflineAuthSession()) {
-      showPosToast(`网络已恢复！本地有 ${posSyncState.pending_count} 笔待传订单，请点击右上角收银员输入密码联网验证后自动上云`, "warn", 4600);
+      showPosToast(`网络已恢复！本地有 ${posSyncState.pending_count} 笔待传订单${pendingDeducts > 0 ? `（含 ${pendingDeducts} 笔离线扣卡）` : ""}，请点击右上角收银员输入密码联网验证后自动上云`, "warn", 4600);
     } else {
       showPosToast(`检测到本地有 ${posSyncState.pending_count} 笔待传订单，请登录后点击「备份上云」`, "warn", 3800);
     }
@@ -9390,7 +9801,8 @@ window.addEventListener("offline", () => {
   posCloudReachable = false;
   updateNetworkStatusUI();
   updateMemberUI();
-  showPosToast("网络已断开，已自动切换本地离线收银模式（现付/刷卡/转账与会员折扣正常可用）", "warn", 3800);
+  updateAutoSyncTimeTipUI();
+  showPosToast("网络已断开，已切换本地离线收银（现付/刷卡/转账、会员折扣及未开线上支付会员扣卡均可用）", "warn", 4200);
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
@@ -9496,6 +9908,7 @@ async function cleanupPosDebugData() {
         const isDbg = o.is_test === true || /^DBG/i.test(oid);
         if (isDbg && oid) {
           await idbDeleteOrder(oid);
+          removeOfflineMemberDeductByOrderNo(oid);
           localDeleted += 1;
         }
       }
@@ -9902,7 +10315,7 @@ async function runOfflineReadinessCheck() {
     cacheDataDetail = `已缓存 ${menuCount} 道菜品；本地会员缓存为 0 位（若门店有会员，建议联网同步以便离线查折扣）`;
   } else {
     cacheDataStatus = "ok";
-    cacheDataDetail = `已缓存 ${menuCount} 道菜品、${memberCount} 位会员（断网可正常点单并查询会员折扣）`;
+    cacheDataDetail = `已缓存 ${menuCount} 道菜品、${memberCount} 位会员（断网可点单、查会员折扣并对未开线上支付会员离线扣卡）`;
   }
   checks.push({
     key: "menu_member_cache",
@@ -12186,6 +12599,9 @@ async function initPOS() {
             }
             await checkMenuVersionUpdate(false).catch(() => {});
             if (hasCloudAuthSession()) {
+              if (getPendingOfflineMemberDeductsCount() > 0) {
+                await syncPendingOfflineMemberDeducts({ silent: false }).catch(() => {});
+              }
               await refreshMembersCache(false).catch(() => {});
               await fetchOnlineIncomingOrders(false).catch(() => {});
               startFeiePrinterHealthMonitor();

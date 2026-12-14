@@ -108,7 +108,7 @@ async function bumpAdminMenuVersion(isManual = false) {
   const btn = document.getElementById("btnSyncPosMenuVer");
   if (isManual && btn) {
     btn.disabled = true;
-    btn.textContent = "⏳ 正在推送...";
+    btn.textContent = "正在推送...";
   }
   try {
     const res = await authFetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
@@ -119,8 +119,8 @@ async function bumpAdminMenuVersion(isManual = false) {
     if (res.ok) {
       updateAdminMenuVersionUI(nextVer);
       if (isManual && btn) {
-        btn.textContent = "✅ 已通知 POS";
-        setTimeout(() => { btn.textContent = "🔄 推送同步到 POS"; }, 2000);
+        btn.textContent = "已通知 POS";
+        setTimeout(() => { btn.innerHTML = `<svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> 推送同步到 POS`; }, 2000);
       }
       return true;
     } else if (isManual) {

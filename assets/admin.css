@@ -2,12 +2,47 @@
 .ui-ico { width: 14px; height: 14px; display: inline-block; vertical-align: -0.18em; flex-shrink: 0; }
 .ui-ico.sm { width: 12.5px; height: 12.5px; vertical-align: -0.15em; }
 body { background: #FBF6EE; color: #2C1E14; }
-header { background: #2C1E14; color: #FDF3E1; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+header { background: #2C1E14; color: #FDF3E1; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px 14px; border-bottom: 1px solid rgba(233,196,138,0.18); }
+.admin-header-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.admin-header-brand h3 { font-size: 16px; font-weight: 800; letter-spacing: 0.01em; }
+.admin-header-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.btn-hdr-primary { background: #C86D14; color: #fff; border: 1px solid #D98532; padding: 6px 12px; font-size: 13px; }
+.btn-hdr-primary:hover { background: #B55F0F; }
+.btn-hdr-ghost { background: rgba(255,255,255,0.08); color: #F5E7D2; border: 1px solid rgba(233,196,138,0.28); padding: 6px 11px; font-size: 13px; }
+.btn-hdr-ghost:hover { background: rgba(255,255,255,0.16); border-color: rgba(233,196,138,0.55); }
+.btn-hdr-monitor { padding: 6px 11px; font-size: 13px; border: 1px solid rgba(255,255,255,0.18); }
+.admin-overdraft-banner {
+  background: #FEF2F2;
+  border-bottom: 1.5px solid #FCA5A5;
+  color: #991B1B;
+  padding: 10px 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.overdraft-pill-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #DC2626;
+  color: #fff;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
 .tabs { display: flex; gap: 8px; padding: 10px 16px; background: #fff; border-bottom: 1px solid #E8D8C3; flex-wrap: wrap; }
-.tab-btn { padding: 8px 14px; border-radius: 8px; border: 1px solid #DECBB4; background: #fff; color: #5C432D; cursor: pointer; font-weight: 700; font-size: 13.5px; }
+.tab-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 8px 14px; border-radius: 8px; border: 1px solid #DECBB4; background: #fff; color: #5C432D; cursor: pointer; font-weight: 700; font-size: 13.5px; transition: background 0.14s, border-color 0.14s, color 0.14s; }
+.tab-btn:hover { background: #FDF7EC; border-color: #C86D14; }
 .tab-btn.active { background: #C86D14; color: #fff; border-color: #C86D14; }
 .sub-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
-.sub-tab-btn { padding: 7px 14px; border-radius: 999px; border: 1px solid #DECBB4; background: #fff; color: #5C432D; cursor: pointer; font-weight: 700; font-size: 13px; }
+.sub-tab-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 7px 14px; border-radius: 999px; border: 1px solid #DECBB4; background: #fff; color: #5C432D; cursor: pointer; font-weight: 700; font-size: 13px; transition: background 0.14s, border-color 0.14s; }
+.sub-tab-btn:hover { background: #FDF7EC; }
 .sub-tab-btn.active { background: #2C1E14; color: #FDF3E1; border-color: #2C1E14; }
 .rate-inline-grid { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; color: #5C432D; padding: 12px; background: #FDF7EC; border: 1px solid #E8D8C3; border-radius: 10px; margin-bottom: 12px; }
 .rate-inline-grid input { width: 90px; padding: 6px 10px; border: 1px solid #D99B52; border-radius: 8px; font-size: 15px; font-weight: 700; text-align: center; color: #2C1E14; background: #fff; }
@@ -33,12 +68,186 @@ header { background: #2C1E14; color: #FDF3E1; padding: 14px 20px; display: flex;
 .order-items { margin: 10px 0; padding: 10px; background: #FBF6EE; border-radius: 8px; border: 1px solid #F3EAE0; }
 .order-note { background: #FDF7EC; color: #7C4A15; padding: 8px 10px; border-radius: 6px; margin-bottom: 10px; font-size: 14px; border: 1px solid #E8D8C3; }
 
-.btn { padding: 8px 14px; border-radius: 8px; border: none; cursor: pointer; font-weight: 600; font-size: 14px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 7px 13px; border-radius: 8px; border: 1px solid transparent; cursor: pointer; font-weight: 600; font-size: 13.5px; line-height: 1.25; white-space: nowrap; transition: background 0.14s ease, border-color 0.14s ease, opacity 0.14s ease, transform 0.08s ease; }
+.btn:active { transform: scale(0.98); }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+.btn-sm { padding: 5px 11px; font-size: 12.5px; }
 .btn-green { background: #2C1E14; color: #FDF3E1; }
-.btn-gray { background: #EFE6DA; color: #5C432D; }
+.btn-green:hover { background: #3E2B1D; }
+.btn-gray { background: #F5EFE6; color: #5C432D; border-color: #E2D2BC; }
+.btn-gray:hover { background: #EBE0D0; }
 .btn-red { background: #B91C1C; color: #fff; }
+.btn-red:hover { background: #991B1B; }
 .btn-blue { background: #C86D14; color: #fff; }
+.btn-blue:hover { background: #B25E0E; }
 .btn-amber { background: #A6530A; color: #fff; }
+.btn-amber:hover { background: #8F4607; }
+
+/* 收支流水筛选栏：整齐栅格对齐 */
+.ledger-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 8px;
+}
+.ledger-filter-grid input,
+.ledger-filter-grid select {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid #DECBB4;
+  border-radius: 8px;
+  font-size: 13px;
+  background: #FFFDF9;
+  color: #2C1E14;
+}
+.ledger-filter-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px dashed #EFE6DA;
+}
+
+/* 每日营业额 / 批次明细 / 会员消费流水：桌面表格与手机全览卡片双视图 */
+.daily-income-mobile,
+.acc-batch-mobile,
+.member-tx-mobile {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+.daily-income-card {
+  background: #FFFDF9;
+  border: 1px solid #E8D8C3;
+  border-radius: 11px;
+  padding: 11px 12px;
+  box-shadow: 0 1px 3px rgba(44,30,20,0.04);
+}
+.daily-income-card.is-summary {
+  background: #FDF7EC;
+  border-color: #D99B52;
+}
+.daily-income-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px dashed #E8D8C3;
+}
+.daily-income-total {
+  text-align: right;
+  line-height: 1.25;
+  flex-shrink: 0;
+}
+.daily-income-actual-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  background: #FBF6EE;
+  border-radius: 7px;
+  padding: 5px 8px;
+  margin-bottom: 8px;
+}
+.daily-income-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+}
+.daily-income-item {
+  background: #fff;
+  border: 1px solid #F3EAE0;
+  border-radius: 8px;
+  padding: 6px 8px;
+  min-width: 0;
+}
+.daily-income-lbl {
+  font-size: 11px;
+  color: #786452;
+  margin-bottom: 2px;
+}
+.daily-income-val {
+  font-size: 12.5px;
+  font-weight: 700;
+  word-break: break-word;
+}
+.acc-batch-mobile-item {
+  background: #FFFDF9;
+  border: 1px solid #EFE4D4;
+  border-radius: 9px;
+  padding: 9px 10px;
+}
+.acc-batch-mobile-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.acc-batch-mobile-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  color: #2C1E14;
+  min-width: 0;
+}
+.acc-batch-mobile-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px dashed #F1E6D6;
+}
+.member-tx-mobile {
+  max-height: 60vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.member-tx-card {
+  background: #FFFDF9;
+  border: 1px solid #E8D8C3;
+  border-radius: 10px;
+  padding: 9px 11px;
+}
+.member-tx-card.is-overdraft {
+  background: #FFF5F5;
+  border-color: #FCA5A5;
+}
+.member-tx-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.member-tx-card-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: #5C432D;
+  margin-bottom: 4px;
+}
+.member-tx-card-note {
+  font-size: 12px;
+  color: #786452;
+  line-height: 1.45;
+  word-break: break-word;
+  padding-top: 4px;
+  border-top: 1px dashed #F1E6D6;
+}
 
 .menu-form { background: #fff; padding: 16px; border-radius: 12px; margin-bottom: 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; border: 1px solid #E8D8C3; }
 .menu-form input { padding: 10px; border: 1px solid #DECBB4; border-radius: 8px; color: #2C1E14; }
@@ -2350,12 +2559,60 @@ body.admin-debug-mode .tabs {
     height: auto !important;
   }
 
-  /* 近6个月经营汇总对比：手机端切换为全览卡片，免左右拖拽 */
-  .monthly-compare-desktop {
+  /* 近6个月经营汇总对比、每日营业额、批次明细、会员流水：手机端切换为全览卡片，免左右拖拽 */
+  .monthly-compare-desktop,
+  .daily-income-desktop,
+  .acc-batch-desktop,
+  .member-tx-desktop {
     display: none;
   }
-  .monthly-compare-mobile {
+  .monthly-compare-mobile,
+  .daily-income-mobile,
+  .acc-batch-mobile,
+  .member-tx-mobile {
     display: flex;
+  }
+  .admin-overdraft-banner {
+    padding: 9px 12px;
+    font-size: 12.5px;
+  }
+  .admin-header-actions {
+    width: 100%;
+    gap: 6px;
+  }
+  .admin-header-actions .btn,
+  .admin-header-actions .account-chip-btn {
+    padding: 5px 9px;
+    font-size: 12px;
+  }
+  .sub-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .sub-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .sub-tabs > div {
+    flex-wrap: nowrap !important;
+  }
+  .sub-tab-btn {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .ledger-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ledger-filter-grid #ledgerSearchInput {
+    grid-column: 1 / -1;
+  }
+  .ledger-filter-actions {
+    justify-content: stretch;
+  }
+  .ledger-filter-actions .btn {
+    flex: 1;
   }
 
   /* 利润表分项明细表格在手机端自动收紧，避免横向溢出 */

@@ -27,14 +27,62 @@ function generateDefaultMemberNo() {
 
 function setMemberFilter(mode) {
   memberFilterMode = mode;
-  ["mFilterAll", "mFilterBal", "mFilterFrozen"].forEach(id => {
+  ["mFilterAll", "mFilterBal", "mFilterOverdraft", "mFilterFrozen"].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.remove("active");
   });
-  const map = { all: "mFilterAll", has_balance: "mFilterBal", frozen: "mFilterFrozen" };
+  const map = { all: "mFilterAll", has_balance: "mFilterBal", overdraft: "mFilterOverdraft", frozen: "mFilterFrozen" };
   const activeEl = document.getElementById(map[mode]);
   if (activeEl) activeEl.classList.add("active");
   renderMembersList();
+}
+
+function renderAdminOverdraftAlertBanner(overdraftRows) {
+  const banner = document.getElementById("adminOverdraftAlertBanner");
+  const filterBtn = document.getElementById("mFilterOverdraft");
+  const filterBadge = document.getElementById("mFilterOverdraftBadge");
+  const list = (Array.isArray(overdraftRows) ? overdraftRows : []).filter(m => m && Number(m.balance || 0) < 0 && !isAdminDebugMember(m));
+
+  if (filterBtn) {
+    filterBtn.style.display = list.length > 0 ? "" : "none";
+  }
+  if (filterBadge) {
+    filterBadge.textContent = String(list.length);
+  }
+  if (!banner) return;
+
+  if (!list.length) {
+    banner.style.display = "none";
+    banner.innerHTML = "";
+    return;
+  }
+
+  const preview = list.slice(0, 3).map(m => `${escHtml(m.name || `#${m.id}`)} (${Number(m.balance).toFixed(0)} ₽)`).join("、") +
+    (list.length > 3 ? ` 等 ${list.length} 人` : "");
+  banner.style.display = "flex";
+  banner.innerHTML = `
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;">
+      <span class="overdraft-pill-tag">${typeof pencilIcon === "function" ? pencilIcon("alert", true) : ""} 会员余额透支提醒</span>
+      <span>检测到 <b>${list.length}</b> 位会员余额为负（POS 离线补扣冲突落账）：<b>${preview}</b>，请及时联系核对补缴。</span>
+    </div>
+    <button type="button" class="btn btn-red btn-sm" onclick="jumpToOverdraftMembers()">立即前往核查</button>
+  `;
+}
+
+async function checkAdminMemberOverdraftAlert() {
+  if (typeof hasPerm === "function" && !hasPerm("members_view")) return;
+  try {
+    const res = await authFetch(`${SUPABASE_URL}/members?balance=lt.0&select=id,name,member_no,phone,balance,is_test&order=balance.asc&limit=50`, { headers: HEADERS });
+    if (!res.ok) return;
+    const rows = await res.json().catch(() => []);
+    renderAdminOverdraftAlertBanner(Array.isArray(rows) ? rows : []);
+  } catch (e) {}
+}
+
+function jumpToOverdraftMembers() {
+  if (typeof switchTab === "function") switchTab("members");
+  setMemberFilter("overdraft");
+  loadMembersAdmin(true);
 }
 
 let lastAdminMembersFetchAt = 0;
@@ -66,6 +114,7 @@ async function loadMembersAdmin(forceRefresh = true) {
     }
     adminMembersList = rows;
     lastAdminMembersFetchAt = Date.now();
+    renderAdminOverdraftAlertBanner(adminMembersList.filter(m => Number(m.balance || 0) < 0));
     renderMembersSummary();
     renderMembersList();
   } catch (e) {
@@ -96,6 +145,7 @@ function renderMembersList() {
 
   let filtered = adminMembersList.filter(m => {
     if (memberFilterMode === "has_balance" && Number(m.balance || 0) <= 0) return false;
+    if (memberFilterMode === "overdraft" && Number(m.balance || 0) >= 0) return false;
     if (memberFilterMode === "frozen" && m.status !== "frozen") return false;
     if (!kw) return true;
     const hay = [m.member_no, m.name, m.phone, m.wechat, m.note].map(x => String(x || "").toLowerCase()).join(" ");
@@ -133,12 +183,17 @@ function renderMembersList() {
       ? `<span class="tag" style="background:#FFF7ED;color:#C2410C;">前台需确认</span>`
       : `<span class="tag" style="background:#ECFDF5;color:#047857;">前台免密</span>`;
 
+    const isOverdraft = bal < 0;
+    const cardBorderCol = isOverdraft ? '#DC2626' : (isFrozen ? '#94A3B8' : (bal > 0 ? '#16A34A' : '#C86D14'));
+    const cardExtraStyle = isOverdraft ? 'background:#FFF5F5;' : (isFrozen ? 'opacity:0.75;' : '');
+    const balColor = isOverdraft ? '#DC2626' : (bal > 0 ? '#15803D' : '#64748B');
     return `
-      <div class="order-card" style="border-left-color:${isFrozen ? '#94A3B8' : (bal > 0 ? '#16A34A' : '#C86D14')};${isFrozen ? 'opacity:0.75;' : ''}">
+      <div class="order-card" style="border-left-color:${cardBorderCol};${cardExtraStyle}">
         <div class="order-head">
           <span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span>${escHtml(m.name)}</span>
             <span class="tag">${escHtml(m.member_no || `#${m.id}`)}</span>
+            ${isOverdraft ? `<span class="tag" style="background:#FEE2E2;color:#B91C1C;border:1px solid #FCA5A5;">${pencilIcon("alert", true)} 离线补扣透支 · 欠款 ${Math.abs(bal)} ₽</span>` : ""}
             ${isAdminDebugMember(m) ? `<span class="tag" style="background:#EDE9FE;color:#6D28D9;border:1px solid #C4B5FD;">调试会员（不计营收）</span>` : ""}
             ${disc < 100 ? `<span class="tag" style="background:#FEF3C7;color:#92400E;">${discountText}</span>` : ""}
             ${acctStatusTag}
@@ -146,7 +201,7 @@ function renderMembersList() {
             ${confirmModeTag}
             ${isFrozen ? `<span class="tag" style="background:#F1F5F9;color:#475569;">${pencilIcon("ban", true)} 已冻结</span>` : ""}
           </span>
-          <span style="font-size:18px;font-weight:900;color:${bal > 0 ? '#15803D' : '#64748B'};">剩余 ${bal} ₽</span>
+          <span style="font-size:18px;font-weight:900;color:${balColor};">${isOverdraft ? `透支 ${bal} ₽` : `剩余 ${bal} ₽`}</span>
         </div>
 
         <div class="order-meta" style="margin-top:4px;">
@@ -884,7 +939,9 @@ async function openMemberTxModal(memberId) {
   if (!m) return;
   document.getElementById("memberTxModalTitle").textContent = `消费记录  ${m.name}`;
   const tbody = document.getElementById("memberTxTableBody");
+  const mobileList = document.getElementById("memberTxMobileList");
   tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:16px;">正在读取流水...</td></tr>`;
+  if (mobileList) mobileList.innerHTML = `<div style="text-align:center;color:#64748b;padding:16px;font-size:13px;">正在读取流水...</div>`;
   document.getElementById("memberTxModal").classList.add("open");
 
   try {
@@ -894,6 +951,7 @@ async function openMemberTxModal(memberId) {
     const rows = await res.json();
     if (!Array.isArray(rows) || rows.length === 0) {
       tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:#64748b;padding:16px;">暂无充值或消费记录</td></tr>`;
+      if (mobileList) mobileList.innerHTML = `<div style="text-align:center;color:#64748b;padding:16px;font-size:13px;">暂无充值或消费记录</div>`;
       return;
     }
     const typeLabel = {
@@ -902,9 +960,12 @@ async function openMemberTxModal(memberId) {
       refund: `<span class="tag" style="background:#EFF6FF;color:#1D4ED8;">退款</span>`,
       adjust: `<span class="tag" style="background:#F1F5F9;color:#475569;">调账</span>`
     };
+    const mobileCards = [];
     tbody.innerHTML = rows.map(tx => {
       const amt = Number(tx.amount || 0);
       const gift = Number(tx.gift_amount || 0);
+      const balAfter = Number(tx.balance_after || 0);
+      const isOverdraftTx = balAfter < 0 || /余额透支冲突/.test(String(tx.note || ""));
       const sign = tx.tx_type === "consume" ? "-" : (amt < 0 ? "" : "+");
       const amtColor = (tx.tx_type === "consume" || amt < 0) ? "#B91C1C" : "#15803D";
       const badgeHtml = (tx.tx_type === "adjust" && tx.payment_method === "期初余额导入")
@@ -914,22 +975,47 @@ async function openMemberTxModal(memberId) {
       if (tx.payment_method) detailParts.push(tx.payment_method);
       if (tx.order_no) detailParts.push(`单号 ${tx.order_no}`);
       if (tx.note) detailParts.push(tx.note);
+      const detailText = detailParts.join(" · ") || "-";
+      const opShort = (tx.operator_email || "-").split("@")[0];
+      const timeStr = formatMoscowDT(tx.created_at);
+
+      mobileCards.push(`
+        <div class="member-tx-card${isOverdraftTx ? " is-overdraft" : ""}">
+          <div class="member-tx-card-head">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              ${badgeHtml}
+              <span style="font-size:12px;color:#786452;">${escHtml(timeStr)}</span>
+            </div>
+            <div style="text-align:right;font-weight:800;color:${amtColor};">
+              ${sign}${amt} ₽${gift > 0 ? `<span style="font-size:11px;color:#B45309;margin-left:4px;">(赠 ${gift}₽)</span>` : ""}
+            </div>
+          </div>
+          <div class="member-tx-card-meta">
+            <span>变动后余额：<b style="color:${balAfter < 0 ? "#DC2626" : "#2C1E14"};">${balAfter} ₽</b></span>
+            <span style="color:#786452;">经办：${escHtml(opShort)}</span>
+          </div>
+          <div class="member-tx-card-note">${escHtml(detailText)}</div>
+        </div>
+      `);
+
       return `
-        <tr>
-          <td style="white-space:nowrap;">${formatMoscowDT(tx.created_at)}</td>
+        <tr style="${isOverdraftTx ? "background:#FFF5F5;" : ""}">
+          <td style="white-space:nowrap;">${timeStr}</td>
           <td style="white-space:nowrap;">${badgeHtml}</td>
           <td style="font-weight:800;color:${amtColor};white-space:nowrap;">
             <div>${sign}${amt} ₽</div>
             ${gift > 0 ? `<div style="font-size:11px;font-weight:600;color:#B45309;">赠 ${gift} ₽</div>` : ""}
           </td>
-          <td style="white-space:nowrap;">${Number(tx.balance_after || 0)} ₽</td>
-          <td style="word-break:break-word;">${escHtml(detailParts.join(" · ") || "-")}</td>
-          <td style="font-size:11.5px;color:#64748b;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escHtml(tx.operator_email || "-")}">${escHtml((tx.operator_email || "-").split("@")[0])}</td>
+          <td style="white-space:nowrap;font-weight:${balAfter < 0 ? "800" : "600"};color:${balAfter < 0 ? "#DC2626" : "inherit"};">${balAfter} ₽</td>
+          <td style="word-break:break-word;">${escHtml(detailText)}</td>
+          <td style="font-size:11.5px;color:#64748b;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escHtml(tx.operator_email || "-")}">${escHtml(opShort)}</td>
         </tr>
       `;
     }).join("");
+    if (mobileList) mobileList.innerHTML = mobileCards.join("");
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:#b91c1c;padding:16px;">读取流水失败</td></tr>`;
+    if (mobileList) mobileList.innerHTML = `<div style="text-align:center;color:#b91c1c;padding:16px;font-size:13px;">读取流水失败</div>`;
   }
 }
 

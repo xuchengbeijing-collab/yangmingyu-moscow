@@ -2488,8 +2488,8 @@ function renderArchivedLedgerSummaryCard(arch, catFilter = "all") {
         return `
           <tr>
             <td><span class="pie-dot" style="background:${col};"></span><strong>${escHtml(c.category)}</strong> <span style="font-size:11.5px;color:#786452;">(${Number(c.count || 0)}笔)</span></td>
-            <td style="font-size:12px;color:#786452;">${origParts.join(" + ") || "-"}</td>
-            <td style="font-weight:800;color:#B91C1C;">${fmtRub(amt)}</td>
+            <td class="col-orig-desktop" style="font-size:12px;color:#786452;">${origParts.join(" + ") || "-"}</td>
+            <td style="font-weight:800;color:#B91C1C;">${fmtRub(amt)}${origParts.length ? `<div class="orig-sub-mobile">${origParts.join(" + ")}</div>` : ""}</td>
             <td style="text-align:right;font-weight:700;color:#5C432D;">${pct}%</td>
           </tr>
         `;
@@ -2521,11 +2521,11 @@ function renderArchivedLedgerSummaryCard(arch, catFilter = "all") {
         <div style="font-size:16px;font-weight:800;color:#B91C1C;">归档支出合计：${fmtRub(totalRub)}</div>
       </div>
       <div style="overflow-x:auto;">
-        <table class="stats-table" style="margin:0;">
+        <table class="stats-table finance-compact-table" style="margin:0;">
           <thead>
             <tr>
               <th>支出分类</th>
-              <th>原币构成</th>
+              <th class="col-orig-desktop">原币构成</th>
               <th>折合卢布</th>
               <th style="text-align:right;">占月总支出</th>
             </tr>
@@ -2628,7 +2628,7 @@ function renderAccountingLedger() {
       cleanupBar.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:${dbgOn ? "#FAF5FF" : "#FFFBEB"};border:1px solid ${dbgOn ? "#C4B5FD" : "#FCD34D"};border-radius:9px;padding:9px 13px;font-size:13px;color:${dbgOn ? "#5B21B6" : "#92400E"};">
           <span>${accIco("flask", "ui-ico sm")} 当前筛选月份共有 <b>${debugIds.length}</b> 笔调试账目</span>
-          <button type="button" class="btn btn-red" style="padding:5px 11px;font-size:12px;" onclick="cleanupDebugAccountingEntries()">🧹 一键清理这 ${debugIds.length} 笔调试账目</button>
+          <button type="button" class="btn btn-red" style="padding:5px 11px;font-size:12px;" onclick="cleanupDebugAccountingEntries()">一键清理这 ${debugIds.length} 笔调试账目</button>
         </div>
       `;
     } else {
@@ -2830,7 +2830,7 @@ function renderAccountingLedger() {
         </div>
         ${isExpanded ? `
           <div class="acc-ledger-batch-body">
-            <div class="acc-batch-table-wrap">
+            <div class="acc-batch-table-wrap acc-batch-desktop">
               <table class="acc-batch-table">
                 <thead>
                   <tr>
@@ -2873,6 +2873,41 @@ function renderAccountingLedger() {
                   }).join("")}
                 </tbody>
               </table>
+            </div>
+            <div class="acc-batch-mobile">
+              ${g.rows.map(r => {
+                const isInc = r.entry_type === "income";
+                const qtyVal = normalizeAccQuantity(r.quantity);
+                const unitStr = String(r.unit || "").trim();
+                const upStr = formatAccUnitPrice(r.original_amount, qtyVal, unitStr, r.currency);
+                return `
+                  <div class="acc-batch-mobile-item">
+                    <div class="acc-batch-mobile-top">
+                      <div class="acc-batch-mobile-title">
+                        <strong>${escHtml(r.title || r.category)}</strong>
+                        ${(qtyVal !== null || unitStr) ? `<span class="acc-qty-pill">${qtyVal !== null ? qtyVal : ""}${escHtml(unitStr)}</span>` : ""}
+                        ${upStr ? `<span class="acc-unit-price">(${escHtml(upStr)})</span>` : ""}
+                      </div>
+                      <div style="text-align:right;font-weight:800;color:${isInc ? "#15803D" : "#B91C1C"};white-space:nowrap;">
+                        ${isInc ? "+" : "-"}${fmtRub(r.amount_rub)}
+                        ${r.currency === "CNY" ? `<div style="font-size:11px;color:#786452;font-weight:500;">(${fmtMoney(r.original_amount)} ¥)</div>` : ""}
+                      </div>
+                    </div>
+                    <div class="acc-batch-mobile-foot">
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">
+                        <span class="ai-sketch-chip">${escHtml(r.category)}</span>
+                        ${r.note ? `<span style="font-size:11.5px;color:#786452;word-break:break-word;">${escHtml(r.note)}</span>` : ""}
+                      </div>
+                      ${canEdit ? `
+                        <div style="display:flex;gap:5px;flex-shrink:0;">
+                          <button type="button" class="btn btn-gray" style="padding:3px 8px;font-size:11.5px;" onclick="openEditAccountingModal(${r.id})">编辑</button>
+                          <button type="button" class="btn btn-red" style="padding:3px 8px;font-size:11.5px;" onclick="deleteAccountingEntry(${r.id})">删</button>
+                        </div>
+                      ` : ""}
+                    </div>
+                  </div>
+                `;
+              }).join("")}
             </div>
           </div>
         ` : ""}
@@ -3331,6 +3366,7 @@ async function loadFinanceDailyIncome(monthOverride) {
   const picker = document.getElementById("incomeMonthFilter");
   const tbody = document.getElementById("financeIncomeTableBody");
   const tfoot = document.getElementById("financeIncomeTableFoot");
+  const mobileEl = document.getElementById("financeIncomeMobileList");
   if (!tbody) return;
 
   const monthVal = monthOverride !== undefined
@@ -3341,6 +3377,7 @@ async function loadFinanceDailyIncome(monthOverride) {
 
   tbody.innerHTML = "<tr><td colspan='11' style='color:#786452;text-align:center;padding:20px;'>正在加载每日收入数据...</td></tr>";
   if (tfoot) tfoot.innerHTML = "";
+  if (mobileEl) mobileEl.innerHTML = "<div class='panel-card' style='color:#786452;text-align:center;padding:18px;'>正在加载每日收入数据...</div>";
 
   try {
     if (typeof archiveAndCleanupOldOrders === "function") {
@@ -3536,6 +3573,7 @@ async function loadFinanceDailyIncome(monthOverride) {
       if (kAvg) kAvg.textContent = "0 ₽";
       if (kMem) kMem.textContent = "0 ₽";
       tbody.innerHTML = "<tr><td colspan='11' style='color:#64748b;text-align:center;padding:22px;'>当前期间暂无收入记录</td></tr>";
+      if (mobileEl) mobileEl.innerHTML = "<div class='panel-card' style='color:#64748b;text-align:center;padding:20px;'>当前期间暂无收入记录</div>";
       return;
     }
 
@@ -3555,6 +3593,7 @@ async function loadFinanceDailyIncome(monthOverride) {
       member: 0
     };
 
+    const mobileDayCards = [];
     tbody.innerHTML = days.map(d => {
       const ordersCnt = d.hasLiveOrders ? d.orderCount : d.archivedOrders;
       const posRubIn = d.hasLiveOrders
@@ -3590,6 +3629,62 @@ async function loadFinanceDailyIncome(monthOverride) {
         ? `<div style="color:#C86D14;font-weight:800;">${Math.round(dayCombinedRub).toLocaleString()} ₽</div>${dayTotalCny > 0 ? `<div style="font-size:11px;color:#786452;font-weight:500;">当日汇率 1¥=${fmtFxRate(dayFxRate)}₽</div>` : ""}`
         : "<span style='color:#cbd5e1;'>-</span>";
 
+      // 手机端全览卡片（仿近6个月经营汇总对比，零横向拖拽）
+      const mChannels = [];
+      if (d.hasLiveOrders) {
+        if (d.cash > 0) mChannels.push({ lbl: "卢布现金", val: `${Math.round(d.cash).toLocaleString()} ₽`, color: "#2C1E14" });
+        if (d.card > 0) mChannels.push({ lbl: "卢布刷卡", val: `${Math.round(d.card).toLocaleString()} ₽`, color: "#2C1E14" });
+        if (d.transfer > 0) mChannels.push({ lbl: "卢布转账", val: `${Math.round(d.transfer).toLocaleString()} ₽`, color: "#2C1E14" });
+        if (d.wechat > 0) mChannels.push({ lbl: "微信收款", val: fmtCnyVal(d.wechat), color: "#0F766E" });
+        if (d.alipay > 0) mChannels.push({ lbl: "支付宝", val: fmtCnyVal(d.alipay), color: "#0F766E" });
+        if (d.other > 0) mChannels.push({ lbl: "未指定渠道", val: `${Math.round(d.other).toLocaleString()} ₽`, color: "#786452" });
+      }
+      if (d.extraIncomeRub > 0 || d.extraIncomeCny > 0) {
+        const extraStr = [
+          d.extraIncomeRub > 0 ? `${Math.round(d.extraIncomeRub).toLocaleString()} ₽` : "",
+          d.extraIncomeCny > 0 ? fmtCnyVal(d.extraIncomeCny) : ""
+        ].filter(Boolean).join(" + ");
+        mChannels.push({ lbl: "额外收入 / 会员充值", val: extraStr, color: "#15803D" });
+      }
+      if (d.hasLiveOrders && d.member > 0) {
+        mChannels.push({ lbl: "会员卡扣款(参考)", val: `${Math.round(d.member).toLocaleString()} ₽`, color: "#B45309" });
+      }
+      const dualActualParts = [];
+      if (dayTotalRub > 0) dualActualParts.push(`<span style="color:#15803D;">${Math.round(dayTotalRub).toLocaleString()} ₽</span>`);
+      if (dayTotalCny > 0) dualActualParts.push(`<span style="color:#0F766E;">${fmtCnyVal(dayTotalCny)}</span>`);
+
+      mobileDayCards.push(`
+        <div class="daily-income-card">
+          <div class="daily-income-head">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">
+              <strong style="font-size:14.5px;color:#2C1E14;">${escHtml(d.date)}</strong>
+              <span class="tag">${ordersCnt} 单</span>
+              ${!d.hasLiveOrders && d.archivedTotal > 0 ? `<span class="tag badge-muted">已归档</span>` : ""}
+            </div>
+            <div class="daily-income-total">
+              <div style="font-size:15px;font-weight:800;color:#C86D14;">${dayCombinedRub > 0 ? `${Math.round(dayCombinedRub).toLocaleString()} ₽` : "-"}</div>
+              ${dayTotalCny > 0 ? `<div style="font-size:10.5px;color:#786452;">1¥=${fmtFxRate(dayFxRate)}₽</div>` : ""}
+            </div>
+          </div>
+          ${dualActualParts.length ? `
+            <div class="daily-income-actual-bar">
+              <span style="color:#786452;">当日实收</span>
+              <span style="font-weight:700;">${dualActualParts.join(" + ")}</span>
+            </div>
+          ` : ""}
+          ${mChannels.length ? `
+            <div class="daily-income-grid">
+              ${mChannels.map(ch => `
+                <div class="daily-income-item">
+                  <div class="daily-income-lbl">${escHtml(ch.lbl)}</div>
+                  <div class="daily-income-val" style="color:${ch.color};">${ch.val}</div>
+                </div>
+              `).join("")}
+            </div>
+          ` : ""}
+        </div>
+      `);
+
       return `
         <tr>
           <td style="white-space:nowrap;"><b>${escHtml(d.date)}</b>${archiveTag}</td>
@@ -3606,6 +3701,40 @@ async function loadFinanceDailyIncome(monthOverride) {
         </tr>
       `;
     }).join("");
+
+    if (mobileEl) {
+      const sumChannels = [
+        { lbl: "卢布现金", val: `${Math.round(sum.cash).toLocaleString()} ₽`, color: "#2C1E14" },
+        { lbl: "卢布刷卡", val: `${Math.round(sum.card).toLocaleString()} ₽`, color: "#2C1E14" },
+        { lbl: "卢布转账", val: `${Math.round(sum.transfer).toLocaleString()} ₽`, color: "#2C1E14" },
+        { lbl: "微信 + 支付宝", val: `${fmtCnyVal(sum.wechat + sum.alipay)}`, color: "#0F766E" },
+        { lbl: "额外收入/充值", val: `${Math.round(sum.extraIncomeRub).toLocaleString()} ₽${sum.extraIncomeCny > 0 ? ` + ${fmtCnyVal(sum.extraIncomeCny)}` : ""}`, color: "#15803D" },
+        { lbl: "会员扣卡(参考)", val: `${Math.round(sum.member).toLocaleString()} ₽`, color: "#B45309" }
+      ];
+      const summaryCardHtml = `
+        <div class="daily-income-card is-summary">
+          <div class="daily-income-head">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              <strong style="font-size:14.5px;color:#4A3525;">期间合计（${days.length} 天）</strong>
+              <span class="tag">${sum.orders} 单</span>
+            </div>
+            <div class="daily-income-total">
+              <div style="font-size:15.5px;font-weight:800;color:#C86D14;">${Math.round(sum.dayCombinedRub).toLocaleString()} ₽</div>
+              <div style="font-size:10.5px;color:#786452;">按当日汇率折合</div>
+            </div>
+          </div>
+          <div class="daily-income-grid">
+            ${sumChannels.map(ch => `
+              <div class="daily-income-item">
+                <div class="daily-income-lbl">${escHtml(ch.lbl)}</div>
+                <div class="daily-income-val" style="color:${ch.color};">${ch.val}</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+      mobileEl.innerHTML = summaryCardHtml + mobileDayCards.join("");
+    }
 
     if (tfoot) {
       const sumOtherNote = sum.other > 0
@@ -3654,6 +3783,7 @@ async function loadFinanceDailyIncome(monthOverride) {
     if (kMem) kMem.textContent = `${Math.round(sum.member).toLocaleString()} ₽`;
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan='11' style='color:#dc2626;text-align:center;padding:20px;'>加载失败：${escHtml(e.message || "网络异常")}</td></tr>`;
+    if (mobileEl) mobileEl.innerHTML = `<div class='panel-card' style='color:#dc2626;text-align:center;padding:18px;'>加载失败：${escHtml(e.message || "网络异常")}</div>`;
   }
 }
 
