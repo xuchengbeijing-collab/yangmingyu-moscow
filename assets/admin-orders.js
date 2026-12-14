@@ -44,11 +44,122 @@ function doubleConfirmDelete(msg) {
   return confirm(msg);
 }
 let latestDebugOrderIds = [];
+let latestTodayOrders = [];
 let latestHistoryOrders = [];
+let todayOrderSearchQuery = "";
+let historyOrderSearchQuery = "";
+let editingOrderId = null;
+let editingOrderSnapshot = null;
 const latestOrdersById = new Map();
 const expandedHistoryDates = new Set();
 let lastOrdersProbeSig = "";
 let lastArchiveRunDate = "";
+
+function isOrderMemberPaid(o) {
+  if (!o) return false;
+  return /(会员卡|会员余额|会员扣|member)/i.test(String(o.payment_method || ""));
+}
+
+function getOrderDiningMode(o) {
+  if (!o) return "dinein";
+  if (o.dining_mode === "dinein" || o.dining_mode === "takeaway" || o.dining_mode === "courier") {
+    return o.dining_mode;
+  }
+  if (o.table_num === "速递") return "courier";
+  if (o.table_num === "打包") return "takeaway";
+  return "dinein";
+}
+
+function buildOrderSearchHaystack(o) {
+  if (!o) return "";
+  const mode = getOrderDiningMode(o);
+  const modeKeywords = mode === "courier"
+    ? "速递 外卖 快递 courier yandex"
+    : (mode === "takeaway" ? "打包 自提 takeaway" : "堂食 dinein");
+  const statusKeywords = o.status === "done"
+    ? "已完成 完成 done"
+    : (o.status === "cancelled" ? "已取消 取消 作废 cancelled" : "待处理 新订单 未完成 new");
+  const paidKeywords = o.is_paid ? "已收款 已付款 已支付 paid" : "未收款 未付款 待收款 unpaid";
+  const srcKeywords = isPosOrderRecord(o) ? "pos 前台 收银" : "online 线上 扫码";
+  const rawPay = String(o.payment_method || "");
+  let payAliases = "";
+  if (/微信|wechat/i.test(rawPay)) payAliases += " 微信 wechat 人民币 rmb cny";
+  if (/支付宝|alipay/i.test(rawPay)) payAliases += " 支付宝 alipay 人民币 rmb cny";
+  if (/现金|cash/i.test(rawPay)) payAliases += " 现金 cash 卢布 rub";
+  if (/刷卡|银行卡|card/i.test(rawPay)) payAliases += " 刷卡 银行卡 card 卢布 rub";
+  if (/转账|sbp|сбп/i.test(rawPay)) payAliases += " 转账 sbp 扫码 卢布 rub";
+  if (/会员|member/i.test(rawPay)) payAliases += " 会员 会员卡 余额 member";
+
+  const itemsText = Array.isArray(o.items)
+    ? o.items.map(i => `${i.name_zh || ""} ${i.name || ""} ${i.spice || ""}`).join(" ")
+    : "";
+  const dateText = o.created_at ? toDateStr(new Date(o.created_at)) : "";
+  return [
+    o.id,
+    `#${o.id}`,
+    o.order_no,
+    o.table_num,
+    modeKeywords,
+    statusKeywords,
+    paidKeywords,
+    srcKeywords,
+    rawPay,
+    o.pay_currency,
+    payAliases,
+    o.total_price,
+    o.paid_amount_cny,
+    o.nickname,
+    o.customer_phone,
+    o.spice,
+    o.arrival_time,
+    o.note,
+    o.claim_pin,
+    o.coupon_code,
+    o.lottery_code,
+    o.lottery_prize,
+    dateText,
+    itemsText
+  ].filter(v => v !== null && v !== undefined && v !== "").join(" ").toLowerCase();
+}
+
+function matchesOrderSearch(o, rawQuery) {
+  const q = String(rawQuery || "").trim().toLowerCase();
+  if (!q) return true;
+  const tokens = q.split(/\s+/).filter(Boolean);
+  if (!tokens.length) return true;
+  const hay = buildOrderSearchHaystack(o);
+  return tokens.every(tk => hay.includes(tk));
+}
+
+function onTodayOrderSearchInput(val) {
+  todayOrderSearchQuery = String(val || "");
+  renderTodayOrdersList();
+}
+
+function clearTodayOrderSearch() {
+  todayOrderSearchQuery = "";
+  const input = document.getElementById("todayOrderSearchInput");
+  if (input) {
+    input.value = "";
+    input.focus();
+  }
+  renderTodayOrdersList();
+}
+
+function onHistoryOrderSearchInput(val) {
+  historyOrderSearchQuery = String(val || "");
+  renderHistoryOrdersByDay();
+}
+
+function clearHistoryOrderSearch() {
+  historyOrderSearchQuery = "";
+  const input = document.getElementById("historyOrderSearchInput");
+  if (input) {
+    input.value = "";
+    input.focus();
+  }
+  renderHistoryOrdersByDay();
+}
 
 function isDebugOrderRecord(o) {
   if (!o) return false;
@@ -174,7 +285,9 @@ function getAdminExpandedOrderItems(items) {
   return arr;
 }
 
-function renderOrderCard(o) {
+function renderOrderCard(o, options = {}) {
+  const isTodayOrder = Boolean(options && options.isToday);
+  const canOwnerEditToday = isTodayOrder && typeof isOwner === "function" && isOwner();
   const timeStr = new Date(o.created_at).toLocaleString();
   const displayNo = o.order_no || o.id;
   const isDebugOrd = isDebugOrderRecord(o);
@@ -296,6 +409,9 @@ function renderOrderCard(o) {
           <button class="btn btn-green" onclick="setOrderStatus(${o.id}, 'done')">✓ 完成 / Готово</button>
           <button class="btn btn-gray" onclick="setOrderStatus(${o.id}, 'cancelled')">取消 / Отмена</button>
         ` : `<span style="font-size:13px;color:#64748b;">状态: ${o.status === 'done' ? '已完成' : '已取消'}</span>`}
+        ${canOwnerEditToday ? `
+          <button type="button" class="btn btn-edit-order" onclick="openEditOrderModal(${o.id})">${pencilIcon('edit', true)} 编辑订单</button>
+        ` : ""}
       </div>
     </div>
   `;
@@ -319,7 +435,7 @@ function triggerCustomOrderUpdateAlert(voiceText, notifTitle, notifBody) {
 function buildOrdersProbeSig(rows) {
   if (!Array.isArray(rows) || !rows.length) return "empty";
   return `${rows.length}:` + rows.slice(0, 30).map(r =>
-    `${r.id}:${r.status || ""}:${r.is_paid ? 1 : 0}:${r.payment_proof_url ? 1 : 0}:${r.proof_ai_status || ""}:${r.courier_arriving_at || ""}`
+    `${r.id}:${r.status || ""}:${r.is_paid ? 1 : 0}:${r.dining_mode || ""}:${r.table_num || ""}:${r.payment_method || ""}:${r.pay_currency || ""}:${r.paid_amount_cny || ""}:${r.payment_proof_url ? 1 : 0}:${r.proof_ai_status || ""}:${r.courier_arriving_at || ""}`
   ).join("|");
 }
 
@@ -356,7 +472,7 @@ async function fetchOrders(forceFull = true) {
       }
       if (!ordersHeartbeatSupported) {
         const probeRes = await authFetch(
-          `${SUPABASE_URL}/orders?select=id,status,is_paid,payment_proof_url,proof_ai_status,courier_arriving_at&order=id.desc&limit=30`,
+          `${SUPABASE_URL}/orders?select=id,status,is_paid,dining_mode,table_num,payment_method,pay_currency,paid_amount_cny,payment_proof_url,proof_ai_status,courier_arriving_at&order=id.desc&limit=30`,
           { headers: HEADERS }
         );
         if (probeRes.ok) {
@@ -498,10 +614,8 @@ async function fetchOrders(forceFull = true) {
       }
     }
 
-    const todayEl = document.getElementById("todayOrdersList");
-    todayEl.innerHTML = todayOrders.length > 0
-      ? todayOrders.map(renderOrderCard).join("")
-      : "<p style='color:#64748b'>今日暂无订单 / Сегодня пока нет заказов</p>";
+    latestTodayOrders = todayOrders;
+    renderTodayOrdersList();
 
     latestHistoryOrders = historyOrders;
     renderHistoryOrdersByDay();
@@ -524,6 +638,53 @@ async function fetchOrders(forceFull = true) {
   }
 }
 
+function renderTodayOrdersList() {
+  const todayEl = document.getElementById("todayOrdersList");
+  if (!todayEl) return;
+  const q = String(todayOrderSearchQuery || "").trim();
+  const clearBtn = document.getElementById("todayOrderSearchClear");
+  const metaEl = document.getElementById("todayOrderSearchMeta");
+  if (clearBtn) clearBtn.style.display = q ? "inline-flex" : "none";
+
+  const filtered = q
+    ? latestTodayOrders.filter(o => matchesOrderSearch(o, q))
+    : latestTodayOrders;
+
+  if (metaEl) {
+    if (q) {
+      const dbgOn = typeof isAdminDebugMode === "function" && isAdminDebugMode();
+      let matchedSum = 0;
+      filtered.forEach(o => {
+        if (o.status !== "cancelled" && (dbgOn || !isDebugOrderRecord(o))) {
+          matchedSum += Number(o.total_price || 0);
+        }
+      });
+      metaEl.style.display = "flex";
+      metaEl.innerHTML = `<span>匹配今日订单：<b>${filtered.length}</b> / ${latestTodayOrders.length} 单（有效金额合计 <b>${matchedSum} ₽</b>）</span>`;
+    } else {
+      metaEl.style.display = "none";
+      metaEl.innerHTML = "";
+    }
+  }
+
+  if (latestTodayOrders.length === 0) {
+    todayEl.innerHTML = "<p style='color:#64748b'>今日暂无订单 / Сегодня пока нет заказов</p>";
+    return;
+  }
+
+  if (filtered.length === 0) {
+    todayEl.innerHTML = `
+      <div class="order-search-empty">
+        <div>未找到包含「<b>${escHtml(q)}</b>」的今日订单</div>
+        <button type="button" class="btn btn-gray" style="margin-top:10px;padding:6px 12px;font-size:12.5px;" onclick="clearTodayOrderSearch()">清空搜索条件</button>
+      </div>
+    `;
+    return;
+  }
+
+  todayEl.innerHTML = filtered.map(o => renderOrderCard(o, { isToday: true })).join("");
+}
+
 function toggleHistoryDateGroup(dateKey) {
   if (expandedHistoryDates.has(dateKey)) expandedHistoryDates.delete(dateKey);
   else expandedHistoryDates.add(dateKey);
@@ -541,14 +702,28 @@ function setAllHistoryDateGroups(expand) {
 function renderHistoryOrdersByDay() {
   const histEl = document.getElementById("historyOrdersList");
   if (!histEl) return;
+  const q = String(historyOrderSearchQuery || "").trim();
+  const clearBtn = document.getElementById("historyOrderSearchClear");
+  const metaEl = document.getElementById("historyOrderSearchMeta");
+  if (clearBtn) clearBtn.style.display = q ? "inline-flex" : "none";
+
   if (!latestHistoryOrders || latestHistoryOrders.length === 0) {
+    if (metaEl) {
+      metaEl.style.display = "none";
+      metaEl.innerHTML = "";
+    }
     histEl.innerHTML = "<p style='color:#64748b'>近30天暂无历史订单</p>";
     return;
   }
 
+  const filteredOrders = q
+    ? latestHistoryOrders.filter(o => matchesOrderSearch(o, q))
+    : latestHistoryOrders;
+
   const dbgOn = typeof isAdminDebugMode === "function" && isAdminDebugMode();
   const groups = new Map();
-  latestHistoryOrders.forEach(o => {
+  let matchedValidSum = 0;
+  filteredOrders.forEach(o => {
     const dateKey = toDateStr(new Date(o.created_at));
     if (!groups.has(dateKey)) {
       groups.set(dateKey, { orders: [], validCount: 0, validSum: 0, debugCount: 0 });
@@ -559,25 +734,50 @@ function renderHistoryOrdersByDay() {
     if (o.status !== "cancelled" && (dbgOn || !isDebugOrd)) {
       g.validCount += 1;
       g.validSum += (o.total_price || 0);
+      matchedValidSum += (o.total_price || 0);
       if (isDebugOrd) g.debugCount += 1;
     }
   });
 
+  if (metaEl) {
+    if (q) {
+      metaEl.style.display = "flex";
+      metaEl.innerHTML = `<span>在 <b>${groups.size}</b> 天内找到 <b>${filteredOrders.length}</b> / ${latestHistoryOrders.length} 笔历史订单（有效金额合计 <b>${matchedValidSum} ₽</b>）</span>`;
+    } else {
+      metaEl.style.display = "none";
+      metaEl.innerHTML = "";
+    }
+  }
+
+  if (filteredOrders.length === 0) {
+    histEl.innerHTML = `
+      <div class="order-search-empty">
+        <div>未在近 30 天历史订单中找到包含「<b>${escHtml(q)}</b>」的记录</div>
+        <button type="button" class="btn btn-gray" style="margin-top:10px;padding:6px 12px;font-size:12.5px;" onclick="clearHistoryOrderSearch()">清空搜索条件</button>
+      </div>
+    `;
+    return;
+  }
+
   const toolbar = `
     <div class="cat-toolbar">
       <div style="font-size:13px;color:#475569;font-weight:600;">
-        共 ${groups.size} 天，${latestHistoryOrders.length} 笔历史订单（默认按天折叠）
+        ${q
+          ? `搜索命中 ${groups.size} 天，${filteredOrders.length} 笔历史订单（已自动展开，历史订单仅供查看）`
+          : `共 ${groups.size} 天，${latestHistoryOrders.length} 笔历史订单（默认按天折叠）`}
       </div>
-      <div style="display:flex;gap:8px;">
-        <button type="button" class="btn btn-gray" style="padding:5px 12px;font-size:12px;" onclick="setAllHistoryDateGroups(true)">全部展开</button>
-        <button type="button" class="btn btn-gray" style="padding:5px 12px;font-size:12px;" onclick="setAllHistoryDateGroups(false)">全部折叠</button>
-      </div>
+      ${q ? "" : `
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-gray" style="padding:5px 12px;font-size:12px;" onclick="setAllHistoryDateGroups(true)">全部展开</button>
+          <button type="button" class="btn btn-gray" style="padding:5px 12px;font-size:12px;" onclick="setAllHistoryDateGroups(false)">全部折叠</button>
+        </div>
+      `}
     </div>
   `;
 
   let html = toolbar;
   for (const [dateKey, grp] of groups.entries()) {
-    const isExpanded = expandedHistoryDates.has(dateKey);
+    const isExpanded = q ? true : expandedHistoryDates.has(dateKey);
     html += `
       <div class="cat-group">
         <div class="cat-group-head ${isExpanded ? '' : 'collapsed'}" onclick="toggleHistoryDateGroup('${dateKey}')">
@@ -592,12 +792,292 @@ function renderHistoryOrdersByDay() {
           </div>
         </div>
         <div class="cat-group-body ${isExpanded ? '' : 'collapsed'}">
-          ${isExpanded ? grp.orders.map(renderOrderCard).join("") : ""}
+          ${isExpanded ? grp.orders.map(o => renderOrderCard(o, { isToday: false })).join("") : ""}
         </div>
       </div>
     `;
   }
   histEl.innerHTML = html;
+}
+
+// ================= 店主专属：编辑今日订单弹窗 =================
+const EDIT_ORDER_PRESET_PAY_METHODS = new Set([
+  "卢布现金",
+  "卢布刷卡",
+  "卢布转账",
+  "微信",
+  "支付宝",
+  ""
+]);
+
+function getDefaultShopFxRate() {
+  const rateEl = document.getElementById("rateInput");
+  const v = rateEl ? parseFloat(rateEl.value) : NaN;
+  return (Number.isFinite(v) && v > 0) ? v : 12;
+}
+
+function openEditOrderModal(orderId) {
+  if (typeof isOwner !== "function" || !isOwner()) {
+    alert("仅店主有权编辑今日订单");
+    return;
+  }
+  const idNum = Number(orderId);
+  const ord = latestTodayOrders.find(x => Number(x.id) === idNum) || latestOrdersById.get(idNum);
+  if (!ord) {
+    alert("未找到该今日订单，请刷新页面后重试");
+    return;
+  }
+  const isInTodayList = latestTodayOrders.some(x => Number(x.id) === idNum);
+  if (!isInTodayList) {
+    alert("历史订单不支持编辑，仅可修改今日订单");
+    return;
+  }
+
+  editingOrderId = idNum;
+  editingOrderSnapshot = ord;
+
+  const metaEl = document.getElementById("editOrderMetaBar");
+  if (metaEl) {
+    const srcLabel = isPosOrderRecord(ord) ? "POS 前台单" : "顾客线上单";
+    metaEl.innerHTML = `
+      <div><b>单号：${escHtml(ord.order_no || `#${ord.id}`)}</b> · ${escHtml(srcLabel)} · 订单总额 <b>${Number(ord.total_price || 0)} ₽</b></div>
+      <div style="color:#786452;margin-top:2px;">下单时间：${escHtml(new Date(ord.created_at).toLocaleString())}</div>
+    `;
+  }
+
+  const mode = getOrderDiningMode(ord);
+  const modeEl = document.getElementById("eoDiningMode");
+  const tableEl = document.getElementById("eoTableNum");
+  const nickEl = document.getElementById("eoNickname");
+  const phoneEl = document.getElementById("eoCustomerPhone");
+  const spiceEl = document.getElementById("eoSpice");
+  const arrivalEl = document.getElementById("eoArrivalTime");
+  const statusEl = document.getElementById("eoStatus");
+  const noteEl = document.getElementById("eoNote");
+  const paidEl = document.getElementById("eoIsPaid");
+  const payPresetEl = document.getElementById("eoPayMethodPreset");
+  const payCustomEl = document.getElementById("eoPayMethodCustom");
+  const fxEl = document.getElementById("eoFxRate");
+  const cnyEl = document.getElementById("eoPaidCny");
+  const lockTipEl = document.getElementById("eoMemberLockTip");
+  const errEl = document.getElementById("editOrderError");
+
+  if (modeEl) modeEl.value = mode;
+  if (tableEl) tableEl.value = ord.table_num || "";
+  if (nickEl) nickEl.value = ord.nickname || "";
+  const phoneMatch = ord.note ? ord.note.match(/\[📞\s*([^\]]+)\]/) : null;
+  if (phoneEl) phoneEl.value = (ord.customer_phone || "").trim() || (phoneMatch ? phoneMatch[1].trim() : "");
+  if (spiceEl) spiceEl.value = ord.spice || "";
+  if (arrivalEl) arrivalEl.value = ord.arrival_time || "";
+  if (statusEl) statusEl.value = ord.status || "new";
+  if (noteEl) noteEl.value = ord.note || "";
+  if (paidEl) paidEl.value = ord.is_paid ? "true" : "false";
+
+  const rawPay = String(ord.payment_method || "").trim();
+  const isMemberPaid = isOrderMemberPaid(ord);
+  if (payPresetEl) {
+    if (EDIT_ORDER_PRESET_PAY_METHODS.has(rawPay)) {
+      payPresetEl.value = rawPay;
+      if (payCustomEl) payCustomEl.value = "";
+    } else {
+      payPresetEl.value = "__custom__";
+      if (payCustomEl) payCustomEl.value = rawPay;
+    }
+  }
+
+  const fxVal = Number(ord.fx_rate || 0) > 0 ? Number(ord.fx_rate) : getDefaultShopFxRate();
+  if (fxEl) fxEl.value = fxVal;
+  if (cnyEl) {
+    if (Number(ord.paid_amount_cny || 0) > 0) {
+      cnyEl.value = Number(ord.paid_amount_cny).toFixed(2);
+    } else if ((rawPay === "微信" || rawPay === "支付宝") && fxVal > 0 && Number(ord.total_price || 0) > 0) {
+      cnyEl.value = (Number(ord.total_price) / fxVal).toFixed(2);
+    } else {
+      cnyEl.value = "";
+    }
+  }
+
+  if (lockTipEl) lockTipEl.style.display = isMemberPaid ? "block" : "none";
+  if (paidEl) paidEl.disabled = isMemberPaid;
+  if (payPresetEl) payPresetEl.disabled = isMemberPaid;
+  if (payCustomEl) payCustomEl.disabled = isMemberPaid;
+  if (fxEl) fxEl.disabled = isMemberPaid;
+  if (cnyEl) cnyEl.disabled = isMemberPaid;
+  if (errEl) errEl.textContent = "";
+
+  onEditOrderPayMethodChange();
+
+  const modal = document.getElementById("editOrderModal");
+  if (modal) modal.classList.add("open");
+}
+
+function closeEditOrderModal() {
+  const modal = document.getElementById("editOrderModal");
+  if (modal) modal.classList.remove("open");
+  editingOrderId = null;
+  editingOrderSnapshot = null;
+}
+
+function onEditOrderDiningModeChange() {
+  const modeEl = document.getElementById("eoDiningMode");
+  const tableEl = document.getElementById("eoTableNum");
+  if (!modeEl || !tableEl) return;
+  const mode = modeEl.value;
+  const cur = tableEl.value.trim();
+  if (mode === "courier" && (!cur || cur === "打包" || /号桌$/.test(cur))) {
+    tableEl.value = "速递";
+  } else if (mode === "takeaway" && (!cur || cur === "速递" || /号桌$/.test(cur))) {
+    tableEl.value = "打包";
+  } else if (mode === "dinein" && (!cur || cur === "打包" || cur === "速递")) {
+    tableEl.value = "1号桌";
+  }
+}
+
+function onEditOrderPayMethodChange() {
+  const presetEl = document.getElementById("eoPayMethodPreset");
+  const customWrap = document.getElementById("eoPayMethodCustomWrap");
+  const rmbWrap = document.getElementById("eoRmbFieldsWrap");
+  const fxEl = document.getElementById("eoFxRate");
+  const cnyEl = document.getElementById("eoPaidCny");
+  if (!presetEl) return;
+  const val = presetEl.value;
+  if (customWrap) customWrap.style.display = val === "__custom__" ? "block" : "none";
+  const isRmb = (val === "微信" || val === "支付宝") && !isOrderMemberPaid(editingOrderSnapshot);
+  if (rmbWrap) rmbWrap.style.display = isRmb ? "block" : "none";
+  if (isRmb && editingOrderSnapshot) {
+    const fxVal = parseFloat(fxEl ? fxEl.value : "") || getDefaultShopFxRate();
+    if (fxEl && !fxEl.value) fxEl.value = fxVal;
+    if (cnyEl && (!cnyEl.value || Number(cnyEl.value) <= 0) && fxVal > 0 && Number(editingOrderSnapshot.total_price || 0) > 0) {
+      cnyEl.value = (Number(editingOrderSnapshot.total_price) / fxVal).toFixed(2);
+    }
+  }
+}
+
+function onEditOrderFxRateInput() {
+  const fxEl = document.getElementById("eoFxRate");
+  const cnyEl = document.getElementById("eoPaidCny");
+  if (!fxEl || !cnyEl || !editingOrderSnapshot) return;
+  const fxVal = parseFloat(fxEl.value);
+  const totalRub = Number(editingOrderSnapshot.total_price || 0);
+  if (Number.isFinite(fxVal) && fxVal > 0 && totalRub > 0) {
+    cnyEl.value = (totalRub / fxVal).toFixed(2);
+  }
+}
+
+async function saveEditOrder() {
+  const errEl = document.getElementById("editOrderError");
+  const saveBtn = document.getElementById("btnSaveEditOrder");
+  if (errEl) errEl.textContent = "";
+
+  if (typeof isOwner !== "function" || !isOwner()) {
+    if (errEl) errEl.textContent = "仅店主有权编辑今日订单";
+    return;
+  }
+  if (!editingOrderId || !editingOrderSnapshot) {
+    if (errEl) errEl.textContent = "订单上下文已失效，请重新打开弹窗";
+    return;
+  }
+
+  const mode = (document.getElementById("eoDiningMode")?.value || "dinein").trim();
+  const tableNum = (document.getElementById("eoTableNum")?.value || "").trim();
+  const nickname = (document.getElementById("eoNickname")?.value || "").trim();
+  const customerPhone = (document.getElementById("eoCustomerPhone")?.value || "").trim();
+  const spice = (document.getElementById("eoSpice")?.value || "").trim();
+  const arrivalTime = (document.getElementById("eoArrivalTime")?.value || "").trim();
+  const status = (document.getElementById("eoStatus")?.value || "new").trim();
+  const note = (document.getElementById("eoNote")?.value || "").trim();
+
+  const patch = {
+    dining_mode: mode,
+    table_num: tableNum,
+    nickname,
+    customer_phone: customerPhone,
+    spice,
+    arrival_time: arrivalTime,
+    status,
+    note
+  };
+
+  const isMemberPaid = isOrderMemberPaid(editingOrderSnapshot);
+  if (!isMemberPaid) {
+    const isPaid = (document.getElementById("eoIsPaid")?.value || "false") === "true";
+    const presetVal = document.getElementById("eoPayMethodPreset")?.value || "";
+    const customVal = (document.getElementById("eoPayMethodCustom")?.value || "").trim();
+    const payMethod = presetVal === "__custom__" ? customVal : presetVal;
+
+    if (presetVal === "__custom__" && !customVal) {
+      if (errEl) errEl.textContent = "请输入自定义支付方式说明，或改选预设支付方式";
+      return;
+    }
+    if (/(会员卡|会员余额|会员扣|member)/i.test(payMethod)) {
+      if (errEl) errEl.textContent = "不支持直接将非会员订单改为会员余额支付，请前往 POS 端反结账";
+      return;
+    }
+
+    patch.is_paid = isPaid;
+    patch.payment_method = payMethod;
+
+    if (payMethod === "微信" || payMethod === "支付宝") {
+      const fxRaw = (document.getElementById("eoFxRate")?.value || "").trim();
+      const cnyRaw = (document.getElementById("eoPaidCny")?.value || "").trim();
+      const fxNum = parseFloat(fxRaw);
+      const cnyNum = parseFloat(cnyRaw);
+      if (!Number.isFinite(fxNum) || fxNum <= 0) {
+        if (errEl) errEl.textContent = "请填写有效的人民币结算汇率（大于 0）";
+        return;
+      }
+      if (!Number.isFinite(cnyNum) || cnyNum <= 0) {
+        if (errEl) errEl.textContent = "请填写有效的实收人民币金额（大于 0）";
+        return;
+      }
+      patch.pay_currency = "CNY";
+      patch.fx_rate = Number(fxNum.toFixed(4));
+      patch.paid_amount_cny = Number(cnyNum.toFixed(2));
+    } else if (!/组合支付/.test(payMethod)) {
+      patch.pay_currency = "RUB";
+      patch.fx_rate = null;
+      patch.paid_amount_cny = null;
+    }
+  }
+
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.textContent = "保存中...";
+  }
+  try {
+    const res = await authFetch(`${SUPABASE_URL}/rpc/admin_edit_today_order`, {
+      method: "POST",
+      headers: HEADERS,
+      body: JSON.stringify({
+        p_order_id: editingOrderId,
+        p_patch: patch
+      })
+    });
+    const data = await res.json().catch(() => null);
+    if (res.status === 404) {
+      if (errEl) errEl.textContent = "数据库尚未安装编辑今日订单函数，请先在 Supabase SQL Editor 执行 supabase_upgrade_v50_owner_edit_today_order.sql";
+      return;
+    }
+    if (!res.ok || !data || data.ok !== true) {
+      const detail = (data && (data.message || data.error)) || `HTTP ${res.status}`;
+      if (errEl) errEl.textContent = `保存失败：${detail}`;
+      return;
+    }
+
+    closeEditOrderModal();
+    await fetchOrders(true);
+    if (typeof loadFinanceDailyIncome === "function" && typeof currentTab !== "undefined" && currentTab === "finance") {
+      loadFinanceDailyIncome().catch(() => {});
+    }
+    showAdminPrintNotice("今日订单修改已保存", "success", 2600);
+  } catch (e) {
+    if (errEl) errEl.textContent = `保存失败：${(e && e.message) || "网络异常"}`;
+  } finally {
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = "保存修改";
+    }
+  }
 }
 
 async function fetchDailyStats() {
@@ -1308,7 +1788,13 @@ function selectAllAnalyticsCatPieDishes(catKey, includeAll) {
 
 if (typeof document !== "undefined" && !window.__analyticsCatDropdownOutsideBound) {
   window.__analyticsCatDropdownOutsideBound = true;
+  let lastAnalyticsCompact = typeof window !== "undefined" && window.innerWidth <= 640;
   window.addEventListener("resize", () => {
+    const nextCompact = window.innerWidth <= 640;
+    if (nextCompact !== lastAnalyticsCompact) {
+      lastAnalyticsCompact = nextCompact;
+      if (latestAnalyticsData) renderOrderAnalytics();
+    }
     positionOpenAnalyticsDropdowns();
   });
   window.addEventListener("scroll", () => {
@@ -1417,30 +1903,44 @@ async function loadOrderAnalytics(daysOverride, opts = {}) {
   }
 }
 
+function formatCompactChartVal(val) {
+  const n = Number(val || 0);
+  if (Math.abs(n) >= 10000) {
+    return `${(n / 1000).toFixed(n % 1000 === 0 ? 0 : 1).replace(/\.0$/, "")}k`;
+  }
+  return String(Math.round(n));
+}
+
 function renderWeekdayBarChart(weekdayStats) {
   const dayNames = ["", "周一", "周二", "周三", "周四", "周五", "周六", "周日"];
   const list = Array.isArray(weekdayStats) && weekdayStats.length === 7
     ? weekdayStats
     : [1, 2, 3, 4, 5, 6, 7].map(d => ({ dow: d, days_count: 0, avg_revenue: 0, avg_orders: 0 }));
 
+  const isCompactMobile = typeof window !== "undefined" && window.innerWidth <= 640;
   const vals = list.map(x => Number(x.avg_revenue || 0));
   const maxVal = Math.max(100, ...vals);
   const nonZeroVals = vals.filter(v => v > 0);
   const peakVal = nonZeroVals.length ? Math.max(...nonZeroVals) : -1;
   const lowVal = nonZeroVals.length > 1 ? Math.min(...nonZeroVals) : -1;
 
-  const W = 640, H = 228, padL = 48, padR = 16, padT = 26, padB = 46;
+  const W = isCompactMobile ? 340 : 640;
+  const H = isCompactMobile ? 212 : 228;
+  const padL = isCompactMobile ? 36 : 48;
+  const padR = isCompactMobile ? 8 : 16;
+  const padT = isCompactMobile ? 24 : 26;
+  const padB = isCompactMobile ? 42 : 46;
   const chartW = W - padL - padR;
   const chartH = H - padT - padB;
   const step = chartW / 7;
-  const barW = Math.min(44, step * 0.56);
+  const barW = isCompactMobile ? Math.min(26, step * 0.6) : Math.min(44, step * 0.56);
 
   let gridSvg = "";
   [0, 0.25, 0.5, 0.75, 1].forEach(ratio => {
     const y = (padT + chartH * (1 - ratio)).toFixed(1);
-    const labelVal = Math.round(maxVal * ratio);
+    const labelVal = isCompactMobile ? formatCompactChartVal(maxVal * ratio) : String(Math.round(maxVal * ratio));
     gridSvg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#F3EAE0" stroke-width="1"/>`;
-    gridSvg += `<text x="${padL - 6}" y="${Number(y) + 4}" text-anchor="end" font-size="10.5" fill="#9A8470">${labelVal}</text>`;
+    gridSvg += `<text x="${padL - 5}" y="${Number(y) + 3.5}" text-anchor="end" font-size="${isCompactMobile ? 9.5 : 10.5}" fill="#9A8470">${labelVal}</text>`;
   });
 
   let barsSvg = "";
@@ -1453,17 +1953,20 @@ function renderWeekdayBarChart(weekdayStats) {
     const isPeak = peakVal > 0 && val === peakVal;
     const isLow = lowVal > 0 && val === lowVal && !isPeak;
     const fill = isPeak ? "#C86D14" : (isLow ? "#94A3B8" : "#E99B4E");
-    barsSvg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="6" fill="${fill}"/>`;
+    barsSvg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="${isCompactMobile ? 4 : 6}" fill="${fill}"/>`;
     if (val > 0) {
-      barsSvg += `<text x="${cx.toFixed(1)}" y="${Math.max(14, y - 6).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="800" fill="${isPeak ? '#A6530A' : '#5C432D'}">${isPeak ? '🔥' : ''}${val}₽</text>`;
+      const valText = isCompactMobile
+        ? `${formatCompactChartVal(val)}₽`
+        : `${isPeak ? '🔥' : ''}${val}₽`;
+      barsSvg += `<text x="${cx.toFixed(1)}" y="${Math.max(13, y - 5).toFixed(1)}" text-anchor="middle" font-size="${isCompactMobile ? 9.5 : 11}" font-weight="800" fill="${isPeak ? '#A6530A' : '#5C432D'}">${valText}</text>`;
     }
-    barsSvg += `<text x="${cx.toFixed(1)}" y="${padT + chartH + 17}" text-anchor="middle" font-size="12" font-weight="700" fill="#2C1E14">${dayNames[item.dow] || ""}</text>`;
-    barsSvg += `<text x="${cx.toFixed(1)}" y="${padT + chartH + 33}" text-anchor="middle" font-size="10.5" fill="#786452">${Number(item.avg_orders || 0)}单/天</text>`;
+    barsSvg += `<text x="${cx.toFixed(1)}" y="${padT + chartH + (isCompactMobile ? 16 : 17)}" text-anchor="middle" font-size="${isCompactMobile ? 10.5 : 12}" font-weight="700" fill="#2C1E14">${dayNames[item.dow] || ""}</text>`;
+    barsSvg += `<text x="${cx.toFixed(1)}" y="${padT + chartH + (isCompactMobile ? 30 : 33)}" text-anchor="middle" font-size="${isCompactMobile ? 9 : 10.5}" fill="#786452">${Number(item.avg_orders || 0)}${isCompactMobile ? "单" : "单/天"}</text>`;
   });
 
   return `
     <div class="chart-svg-wrap">
-      <svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:640px;height:auto;display:block;margin:0 auto;">
+      <svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${isCompactMobile ? "100%" : "640px"};height:auto;display:block;margin:0 auto;">
         ${gridSvg}
         ${barsSvg}
       </svg>
@@ -1541,12 +2044,18 @@ function renderHourlyWaveChart(hourlyStats, hourlyByDow) {
   if (list.length === 0) {
     return `${scopeNoteHtml}<p style="color:#64748b;font-size:13px;padding:12px 0;">暂无时段分布数据</p>`;
   }
+  const isCompactMobile = typeof window !== "undefined" && window.innerWidth <= 640;
   const isRev = analyticsHourMetric === "revenue";
   const vals = list.map(x => Number(isRev ? (x.avg_revenue || 0) : (x.avg_orders || 0)));
   const maxVal = Math.max(isRev ? 100 : 1, ...vals);
   const peakVal = Math.max(...vals);
 
-  const W = 640, H = 220, padL = 44, padR = 16, padT = 26, padB = 34;
+  const W = isCompactMobile ? 340 : 640;
+  const H = isCompactMobile ? 204 : 220;
+  const padL = isCompactMobile ? 36 : 44;
+  const padR = isCompactMobile ? 12 : 16;
+  const padT = isCompactMobile ? 24 : 26;
+  const padB = isCompactMobile ? 30 : 34;
   const chartW = W - padL - padR;
   const chartH = H - padT - padB;
   const n = list.length;
@@ -1554,9 +2063,12 @@ function renderHourlyWaveChart(hourlyStats, hourlyByDow) {
   let gridSvg = "";
   [0, 0.25, 0.5, 0.75, 1].forEach(ratio => {
     const y = (padT + chartH * (1 - ratio)).toFixed(1);
-    const lbl = isRev ? Math.round(maxVal * ratio) : (maxVal * ratio).toFixed(1).replace(/\.0$/, "");
+    const rawVal = maxVal * ratio;
+    const lbl = isRev
+      ? (isCompactMobile ? formatCompactChartVal(rawVal) : String(Math.round(rawVal)))
+      : rawVal.toFixed(1).replace(/\.0$/, "");
     gridSvg += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#F3EAE0" stroke-width="1"/>`;
-    gridSvg += `<text x="${padL - 6}" y="${Number(y) + 4}" text-anchor="end" font-size="10.5" fill="#9A8470">${lbl}</text>`;
+    gridSvg += `<text x="${padL - 5}" y="${Number(y) + 3.5}" text-anchor="end" font-size="${isCompactMobile ? 9.5 : 10.5}" fill="#9A8470">${lbl}</text>`;
   });
 
   const pts = list.map((item, idx) => {
@@ -1571,26 +2083,35 @@ function renderHourlyWaveChart(hourlyStats, hourlyByDow) {
     ? `${linePath} L${pts[pts.length - 1].x.toFixed(1)},${(padT + chartH).toFixed(1)} L${pts[0].x.toFixed(1)},${(padT + chartH).toFixed(1)} Z`
     : "";
 
+  const mobileTickStep = n <= 6 ? 1 : (n <= 12 ? 2 : (n <= 18 ? 3 : 4));
   let dotsAndLabels = "";
+  let peakLabelRendered = false;
   pts.forEach((p, idx) => {
     const isPeak = peakVal > 0 && p.v === peakVal;
-    dotsAndLabels += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isPeak ? 5 : 3.5}" fill="${isPeak ? '#DC2626' : '#C86D14'}" stroke="#fff" stroke-width="1.5"/>`;
-    if (isPeak && p.v > 0) {
-      const peakX = Math.max(padL + 32, Math.min(W - padR - 36, p.x));
-      dotsAndLabels += `<text x="${peakX.toFixed(1)}" y="${Math.max(14, p.y - 9).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="800" fill="#DC2626">峰值 ${p.v}${isRev ? '₽' : '单'}</text>`;
+    dotsAndLabels += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isPeak ? (isCompactMobile ? 4.5 : 5) : (isCompactMobile ? 3 : 3.5)}" fill="${isPeak ? '#DC2626' : '#C86D14'}" stroke="#fff" stroke-width="1.5"/>`;
+    if (isPeak && p.v > 0 && !peakLabelRendered) {
+      peakLabelRendered = true;
+      const peakX = Math.max(padL + (isCompactMobile ? 34 : 32), Math.min(W - padR - (isCompactMobile ? 36 : 36), p.x));
+      const peakText = isCompactMobile && isRev
+        ? `峰值 ${formatCompactChartVal(p.v)}₽`
+        : `峰值 ${p.v}${isRev ? '₽' : '单'}`;
+      dotsAndLabels += `<text x="${peakX.toFixed(1)}" y="${Math.max(13, p.y - 8).toFixed(1)}" text-anchor="middle" font-size="${isCompactMobile ? 10 : 11}" font-weight="800" fill="#DC2626">${peakText}</text>`;
     }
-    if (n <= 15 || idx % 2 === 0 || idx === n - 1) {
-      dotsAndLabels += `<text x="${p.x.toFixed(1)}" y="${padT + chartH + 18}" text-anchor="middle" font-size="11" fill="#5C432D">${p.hour}时</text>`;
+    const showXLabel = isCompactMobile
+      ? (idx === 0 || idx === n - 1 || (idx % mobileTickStep === 0 && (n - 1 - idx) >= Math.ceil(mobileTickStep / 2)))
+      : (n <= 15 || idx % 2 === 0 || idx === n - 1);
+    if (showXLabel) {
+      dotsAndLabels += `<text x="${p.x.toFixed(1)}" y="${padT + chartH + (isCompactMobile ? 16 : 18)}" text-anchor="middle" font-size="${isCompactMobile ? 9.5 : 11}" fill="#5C432D">${p.hour}时</text>`;
     }
   });
 
   return `
     ${scopeNoteHtml}
     <div class="chart-svg-wrap">
-      <svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:640px;height:auto;display:block;margin:0 auto;">
+      <svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${isCompactMobile ? "100%" : "640px"};height:auto;display:block;margin:0 auto;">
         ${gridSvg}
         ${areaPath ? `<path d="${areaPath}" fill="rgba(200,109,20,0.14)"/>` : ""}
-        ${pts.length > 1 ? `<path d="${linePath}" fill="none" stroke="#C86D14" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>` : ""}
+        ${pts.length > 1 ? `<path d="${linePath}" fill="none" stroke="#C86D14" stroke-width="${isCompactMobile ? 2.2 : 2.6}" stroke-linejoin="round" stroke-linecap="round"/>` : ""}
         ${dotsAndLabels}
       </svg>
     </div>

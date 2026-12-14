@@ -56,7 +56,215 @@ header { background: #2C1E14; color: #FDF3E1; padding: 14px 20px; display: flex;
 .modal-box h3 { margin-bottom: 14px; font-size: 18px; color: #2C1E14; }
 .edit-field { margin-bottom: 10px; }
 .edit-field label { display: block; font-size: 12px; color: #5C432D; margin-bottom: 4px; font-weight: 600; }
-.edit-field input { width: 100%; padding: 9px 10px; border: 1px solid #DECBB4; border-radius: 8px; font-size: 14px; color: #2C1E14; }
+.edit-field input,
+.edit-field select,
+.edit-field textarea { width: 100%; padding: 9px 10px; border: 1px solid #DECBB4; border-radius: 8px; font-size: 14px; color: #2C1E14; background: #fff; }
+.edit-field textarea { resize: vertical; min-height: 64px; line-height: 1.45; }
+
+/* 订单列表搜索条 */
+.order-search-bar {
+  background: #fff;
+  border: 1px solid #E8D8C3;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  box-shadow: 0 1px 3px rgba(44,30,20,0.04);
+}
+.order-search-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.order-search-ico {
+  position: absolute;
+  left: 11px;
+  color: #9A8470;
+  pointer-events: none;
+}
+.order-search-input {
+  width: 100%;
+  padding: 9px 34px 9px 34px;
+  border: 1px solid #DECBB4;
+  border-radius: 9px;
+  font-size: 14px;
+  color: #2C1E14;
+  background: #FFFDF9;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.order-search-input:focus {
+  outline: none;
+  border-color: #C86D14;
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(200, 109, 20, 0.12);
+}
+.order-search-clear {
+  position: absolute;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: none;
+  background: #EFE6DA;
+  color: #5C432D;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.order-search-clear:hover {
+  background: #DECBB4;
+}
+.order-search-meta {
+  margin-top: 7px;
+  font-size: 12px;
+  color: #786452;
+  font-weight: 600;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.order-search-empty {
+  background: #fff;
+  border: 1px dashed #DECBB4;
+  border-radius: 12px;
+  padding: 22px 14px;
+  text-align: center;
+  color: #786452;
+  font-size: 13.5px;
+}
+
+/* 店主编辑今日订单弹窗 */
+.edit-order-meta-bar {
+  background: #FDF7EC;
+  border: 1px solid #E8D8C3;
+  border-radius: 9px;
+  padding: 9px 11px;
+  margin-bottom: 12px;
+  font-size: 12.5px;
+  color: #5C432D;
+  line-height: 1.5;
+}
+.edit-order-section {
+  background: #FFFDF9;
+  border: 1px solid #EFE6DA;
+  border-radius: 10px;
+  padding: 11px 12px;
+  margin-bottom: 11px;
+}
+.edit-order-section-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #4A3525;
+  margin-bottom: 9px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.edit-order-lock-tip {
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #92400E;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  margin-bottom: 10px;
+}
+.edit-order-rmb-box {
+  background: #ECFDF5;
+  border: 1px solid #A7F3D0;
+  border-radius: 8px;
+  padding: 9px 10px;
+  margin-top: 8px;
+}
+.btn-edit-order {
+  background: #FDF3E1;
+  color: #A6530A;
+  border: 1px solid #E5C79B;
+}
+.btn-edit-order:hover {
+  background: #FBE6C2;
+}
+
+/* 近6个月经营汇总对比：桌面表格 / 手机卡片自适应 */
+.monthly-compare-mobile {
+  display: none;
+  flex-direction: column;
+  gap: 10px;
+}
+.monthly-compare-card {
+  background: #FFFDF9;
+  border: 1px solid #E8D8C3;
+  border-radius: 11px;
+  padding: 11px 12px;
+}
+.monthly-compare-card.is-current {
+  background: #FDF7EC;
+  border-color: #D99B52;
+  box-shadow: 0 2px 8px rgba(200, 109, 20, 0.10);
+}
+.monthly-compare-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px dashed #E8D8C3;
+}
+.monthly-compare-month {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 800;
+  color: #C86D14;
+  text-decoration: none;
+}
+.monthly-compare-net {
+  text-align: right;
+  line-height: 1.25;
+}
+.monthly-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 10px;
+}
+.monthly-compare-item {
+  background: #fff;
+  border: 1px solid #F3EAE0;
+  border-radius: 8px;
+  padding: 6px 8px;
+  min-width: 0;
+}
+.monthly-compare-lbl {
+  font-size: 11px;
+  color: #786452;
+  margin-bottom: 2px;
+}
+.monthly-compare-val {
+  font-size: 13px;
+  font-weight: 700;
+  color: #2C1E14;
+  word-break: break-word;
+}
+.monthly-compare-sub {
+  font-size: 10.5px;
+  color: #786452;
+  margin-top: 2px;
+  line-height: 1.3;
+}
+.orig-sub-mobile {
+  display: none;
+  font-size: 10.5px;
+  color: #786452;
+  font-weight: 500;
+  margin-top: 2px;
+}
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
 
 .scan-card { background: #fff; border-radius: 12px; padding: 18px; box-shadow: 0 1px 4px rgba(44,30,20,0.08); margin-bottom: 16px; border: 1px solid #E8D8C3; }
@@ -2093,9 +2301,62 @@ body.admin-debug-mode .tabs {
     flex-wrap: wrap;
   }
 
-  /* SVG 趋势图在手机端保持清晰字号并支持平滑横向滚动 */
+  /* SVG 趋势图在手机端自适应屏幕完整展示，无需左右拖拽 */
+  .chart-svg-wrap {
+    overflow-x: hidden;
+  }
   .chart-svg-wrap svg {
-    min-width: 500px;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    height: auto !important;
+  }
+
+  /* 近6个月经营汇总对比：手机端切换为全览卡片，免左右拖拽 */
+  .monthly-compare-desktop {
+    display: none;
+  }
+  .monthly-compare-mobile {
+    display: flex;
+  }
+
+  /* 利润表分项明细表格在手机端自动收紧，避免横向溢出 */
+  .finance-compact-table {
+    table-layout: fixed;
+    width: 100%;
+  }
+  .finance-compact-table th,
+  .finance-compact-table td {
+    padding: 7px 6px;
+    font-size: 11.5px;
+    word-break: break-word;
+  }
+  .finance-compact-table .col-orig-desktop {
+    display: none;
+  }
+  .finance-compact-table .orig-sub-mobile {
+    display: block;
+  }
+  .finance-compact-table .col-ratio-bar {
+    min-width: 0 !important;
+  }
+  .aov-two-col {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .aov-mini-box {
+    padding: 10px;
+  }
+  .aov-band-head {
+    flex-wrap: wrap;
+    font-size: 11.5px;
+  }
+  .order-search-bar {
+    padding: 8px 10px;
+  }
+  .order-search-input {
+    font-size: 13.5px;
+    padding: 8px 32px 8px 32px;
   }
 
   /* 表格、抽奖卡片、收支流水与系统手风琴手机端紧凑适配 */

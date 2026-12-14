@@ -3837,9 +3837,12 @@ function renderExpenseBreakdownCard(rows, totalExpRub, totalIncRub, includeTest)
           ${r.count ? `<span style="font-size:11.5px;color:#786452;">(${r.count}笔)</span>` : ""}
           ${dbgTag}
         </td>
-        <td style="font-size:12px;color:#786452;">${origParts.join(" + ") || "-"}</td>
-        <td><strong>${fmtRub(r.amount_rub)}</strong></td>
-        <td style="min-width:150px;">
+        <td class="col-orig-desktop" style="font-size:12px;color:#786452;">${origParts.join(" + ") || "-"}</td>
+        <td>
+          <strong>${fmtRub(r.amount_rub)}</strong>
+          ${origParts.length ? `<div class="orig-sub-mobile">${origParts.join(" + ")}</div>` : ""}
+        </td>
+        <td class="col-ratio-bar" style="min-width:150px;">
           ${totalIncRub > 0 ? `
             <div style="display:flex;align-items:center;gap:6px;">
               <div style="flex:1;height:8px;background:#F3EAE0;border-radius:4px;overflow:hidden;">
@@ -3867,21 +3870,21 @@ function renderExpenseBreakdownCard(rows, totalExpRub, totalIncRub, includeTest)
       </div>
       <div class="mode-split-bar" style="margin-bottom:12px;">${barSegs}</div>
       <div style="overflow-x:auto;">
-        <table class="stats-table">
+        <table class="stats-table finance-compact-table">
           <thead>
             <tr>
               <th>支出科目</th>
-              <th>原币构成</th>
+              <th class="col-orig-desktop">原币构成</th>
               <th>折合卢布</th>
-              <th>占营业额比重（支出 ÷ 营收）</th>
-              <th style="text-align:right;">占总支出</th>
+              <th>占营收比重</th>
+              <th style="text-align:right;">占支出</th>
             </tr>
           </thead>
           <tbody>
             ${tableRows}
             <tr style="background:#FFFBF4;font-weight:800;">
               <td>合计</td>
-              <td style="font-size:12px;color:#786452;">全科目汇总</td>
+              <td class="col-orig-desktop" style="font-size:12px;color:#786452;">全科目汇总</td>
               <td style="color:#B91C1C;">${fmtRub(totalExpRub)}</td>
               <td>${totalIncRub > 0 ? `<span class="ratio-chip ${totalRevRatio >= 85 ? "high" : (totalRevRatio >= 70 ? "warn" : "good")}">${totalRevRatio}%</span> <span style="font-size:11.5px;color:#786452;margin-left:4px;">(利润率 ${profitMargin}%)</span>` : "-"}</td>
               <td style="text-align:right;">100%</td>
@@ -3928,17 +3931,20 @@ function renderCategoryBreakdownCard(title, rows, totalRub, pctField, colorOffse
           ${r.count ? `<span style="font-size:11.5px;color:#786452;">(${r.count}笔)</span>` : ""}
           ${dbgTag}
         </td>
-        <td style="font-size:12px;color:#786452;">${origParts.join(" + ") || "-"}</td>
-        <td><strong>${fmtRub(r.amount_rub)}</strong></td>
-        <td style="min-width:130px;">
+        <td class="col-orig-desktop" style="font-size:12px;color:#786452;">${origParts.join(" + ") || "-"}</td>
+        <td>
+          <strong>${fmtRub(r.amount_rub)}</strong>
+          ${origParts.length ? `<div class="orig-sub-mobile">${origParts.join(" + ")}</div>` : ""}
+        </td>
+        <td class="col-ratio-bar" style="min-width:130px;">
           <div style="display:flex;align-items:center;gap:6px;">
             <div style="flex:1;height:8px;background:#F3EAE0;border-radius:4px;overflow:hidden;">
               <div style="width:${Math.min(100, pct)}%;height:100%;background:${col};"></div>
             </div>
-            <b style="font-size:12.5px;width:44px;text-align:right;">${pct}%</b>
+            <b style="font-size:12px;width:40px;text-align:right;">${pct}%</b>
           </div>
         </td>
-        ${showRevPct ? `<td style="font-size:12.5px;color:#5C432D;text-align:right;">${Number(r.pct_revenue || 0)}%</td>` : ""}
+        ${showRevPct ? `<td style="font-size:12px;color:#5C432D;text-align:right;">${Number(r.pct_revenue || 0)}%</td>` : ""}
       </tr>
     `;
   }).join("");
@@ -3951,14 +3957,14 @@ function renderCategoryBreakdownCard(title, rows, totalRub, pctField, colorOffse
       </div>
       <div class="mode-split-bar" style="margin-bottom:12px;">${barSegs}</div>
       <div style="overflow-x:auto;">
-        <table class="stats-table">
+        <table class="stats-table finance-compact-table">
           <thead>
             <tr>
               <th>分类科目</th>
-              <th>原币构成</th>
+              <th class="col-orig-desktop">原币构成</th>
               <th>折合卢布</th>
-              <th>占类目比重</th>
-              ${showRevPct ? `<th style="text-align:right;">占总营收</th>` : ""}
+              <th>占比</th>
+              ${showRevPct ? `<th style="text-align:right;">占营收</th>` : ""}
             </tr>
           </thead>
           <tbody>${tableRows}</tbody>
@@ -4045,7 +4051,7 @@ function renderAovAnalysisCard(d) {
         <div class="aov-mini-box">
           <div style="font-size:13px;font-weight:800;color:#2C1E14;margin-bottom:8px;">按就餐方式客单价对比</div>
           <div style="overflow-x:auto;">
-            <table class="stats-table" style="box-shadow:none;">
+            <table class="stats-table finance-compact-table" style="box-shadow:none;">
               <thead>
                 <tr>
                   <th>方式</th>
@@ -4113,21 +4119,37 @@ function renderFinanceWeekdayCard(d) {
   `;
 }
 
+function formatCompactAxisNum(val) {
+  const n = Number(val || 0);
+  if (Math.abs(n) >= 10000) {
+    return `${(n / 1000).toFixed(n % 1000 === 0 ? 0 : 1).replace(/\.0$/, "")}k`;
+  }
+  return String(Math.round(n));
+}
+
 function renderDailyProfitChart(dailySeries) {
   const list = Array.isArray(dailySeries) ? dailySeries : [];
   if (!list.length) return `<p style="color:#786452;font-size:13px;">暂无逐日趋势数据</p>`;
+  const isCompactMobile = typeof window !== "undefined" && window.innerWidth <= 640;
   const maxVal = Math.max(100, ...list.map(d => Math.max(Number(d.total_income || 0), Number(d.expense || 0))));
-  const W = 680, H = 220, padL = 52, padR = 14, padT = 20, padB = 34;
+  const W = isCompactMobile ? 340 : 680;
+  const H = isCompactMobile ? 196 : 220;
+  const padL = isCompactMobile ? 38 : 52;
+  const padR = isCompactMobile ? 8 : 14;
+  const padT = isCompactMobile ? 16 : 20;
+  const padB = isCompactMobile ? 28 : 34;
   const chartW = W - padL - padR;
   const chartH = H - padT - padB;
   const step = chartW / list.length;
-  const barW = Math.max(3, Math.min(12, step * 0.36));
+  const barGap = isCompactMobile ? 0.5 : 1;
+  const barW = Math.max(isCompactMobile ? 2 : 3, Math.min(isCompactMobile ? 8 : 12, step * 0.36));
 
   let grid = "";
   [0, 0.25, 0.5, 0.75, 1].forEach(r => {
     const y = (padT + chartH * (1 - r)).toFixed(1);
+    const axisLbl = isCompactMobile ? formatCompactAxisNum(maxVal * r) : String(Math.round(maxVal * r));
     grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#F3EAE0" stroke-width="1"/>`;
-    grid += `<text x="${padL - 6}" y="${Number(y) + 4}" text-anchor="end" font-size="10" fill="#9A8470">${Math.round(maxVal * r)}</text>`;
+    grid += `<text x="${padL - 5}" y="${Number(y) + 3.5}" text-anchor="end" font-size="${isCompactMobile ? 9.5 : 10}" fill="#9A8470">${axisLbl}</text>`;
   });
 
   let bars = "";
@@ -4140,21 +4162,24 @@ function renderDailyProfitChart(dailySeries) {
     const dbgTxt = d.has_debug ? " [含调试]" : "";
     const incH = inc > 0 ? Math.max(2, (inc / maxVal) * chartH) : 0;
     const expH = exp > 0 ? Math.max(2, (exp / maxVal) * chartH) : 0;
-    bars += `<rect x="${(cx - barW - 1).toFixed(1)}" y="${(padT + chartH - incH).toFixed(1)}" width="${barW.toFixed(1)}" height="${incH.toFixed(1)}" rx="2" fill="#16A34A"><title>${d.date}${dbgTxt} 收入: ${fmtRub(inc)} (${ord}单, 客单价 ${fmtRub(aov)})</title></rect>`;
-    bars += `<rect x="${(cx + 1).toFixed(1)}" y="${(padT + chartH - expH).toFixed(1)}" width="${barW.toFixed(1)}" height="${expH.toFixed(1)}" rx="2" fill="#DC2626"><title>${d.date}${dbgTxt} 支出: ${fmtRub(exp)} · 净利: ${fmtRub(inc - exp)}</title></rect>`;
+    bars += `<rect x="${(cx - barW - barGap).toFixed(1)}" y="${(padT + chartH - incH).toFixed(1)}" width="${barW.toFixed(1)}" height="${incH.toFixed(1)}" rx="2" fill="#16A34A"><title>${d.date}${dbgTxt} 收入: ${fmtRub(inc)} (${ord}单, 客单价 ${fmtRub(aov)})</title></rect>`;
+    bars += `<rect x="${(cx + barGap).toFixed(1)}" y="${(padT + chartH - expH).toFixed(1)}" width="${barW.toFixed(1)}" height="${expH.toFixed(1)}" rx="2" fill="#DC2626"><title>${d.date}${dbgTxt} 支出: ${fmtRub(exp)} · 净利: ${fmtRub(inc - exp)}</title></rect>`;
     const dayNum = Number(String(d.date).slice(-2));
-    if (list.length <= 16 || dayNum === 1 || dayNum % 5 === 0 || i === list.length - 1) {
-      bars += `<text x="${cx.toFixed(1)}" y="${padT + chartH + 16}" text-anchor="middle" font-size="10" fill="#5C432D">${dayNum}日</text>`;
+    const showTick = isCompactMobile
+      ? (list.length <= 10 || dayNum === 1 || dayNum % 6 === 0 || (i === list.length - 1 && dayNum % 6 >= 3))
+      : (list.length <= 16 || dayNum === 1 || dayNum % 5 === 0 || i === list.length - 1);
+    if (showTick) {
+      bars += `<text x="${cx.toFixed(1)}" y="${padT + chartH + (isCompactMobile ? 15 : 16)}" text-anchor="middle" font-size="${isCompactMobile ? 9.5 : 10}" fill="#5C432D">${dayNum}日</text>`;
     }
   });
 
   return `
-    <div style="display:flex;gap:14px;font-size:12px;margin-bottom:6px;">
+    <div style="display:flex;gap:14px;font-size:12px;margin-bottom:6px;flex-wrap:wrap;">
       <span><span class="pie-dot" style="background:#16A34A;"></span> 当日总收入 (₽)</span>
       <span><span class="pie-dot" style="background:#DC2626;"></span> 当日总支出 (₽)</span>
     </div>
     <div class="chart-svg-wrap">
-      <svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:680px;height:auto;display:block;margin:0 auto;">
+      <svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${isCompactMobile ? "100%" : "680px"};height:auto;display:block;margin:0 auto;">
         ${grid}${bars}
       </svg>
     </div>
@@ -4200,7 +4225,8 @@ function renderFinanceProfitSummary() {
     </div>
   ` : "";
 
-  const monthRows = (d.monthly_history || []).map(m => {
+  const monthHistoryList = Array.isArray(d.monthly_history) ? d.monthly_history : [];
+  const monthRows = monthHistoryList.map(m => {
     const mNet = Number(m.net_profit || 0);
     return `
       <tr style="${m.month_key === d.month_key ? "background:#FDF3E1;font-weight:700;" : ""}">
@@ -4219,6 +4245,60 @@ function renderFinanceProfitSummary() {
       </tr>
     `;
   }).join("");
+
+  const monthCardsHtml = monthHistoryList.length > 0
+    ? monthHistoryList.map(m => {
+        const mNet = Number(m.net_profit || 0);
+        const mMargin = Number(m.margin_pct || 0);
+        const isCurrent = m.month_key === d.month_key;
+        const mNetColor = mNet >= 0 ? "#15803D" : "#B91C1C";
+        const mMarginColor = mMargin >= 0 ? "#15803D" : "#B91C1C";
+        return `
+          <div class="monthly-compare-card${isCurrent ? " is-current" : ""}">
+            <div class="monthly-compare-head">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">
+                <a href="javascript:void(0)" class="monthly-compare-month" onclick="loadFinanceProfitSummary('${escHtml(m.month_key)}')">${escHtml(m.month_key)} ›</a>
+                ${isCurrent ? `<span class="tag" style="font-size:10.5px;padding:1px 6px;">当前查看</span>` : ""}
+                ${includeTest && m.has_debug ? `<span class="debug-inline-badge">${accIco("flask", "ui-ico sm")} 调试</span>` : ""}
+                ${m.expense_archived ? `<span class="ai-sketch-chip" style="font-size:10px;padding:1px 5px;background:#FFFBEB;border-color:#F59E0B;color:#92400E;">已归档</span>` : ""}
+              </div>
+              <div class="monthly-compare-net">
+                <div style="font-size:14px;font-weight:800;color:${mNetColor};">${mNet >= 0 ? "+" : ""}${fmtRub(mNet)}</div>
+                <div style="font-size:11px;font-weight:700;color:${mMarginColor};">利润率 ${mMargin}%</div>
+              </div>
+            </div>
+            <div class="monthly-compare-grid">
+              <div class="monthly-compare-item">
+                <div class="monthly-compare-lbl">总营业额</div>
+                <div class="monthly-compare-val" style="color:#15803D;">${fmtRub(m.total_income)}</div>
+              </div>
+              <div class="monthly-compare-item">
+                <div class="monthly-compare-lbl">总支出</div>
+                <div class="monthly-compare-val" style="color:#B91C1C;">${fmtRub(m.expense)}</div>
+                <div class="monthly-compare-sub">${fmtMoney(m.exp_rub_orig)}₽ + ${fmtMoney(m.exp_cny_orig)}¥</div>
+              </div>
+              <div class="monthly-compare-item">
+                <div class="monthly-compare-lbl">日均营业额</div>
+                <div class="monthly-compare-val">${m.avg_daily_revenue !== undefined ? fmtRub(m.avg_daily_revenue) : "-"}</div>
+              </div>
+              <div class="monthly-compare-item">
+                <div class="monthly-compare-lbl">平均客单价</div>
+                <div class="monthly-compare-val">${m.avg_order_value !== undefined ? fmtRub(m.avg_order_value) : "-"}</div>
+              </div>
+              <div class="monthly-compare-item">
+                <div class="monthly-compare-lbl">支出 / 营收</div>
+                <div class="monthly-compare-val">${m.expense_ratio_pct !== undefined ? `${Number(m.expense_ratio_pct)}%` : "-"}</div>
+              </div>
+              <div class="monthly-compare-item">
+                <div class="monthly-compare-lbl">当月汇率</div>
+                <div class="monthly-compare-val">1¥ = ${m.month_rate}₽</div>
+                <div class="monthly-compare-sub">${m.has_custom_rate ? "本月专属" : "默认汇率"}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("")
+    : `<p style="color:#786452;font-size:13px;padding:6px 0;">暂无近 6 个月汇总数据</p>`;
 
   bodyEl.innerHTML = `
     ${legacyWarnHtml}
@@ -4305,7 +4385,7 @@ function renderFinanceProfitSummary() {
 
     <div class="panel-card">
       <h3>${accIco("calendar")} 近 6 个月经营汇总对比</h3>
-      <div style="overflow-x:auto;">
+      <div class="monthly-compare-desktop" style="overflow-x:auto;">
         <table class="stats-table">
           <thead>
             <tr>
@@ -4323,8 +4403,21 @@ function renderFinanceProfitSummary() {
           <tbody>${monthRows}</tbody>
         </table>
       </div>
+      <div class="monthly-compare-mobile">${monthCardsHtml}</div>
     </div>
   `;
+}
+
+if (typeof window !== "undefined" && !window.__financeProfitResizeBound) {
+  window.__financeProfitResizeBound = true;
+  let lastFinanceCompact = window.innerWidth <= 640;
+  window.addEventListener("resize", () => {
+    const nextCompact = window.innerWidth <= 640;
+    if (nextCompact !== lastFinanceCompact) {
+      lastFinanceCompact = nextCompact;
+      if (latestFinanceSummary) renderFinanceProfitSummary();
+    }
+  });
 }
 
 // 图片大图预览
