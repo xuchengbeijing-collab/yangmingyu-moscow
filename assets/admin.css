@@ -1195,10 +1195,14 @@ body.admin-debug-mode .tabs {
   position: relative;
   display: inline-block;
 }
+.member-more-backdrop {
+  display: none;
+}
 .member-more-menu {
   display: none;
   position: absolute;
-  right: 0;
+  left: 0;
+  right: auto;
   bottom: calc(100% + 6px);
   min-width: 175px;
   max-width: calc(100vw - 24px);
@@ -1217,6 +1221,19 @@ body.admin-debug-mode .tabs {
   display: flex;
   flex-direction: column;
   gap: 3px;
+}
+.member-more-cancel-btn {
+  display: none;
+  width: 100%;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid #E5D5C0;
+  border-radius: 9px;
+  background: #FBF6EE;
+  color: #5C432D;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
 }
 .member-more-item {
   width: 100%;
@@ -1566,10 +1583,14 @@ body.admin-debug-mode .tabs {
 .analytics-cat-dropdown.open .analytics-cat-chevron {
   transform: rotate(180deg);
 }
+.analytics-cat-backdrop {
+  display: none;
+}
 .analytics-cat-menu {
   display: none;
   position: absolute;
-  right: 0;
+  left: 0;
+  right: auto;
   top: calc(100% + 6px);
   z-index: 60;
   min-width: 280px;
@@ -1582,6 +1603,18 @@ body.admin-debug-mode .tabs {
 }
 .analytics-cat-dropdown.open .analytics-cat-menu {
   display: block;
+}
+.analytics-cat-done-btn {
+  display: none;
+  align-items: center;
+  padding: 2px 9px;
+  border: 1px solid #C86D14;
+  border-radius: 6px;
+  background: #C86D14;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
 }
 .analytics-cat-menu-head {
   display: flex;
@@ -1798,8 +1831,8 @@ body.admin-debug-mode .tabs {
 .cat-pie-dish-dropdown .analytics-cat-menu {
   width: 260px;
   max-width: calc(100vw - 24px);
-  right: 0;
-  left: auto;
+  left: 0;
+  right: auto;
 }
 
 /* 弹窗/表单多列响应式栅格（桌面保持并排，窄屏自动折叠） */
@@ -1824,10 +1857,100 @@ body.admin-debug-mode .tabs {
   gap: 8px;
 }
 
+/* ================= 手机/窄屏下拉菜单底部抽屉（<= 768px 彻底杜绝任何裁切） ================= */
+@media (max-width: 768px) {
+  .analytics-cat-dropdown {
+    min-width: 0;
+    max-width: 100%;
+  }
+  #analyticsCatDropdownWrap,
+  #analyticsCatPieDropdownWrap,
+  .analytics-weekday-dropdown {
+    width: 100%;
+  }
+  .analytics-weekday-dropdown .analytics-cat-trigger {
+    min-width: 0;
+    width: 100%;
+  }
+  .analytics-cat-trigger-text {
+    max-width: calc(100vw - 96px);
+  }
+  .analytics-cat-dropdown.open .analytics-cat-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(44, 30, 20, 0.38);
+    z-index: 1990;
+  }
+  .analytics-cat-dropdown.open .analytics-cat-menu,
+  .analytics-weekday-dropdown.open .analytics-cat-menu,
+  .cat-pie-dish-dropdown.open .analytics-cat-menu {
+    display: flex !important;
+    flex-direction: column;
+    position: fixed !important;
+    left: 12px !important;
+    right: 12px !important;
+    top: auto !important;
+    bottom: max(12px, env(safe-area-inset-bottom, 0px)) !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: 460px !important;
+    max-height: min(76vh, 520px) !important;
+    margin: 0 auto !important;
+    z-index: 2000 !important;
+    border-radius: 14px !important;
+    box-shadow: 0 18px 42px rgba(44, 30, 20, 0.28) !important;
+  }
+  .analytics-cat-dropdown.open .analytics-cat-menu-head {
+    padding: 10px 12px;
+    flex-wrap: wrap;
+  }
+  .analytics-cat-dropdown.open .analytics-cat-list {
+    max-height: min(48vh, 320px);
+    -webkit-overflow-scrolling: touch;
+  }
+  .analytics-cat-dropdown.open .analytics-cat-item {
+    padding: 10px 10px;
+    font-size: 14px;
+  }
+  .analytics-cat-dropdown.open .analytics-cat-done-btn {
+    display: inline-flex;
+  }
+  .member-more-wrap.open .member-more-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(44, 30, 20, 0.38);
+    z-index: 1990;
+  }
+  .member-more-menu.open {
+    position: fixed !important;
+    left: 12px !important;
+    right: 12px !important;
+    top: auto !important;
+    bottom: max(12px, env(safe-area-inset-bottom, 0px)) !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: 420px !important;
+    margin: 0 auto !important;
+    padding: 10px !important;
+    border-radius: 14px !important;
+    z-index: 2000 !important;
+    box-shadow: 0 18px 42px rgba(44, 30, 20, 0.28) !important;
+  }
+  .member-more-menu.open .member-more-item {
+    padding: 11px 12px;
+    font-size: 14px;
+  }
+  .member-more-menu.open .member-more-cancel-btn {
+    display: block;
+  }
+}
+
 /* ================= 手机端全局响应式适配 ================= */
 @media (max-width: 640px) {
-  html, body {
-    overflow-x: hidden;
+  body {
+    overflow-x: clip;
   }
   header {
     padding: 10px 12px;
@@ -1924,34 +2047,7 @@ body.admin-debug-mode .tabs {
     font-size: 11px;
   }
 
-  /* 下拉筛选菜单：手机端彻底防止向左/向右溢出屏幕 */
-  .analytics-cat-dropdown {
-    min-width: 0;
-    max-width: 100%;
-  }
-  #analyticsCatDropdownWrap,
-  #analyticsCatPieDropdownWrap {
-    width: 100%;
-  }
-  .analytics-cat-trigger-text {
-    max-width: calc(100vw - 96px);
-  }
-  .analytics-cat-menu,
-  .analytics-weekday-dropdown .analytics-cat-menu,
-  .cat-pie-dish-dropdown .analytics-cat-menu {
-    left: 0;
-    right: auto;
-    min-width: 0;
-    width: min(320px, calc(100vw - 24px));
-    max-width: calc(100vw - 24px);
-  }
-  .analytics-weekday-dropdown {
-    width: 100%;
-  }
-  .analytics-weekday-dropdown .analytics-cat-trigger {
-    min-width: 0;
-    width: 100%;
-  }
+  /* 下拉触发器手机端紧凑适配（菜单主体已由 <=768px 固定底部抽屉接管） */
   .hourly-header-controls {
     width: 100%;
   }

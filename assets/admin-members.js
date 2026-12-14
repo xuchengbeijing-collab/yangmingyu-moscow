@@ -174,12 +174,14 @@ function renderMembersList() {
           <button type="button" class="btn btn-gray" style="padding:6px 12px;font-size:12.5px;" onclick="openMemberTxModal(${m.id})">${pencilIcon("calendar", true)} 消费记录</button>
           <div class="member-more-wrap">
             <button type="button" class="btn btn-gray" style="padding:6px 12px;font-size:12.5px;" onclick="toggleMemberActionMenu(${m.id}, event)">${pencilIcon("settings", true)} 管理 ▾</button>
+            <div class="member-more-backdrop" onclick="event.stopPropagation();closeAllMemberActionMenus()"></div>
             <div class="member-more-menu" id="memberMoreMenu_${m.id}" onclick="event.stopPropagation()">
               <button type="button" class="member-more-item" onclick="closeAllMemberActionMenus();openMemberFirstLoginWindow(${m.id})" ${isFrozen ? "disabled" : ""}>${pencilIcon("key", true)} ${isActivated ? "重置密码 (10分)" : "开启10分钟首登"}</button>
               <button type="button" class="member-more-item" onclick="closeAllMemberActionMenus();toggleMemberOnlinePay(${m.id}, ${!onlinePayOn})" ${(!onlinePayOn && !isActivated) || isFrozen ? 'disabled title="顾客须先完成首登并修改默认密码后才可开启线上消费"' : ""}>${pencilIcon("shield", true)} ${onlinePayOn ? "关闭线上消费" : "开启线上消费"}</button>
               <button type="button" class="member-more-item" onclick="closeAllMemberActionMenus();openEditMemberModal(${m.id})">${pencilIcon("edit", true)} 编辑信息</button>
               ${typeof isOwner === "function" && isOwner() ? `<button type="button" class="member-more-item" onclick="closeAllMemberActionMenus();openMemberAdjustModal(${m.id}, 'adjust')">${pencilIcon("wallet", true)} 期初/店主调账</button>` : ""}
               <button type="button" class="member-more-item danger" onclick="closeAllMemberActionMenus();deleteMember(${m.id})">${pencilIcon("trash", true)} 删除会员</button>
+              <button type="button" class="member-more-cancel-btn" onclick="closeAllMemberActionMenus()">取消</button>
             </div>
           </div>
         </div>
@@ -192,32 +194,56 @@ function positionMemberActionMenu(menu) {
   if (!menu || typeof window === "undefined") return;
   const wrap = menu.parentElement;
   if (!wrap) return;
+  menu.style.position = "";
   menu.style.left = "";
   menu.style.right = "";
+  menu.style.top = "";
+  menu.style.bottom = "";
   menu.classList.remove("flip-down");
   if (!menu.classList.contains("open")) return;
 
-  const vw = window.innerWidth || document.documentElement.clientWidth || 375;
+  const winW = Number(window.innerWidth) || 0;
+  const docW = (document.documentElement && Number(document.documentElement.clientWidth)) || 0;
+  const vw = (winW && docW) ? Math.min(winW, docW) : (docW || winW || 375);
+  // 手机与窄屏（<= 768px）：交由 CSS fixed 底部抽屉渲染，彻底防裁切
+  if (vw <= 768) return;
+
+  const vh = (document.documentElement && Number(document.documentElement.clientHeight)) || Number(window.innerHeight) || 700;
   const margin = 12;
   const wrapRect = wrap.getBoundingClientRect();
-  let menuRect = menu.getBoundingClientRect();
-  if (menuRect.top < margin) {
-    menu.classList.add("flip-down");
-    menuRect = menu.getBoundingClientRect();
-  }
+
+  menu.style.position = "fixed";
+  menu.style.right = "auto";
+  menu.style.bottom = "auto";
+  menu.style.left = `${margin}px`;
+  menu.style.top = `${margin}px`;
+
+  const menuRect = menu.getBoundingClientRect();
   const menuW = Math.min(menuRect.width || 180, Math.max(150, vw - margin * 2));
-  if (menuRect.left < margin || menuRect.right > vw - margin) {
-    const targetLeft = Math.max(margin, Math.min(wrapRect.left, vw - margin - menuW));
-    menu.style.left = `${Math.round(targetLeft - wrapRect.left)}px`;
-    menu.style.right = "auto";
+  const menuH = menuRect.height || 180;
+
+  let targetLeft = (wrapRect.right - menuW >= margin) ? (wrapRect.right - menuW) : wrapRect.left;
+  targetLeft = Math.max(margin, Math.min(targetLeft, vw - margin - menuW));
+
+  let targetTop = wrapRect.top - menuH - 6;
+  if (targetTop < margin && wrapRect.bottom + 6 + menuH <= vh - margin) {
+    targetTop = wrapRect.bottom + 6;
   }
+  targetTop = Math.max(margin, Math.min(targetTop, vh - margin - Math.min(menuH, vh - margin * 2)));
+
+  menu.style.left = `${Math.round(targetLeft)}px`;
+  menu.style.top = `${Math.round(targetTop)}px`;
 }
 
 function closeAllMemberActionMenus() {
+  document.querySelectorAll(".member-more-wrap.open").forEach(w => w.classList.remove("open"));
   document.querySelectorAll(".member-more-menu.open").forEach(el => {
     el.classList.remove("open", "flip-down");
+    el.style.position = "";
     el.style.left = "";
     el.style.right = "";
+    el.style.top = "";
+    el.style.bottom = "";
   });
 }
 
@@ -229,6 +255,7 @@ function toggleMemberActionMenu(memberId, event) {
   closeAllMemberActionMenus();
   if (!wasOpen) {
     menu.classList.add("open");
+    if (menu.parentElement) menu.parentElement.classList.add("open");
     positionMemberActionMenu(menu);
   }
 }
@@ -238,6 +265,9 @@ if (typeof document !== "undefined" && !window.__memberMoreMenuBound) {
   window.addEventListener("resize", () => {
     document.querySelectorAll(".member-more-menu.open").forEach(positionMemberActionMenu);
   });
+  window.addEventListener("scroll", () => {
+    document.querySelectorAll(".member-more-menu.open").forEach(positionMemberActionMenu);
+  }, { passive: true });
   document.addEventListener("click", () => closeAllMemberActionMenus());
 }
 

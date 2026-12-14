@@ -1026,39 +1026,62 @@ function positionAnalyticsDropdownMenu(wrap) {
   if (!wrap || typeof window === "undefined") return;
   const menu = wrap.querySelector(".analytics-cat-menu");
   if (!menu) return;
+  menu.style.position = "";
   menu.style.left = "";
   menu.style.right = "";
+  menu.style.top = "";
+  menu.style.bottom = "";
+  menu.style.width = "";
   if (!wrap.classList.contains("open")) return;
 
-  const vw = window.innerWidth || document.documentElement.clientWidth || 375;
-  const margin = 12;
-  const maxAllowedW = Math.max(200, vw - margin * 2);
-  const wrapRect = wrap.getBoundingClientRect();
-  const menuRect = menu.getBoundingClientRect();
-  const menuW = Math.min(menuRect.width || 280, maxAllowedW);
+  const winW = Number(window.innerWidth) || 0;
+  const docW = (document.documentElement && Number(document.documentElement.clientWidth)) || 0;
+  const vw = (winW && docW) ? Math.min(winW, docW) : (docW || winW || 375);
+  // 手机与窄屏（<= 768px）：完全交由 CSS fixed 底部抽屉渲染，杜绝任何左右截断
+  if (vw <= 768) return;
 
-  if (menuRect.left < margin || menuRect.right > vw - margin || vw <= 640) {
-    let targetViewportLeft;
-    if (vw <= 640) {
-      // 手机端：尽量与触发器左对齐，同时严格夹紧在 [margin, vw - margin - menuW] 内
-      targetViewportLeft = Math.max(margin, Math.min(wrapRect.left, vw - margin - menuW));
-    } else if (menuRect.left < margin) {
-      // 桌面端左侧溢出：优先左对齐触发器并夹紧至视口内
-      targetViewportLeft = Math.max(margin, Math.min(wrapRect.left, vw - margin - menuW));
-    } else {
-      targetViewportLeft = Math.max(margin, vw - margin - menuW);
-    }
-    const relLeft = Math.round(targetViewportLeft - wrapRect.left);
-    menu.style.left = `${relLeft}px`;
-    menu.style.right = "auto";
+  const vh = (document.documentElement && Number(document.documentElement.clientHeight)) || Number(window.innerHeight) || 700;
+  const margin = 12;
+  const trigger = wrap.querySelector(".analytics-cat-trigger") || wrap;
+  const triggerRect = trigger.getBoundingClientRect();
+
+  menu.style.position = "fixed";
+  menu.style.right = "auto";
+  menu.style.bottom = "auto";
+  menu.style.left = `${margin}px`;
+  menu.style.top = `${margin}px`;
+
+  const menuRect = menu.getBoundingClientRect();
+  const maxAllowedW = Math.max(200, vw - margin * 2);
+  const menuW = Math.min(menuRect.width || 280, maxAllowedW);
+  const menuH = menuRect.height || 260;
+
+  let targetLeft = (triggerRect.right - menuW >= margin)
+    ? (triggerRect.right - menuW)
+    : triggerRect.left;
+  targetLeft = Math.max(margin, Math.min(targetLeft, vw - margin - menuW));
+
+  let targetTop = triggerRect.bottom + 6;
+  if (targetTop + menuH > vh - margin && triggerRect.top - menuH - 6 >= margin) {
+    targetTop = triggerRect.top - menuH - 6;
   }
+  targetTop = Math.max(margin, Math.min(targetTop, vh - margin - Math.min(menuH, vh - margin * 2)));
+
+  menu.style.left = `${Math.round(targetLeft)}px`;
+  menu.style.top = `${Math.round(targetTop)}px`;
 }
 
 function positionOpenAnalyticsDropdowns() {
   if (typeof document === "undefined" || !document.querySelectorAll) return;
-  document.querySelectorAll(".analytics-cat-dropdown.open").forEach(wrap => {
-    positionAnalyticsDropdownMenu(wrap);
-  });
+  const run = () => {
+    document.querySelectorAll(".analytics-cat-dropdown.open").forEach(wrap => {
+      positionAnalyticsDropdownMenu(wrap);
+    });
+  };
+  run();
+  if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+    window.requestAnimationFrame(run);
+  }
 }
 
 function syncDropdownOpenDom(wrapId, isOpen) {
@@ -1288,6 +1311,11 @@ if (typeof document !== "undefined" && !window.__analyticsCatDropdownOutsideBoun
   window.addEventListener("resize", () => {
     positionOpenAnalyticsDropdowns();
   });
+  window.addEventListener("scroll", () => {
+    if (analyticsCatDropdownOpen || analyticsCatPieDropdownOpen || analyticsWeekdayDropdownOpen || analyticsCatPieDishDropdownKey !== null) {
+      document.querySelectorAll(".analytics-cat-dropdown.open").forEach(positionAnalyticsDropdownMenu);
+    }
+  }, { passive: true });
   document.addEventListener("click", (ev) => {
     if (analyticsCatDropdownOpen) {
       const wrap = document.getElementById("analyticsCatDropdownWrap");
@@ -1692,12 +1720,14 @@ function renderDishPieAndRankings(dishStats) {
           <span class="analytics-cat-trigger-text">${escHtml(triggerLabel)}</span>
           ${chevronSvg}
         </button>
+        <div class="analytics-cat-backdrop" onclick="event.stopPropagation();closeAllAnalyticsDropdowns()"></div>
         <div class="analytics-cat-menu" onclick="event.stopPropagation()">
           <div class="analytics-cat-menu-head">
             <span>已选 <b>${selectedCount}</b> / ${totalCatCount} 项</span>
             <div class="analytics-cat-menu-actions">
               <button type="button" class="analytics-cat-action-btn" onclick="selectAllAnalyticsCategories(true)">全选</button>
               <button type="button" class="analytics-cat-action-btn" onclick="selectAllAnalyticsCategories(false)">清空</button>
+              <button type="button" class="analytics-cat-done-btn" onclick="closeAllAnalyticsDropdowns()">完成</button>
             </div>
           </div>
           <div id="analyticsCatMenuList" class="analytics-cat-list">
@@ -1859,12 +1889,14 @@ function renderCategoryBreakdownPies(dishStats) {
                       <span class="analytics-cat-trigger-text">${escHtml(dishFilterBtnLabel)}</span>
                       ${chevronSvg}
                     </button>
+                    <div class="analytics-cat-backdrop" onclick="event.stopPropagation();closeAllAnalyticsDropdowns()"></div>
                     <div class="analytics-cat-menu" onclick="event.stopPropagation()">
                       <div class="analytics-cat-menu-head">
                         <span>参与 <b>${includedDishCount}</b> / ${totalDishCount} 道</span>
                         <div class="analytics-cat-menu-actions">
                           <button type="button" class="analytics-cat-action-btn" data-cat-key="${escHtml(cat.key)}" onclick="selectAllAnalyticsCatPieDishes(this.dataset.catKey, true)">全部参与</button>
                           <button type="button" class="analytics-cat-action-btn" data-cat-key="${escHtml(cat.key)}" onclick="selectAllAnalyticsCatPieDishes(this.dataset.catKey, false)">清空</button>
+                          <button type="button" class="analytics-cat-done-btn" onclick="closeAllAnalyticsDropdowns()">完成</button>
                         </div>
                       </div>
                       <div class="analytics-cat-list">
@@ -1895,6 +1927,7 @@ function renderCategoryBreakdownPies(dishStats) {
           <span class="analytics-cat-trigger-text">${escHtml(triggerLabel)}</span>
           ${chevronSvg}
         </button>
+        <div class="analytics-cat-backdrop" onclick="event.stopPropagation();closeAllAnalyticsDropdowns()"></div>
         <div class="analytics-cat-menu" onclick="event.stopPropagation()">
           <div class="analytics-cat-menu-head">
             <span>已选 <b>${selectedCount}</b> / ${totalCatCount} 项</span>
@@ -1902,6 +1935,7 @@ function renderCategoryBreakdownPies(dishStats) {
               <button type="button" class="analytics-cat-action-btn" onclick="resetDefaultAnalyticsCatPie()">默认</button>
               <button type="button" class="analytics-cat-action-btn" onclick="selectAllAnalyticsCatPie(true)">全选</button>
               <button type="button" class="analytics-cat-action-btn" onclick="selectAllAnalyticsCatPie(false)">清空</button>
+              <button type="button" class="analytics-cat-done-btn" onclick="closeAllAnalyticsDropdowns()">完成</button>
             </div>
           </div>
           <div id="analyticsCatPieMenuList" class="analytics-cat-list">
@@ -2012,6 +2046,7 @@ function renderOrderAnalytics() {
               <span class="analytics-cat-trigger-text">${escHtml(weekdayTriggerLabel)}</span>
               ${chevronSvg}
             </button>
+            <div class="analytics-cat-backdrop" onclick="event.stopPropagation();closeAllAnalyticsDropdowns()"></div>
             <div class="analytics-cat-menu" onclick="event.stopPropagation()">
               <div class="analytics-cat-menu-head">
                 <span>已选 <b>${selectedWeekdays.size}</b> / 7 天</span>
@@ -2020,6 +2055,7 @@ function renderOrderAnalytics() {
                   <button type="button" class="analytics-cat-action-btn" onclick="selectAnalyticsWeekdaysPreset('workday')">工作日</button>
                   <button type="button" class="analytics-cat-action-btn" onclick="selectAnalyticsWeekdaysPreset('weekend')">周末</button>
                   <button type="button" class="analytics-cat-action-btn" onclick="selectAnalyticsWeekdaysPreset('none')">清空</button>
+                  <button type="button" class="analytics-cat-done-btn" onclick="closeAllAnalyticsDropdowns()">完成</button>
                 </div>
               </div>
               <div id="analyticsWeekdayMenuList" class="analytics-cat-list">
