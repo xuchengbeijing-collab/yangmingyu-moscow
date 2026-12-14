@@ -18,7 +18,7 @@
     .pos-boot-splash-title{font-size:18px;font-weight:800;letter-spacing:0.06em;color:#4A2511;text-align:center;}
     .pos-boot-splash-hint{font-size:12px;font-weight:600;color:#9A7B64;letter-spacing:0.04em;}
   </style>
-  <link id="posCssLink" rel="stylesheet" href="assets/pos.css?v=20261213_22" />
+  <link id="posCssLink" rel="stylesheet" href="assets/pos.css?v=20261215_01" />
 </head>
 <body class="pos-body">
   <!-- POS 开机迎宾动画（本地缓存秒开，轻触任意处可立即进入收银台） -->
@@ -80,13 +80,13 @@
       </div>
       <div class="pos-top-center">
         <span class="pos-clock-badge" id="posCurrentClock">--:--:--</span>
-        <button type="button" class="pos-auto-sync-tip pos-auto-sync-btn" id="posAutoSyncTip" onclick="openAutoSyncTimeModal()" title="点击通过滚轮设置每日自动批量上云时间">
+        <button type="button" class="pos-auto-sync-tip pos-auto-sync-btn" id="posAutoSyncTip" onclick="openAutoSyncTimeModal()" title="点击查看或调整自动批量上云频率（默认每 1 小时，断网自动延缓待联网补传）">
           <svg class="pos-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
-          <span id="posAutoSyncTipText">22:30 自动批量上云</span>
+          <span id="posAutoSyncTipText">每 1 小时自动上云</span>
         </button>
       </div>
       <div class="pos-top-right">
-        <!-- 右上角实时同步动画与 22:30 自动上传状态提示 -->
+        <!-- 右上角实时同步动画与自动上传状态提示 -->
         <span class="pos-sync-toast" id="posAutoSyncBanner" style="display:none;"></span>
         <button type="button" class="pos-btn-top pos-listen-btn on" id="btnPosOrderListen" data-auth-required="1" onclick="togglePosOrderListen()" title="默认开启：自动听单播报顾客线上来单">
           <svg class="pos-ico" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg> 听单播报：开
@@ -97,13 +97,17 @@
           <span class="pos-printer-pending-badge" id="posPrinterPendingBadge" style="display:none;">0</span>
         </button>
         <span class="pos-op-name" id="posOpName" onclick="openPosLoginModal(false)" title="点击切换或登录收银员账号">收银员：未登录</span>
-        <button type="button" class="pos-btn-top" id="btnPosSyncBackup" data-auth-required="1" onclick="triggerManualSync(true)" title="立即将未上传订单备份到云端">
+        <button type="button" class="pos-btn-top" id="btnPosSyncBackup" data-auth-required="1" onclick="triggerManualSync(true)" title="立即将未上传订单与离线会员扣款备份到云端">
           <svg class="pos-ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
           备份上云
         </button>
         <button type="button" class="pos-btn-top" id="btnPosSyncMenu" data-auth-required="1" onclick="syncMenuBidirectional(true)" title="先将POS本地沽清/新增菜品推上云端，再拉取最新全量菜单">
           <svg class="pos-ico" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           <span id="posSyncMenuText">同步菜单</span>
+        </button>
+        <button type="button" class="pos-btn-top" id="btnPosForceRefresh" onclick="forceRefreshPosApp()" title="无键盘触控刷新：检测新版并刷新收银界面（绝不丢失本地未上传订单与登录态）">
+          <svg class="pos-ico" viewBox="0 0 24 24"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>
+          <span>刷新</span>
         </button>
         <button type="button" class="pos-btn-top pos-btn-danger" onclick="handleShiftClosing()" title="交班打烊并检查未上传单据">
           <svg class="pos-ico" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
@@ -355,6 +359,11 @@
             </button>
           </div>
 
+          <!-- 离线会员扣卡模式提示条（仅离线对未开线上支付会员扣卡时显示） -->
+          <div class="member-offline-deduct-tip" id="memberOfflineDeductTip" style="display:none;background:#FFFBEB;border:1.5px solid #F59E0B;border-radius:8px;padding:8px 10px;font-size:12px;color:#92400E;line-height:1.45;">
+            <b>离线扣卡模式：</b>当前网络不可用，该会员未开启线上支付，支持先按本地缓存余额扣卡出单；网络恢复后将自动幂等补扣上云。
+          </div>
+
           <!-- 会员余额充足时的扣款明细预览 -->
           <div class="member-sufficient-box" id="memberSufficientBox" style="display:none;">
             <div class="sufficient-row"><span>当前卡内余额：</span><b id="sufCurBalText">0.0 ₽</b></div>
@@ -373,7 +382,7 @@
                 <div class="entry-title">方案 A：组合结账 →</div>
                 <div class="entry-sub">扣光余额 <b id="splitDeductBalText">0 ₽</b>，余款 <b id="splitRemainText">0 ₽</b> 现金/刷卡/СБП补齐</div>
               </button>
-              <button type="button" class="choice-entry-btn choice-b" onclick="openCheckoutRechargeModal('diff')">
+              <button type="button" class="choice-entry-btn choice-b" id="btnInsufficientRechargeEntry" onclick="openCheckoutRechargeModal('diff')">
                 <div class="entry-title">方案 B：现场秒充 →</div>
                 <div class="entry-sub">先充值再全额扣款（弹窗核算充值后余额与剩余）</div>
               </button>
@@ -890,7 +899,7 @@
           <div class="orders-subbar">
             <div class="orders-subbar-info">
               <div class="orders-subbar-main" id="todayOrdersBannerSummary">今日本地：<b id="todayLocalCount">0</b> 单 ｜ 未上传：<b id="todayPendingCount">0</b> 单</div>
-              <div class="orders-subbar-desc" id="todayLastSyncText">每日定时自动同步，支持随时手动备份</div>
+              <div class="orders-subbar-desc" id="todayLastSyncText">每 1 小时自动同步上云（遇网络不佳自动延缓），支持随时手动备份</div>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
               <button type="button" class="orders-action-btn" id="btnTodayOrdersExport" onclick="exportLocalOrdersBackup('all')" title="将本地账单导出为 JSON 文件备份到本地设备">导出本地备份</button>
@@ -1037,7 +1046,7 @@
       <div class="pos-modal-body">
         <p style="font-size:12.5px;color:#475569;margin-bottom:10px;line-height:1.5;">
           支持<b>联网登录</b>与<b>离线本地校验</b>（店主及运营账号均可登录）。<br/>
-          <span style="color:#0369A1;font-size:11.5px;">首次登录需联网校验并在本机安全缓存凭证；断网或换班时可直接离线登录收银（支持现金/刷卡/转账/微信/支付宝及会员折扣，会员扣余额与云端同步将在联网后恢复）。</span>
+          <span style="color:#0369A1;font-size:11.5px;">首次登录需联网校验并在本机安全缓存凭证；断网或换班时可直接离线登录收银（支持现金/刷卡/转账/微信/支付宝、会员折扣及未开线上支付会员离线扣卡，联网后自动补传核销）。</span>
         </p>
         <div id="posLoginCurrentInfo" style="display:none;margin-bottom:10px;padding:7px 10px;background:#F0FDF4;border:1px solid #86EFAC;border-radius:6px;font-size:12px;font-weight:700;color:#15803D;"></div>
         <div class="form-group" style="margin-bottom:10px;">
@@ -1227,43 +1236,31 @@
     </div>
   </div>
 
-  <!-- 14. POS 每日自动批量上云时间滚轮选择弹窗 -->
+  <!-- 14. POS 自动批量上云周期设置弹窗（默认每 1 小时，遇网络不佳自动延缓） -->
   <div class="pos-modal-mask" id="autoSyncTimeModal">
-    <div class="pos-modal-box modal-sm" style="width:360px;">
+    <div class="pos-modal-box modal-sm" style="width:390px;">
       <div class="pos-modal-head">
-        <h3>设置每日自动批量上云时间</h3>
+        <h3>自动批量上云策略</h3>
         <button type="button" class="pos-modal-close" onclick="closeAutoSyncTimeModal()">✕</button>
       </div>
       <div class="pos-modal-body" style="padding:16px;">
-        <div class="pos-wheel-preview" id="autoSyncWheelPreview">22:30</div>
-        <div style="text-align:center;font-size:12px;color:#64748B;margin-bottom:12px;">
-          上下滑动或滚动鼠标滚轮选择时与分（本地时间）
+        <div style="background:#FFFBF4;border:1px solid #E5C9A8;border-radius:10px;padding:10px 12px;margin-bottom:12px;font-size:12.5px;color:#5C432D;line-height:1.55;">
+          <div><b>当前策略：</b><span id="autoSyncIntervalCurrentLabel">每 1 小时自动批量上云</span></div>
+          <div id="autoSyncIntervalStatusLine" style="margin-top:4px;color:#786452;">遇到断网或网络不佳时自动延缓，待网络恢复后自动补传本地订单与离线会员扣款。</div>
         </div>
-
-        <div class="pos-wheel-picker">
-          <div class="pos-wheel-highlight"></div>
-          <div class="pos-wheel-col-wrap">
-            <div class="pos-wheel-col-label">时</div>
-            <div class="pos-wheel-col" id="autoSyncHourWheel"></div>
+        <div style="font-size:12.5px;font-weight:700;color:#334155;margin-bottom:8px;">选择自动上云间隔：</div>
+        <div class="pos-wheel-presets" id="autoSyncIntervalPresets" style="grid-template-columns:repeat(2, 1fr);display:grid;gap:8px;">
+          <button type="button" class="pos-btn-gray" data-sync-min="30" onclick="selectAutoSyncIntervalPreset(30)">每 30 分钟</button>
+          <button type="button" class="pos-btn-gray" data-sync-min="60" onclick="selectAutoSyncIntervalPreset(60)">每 1 小时（推荐）</button>
+          <button type="button" class="pos-btn-gray" data-sync-min="120" onclick="selectAutoSyncIntervalPreset(120)">每 2 小时</button>
+          <button type="button" class="pos-btn-gray" data-sync-min="180" onclick="selectAutoSyncIntervalPreset(180)">每 3 小时</button>
+        </div>
+        <div class="modal-foot-actions" style="margin-top:16px;justify-content:space-between;">
+          <button type="button" class="pos-btn-action pos-btn-blue" onclick="closeAutoSyncTimeModal();triggerManualSync(true);">立即备份上云</button>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="pos-btn-gray" onclick="closeAutoSyncTimeModal()">取消</button>
+            <button type="button" class="pos-btn-action pos-btn-green" onclick="saveAutoSyncTimeSetting()">保存设置</button>
           </div>
-          <div class="pos-wheel-colon">:</div>
-          <div class="pos-wheel-col-wrap">
-            <div class="pos-wheel-col-label">分</div>
-            <div class="pos-wheel-col" id="autoSyncMinuteWheel"></div>
-          </div>
-        </div>
-
-        <div class="pos-wheel-presets">
-          <button type="button" class="pos-btn-gray" onclick="scrollAutoSyncWheelsTo(21, 30)">21:30</button>
-          <button type="button" class="pos-btn-gray" onclick="scrollAutoSyncWheelsTo(22, 0)">22:00</button>
-          <button type="button" class="pos-btn-gray" onclick="scrollAutoSyncWheelsTo(22, 30)">22:30</button>
-          <button type="button" class="pos-btn-gray" onclick="scrollAutoSyncWheelsTo(23, 0)">23:00</button>
-          <button type="button" class="pos-btn-gray" onclick="scrollAutoSyncWheelsTo(23, 30)">23:30</button>
-        </div>
-
-        <div class="modal-foot-actions" style="margin-top:14px;">
-          <button type="button" class="pos-btn-gray" onclick="closeAutoSyncTimeModal()">取消</button>
-          <button type="button" class="pos-btn-action pos-btn-green" onclick="saveAutoSyncTimeSetting()">保存时间</button>
         </div>
       </div>
     </div>
@@ -1674,7 +1671,7 @@
   <script defer src="assets/config.js?v=20261212_03"></script>
   <script defer src="assets/receipt-template.js?v=20261213_10"></script>
   <script defer src="assets/feie-wifi-guide.js?v=20261213_07"></script>
-  <script defer src="assets/pos-app.js?v=20261213_26"></script>
+  <script defer src="assets/pos-app.js?v=20261215_01"></script>
   <script>
     (function () {
       var swState = window.__POS_SW_STATE__ = {

@@ -2,7 +2,7 @@
 // 仅缓存 POS 同源静态核心文件，绝不拦截 Supabase 等跨域 API 请求。
 
 const POS_CACHE_PREFIX = "cod8-pos-shell-";
-const POS_CACHE_NAME = `${POS_CACHE_PREFIX}v20261213_26`;
+const POS_CACHE_NAME = `${POS_CACHE_PREFIX}v20261215_01`;
 
 // 离线打开 POS 必需的 6 个核心运行文件
 const POS_ESSENTIAL_ASSETS = [
@@ -184,6 +184,22 @@ self.addEventListener("message", (event) => {
     self.skipWaiting();
     return;
   }
+  if (data.type === "CLEAR_SHELL_CACHE") {
+    const replyPort = event.ports && event.ports[0];
+    event.waitUntil(
+      (async () => {
+        try {
+          const keys = await caches.keys();
+          const targets = keys.filter((k) => k.startsWith(POS_CACHE_PREFIX));
+          await Promise.all(targets.map((k) => caches.delete(k)));
+          if (replyPort) replyPort.postMessage({ ok: true, deleted: targets.length });
+        } catch (err) {
+          if (replyPort) replyPort.postMessage({ ok: false, error: (err && err.message) || "清理壳缓存失败" });
+        }
+      })()
+    );
+    return;
+  }
   if (data.type === "PRECACHE_POS_SHELL") {
     const replyPort = event.ports && event.ports[0];
     event.waitUntil(
@@ -242,21 +258,73 @@ self.addEventListener("fetch", (event) => {
         return null;
       };
 
+      const findExactCachedResponse = async () => {
+        const hit = await cache.match(req.url, { ignoreSearch: false });
+        return hit || null;
+      };
+
       const isHeavyOptionalMedia = /\.(webp|png|jpg|jpeg|gif)$/i.test(url.pathname);
+      const putFreshResponse = async (networkRes) => {
+        if (!networkRes || !networkRes.ok || (networkRes.type !== "basic" && networkRes.type !== "default")) {
+          return false;
+        }
+        const cleanRes1 = await normalizeCacheableResponse(networkRes.clone());
+        if (cleanRes1) {
+          await cache.put(cacheKey, cleanRes1);
+        }
+        if (req.url && req.url !== cacheKey) {
+          const cleanRes2 = await normalizeCacheableResponse(networkRes.clone());
+          if (cleanRes2) {
+            await cache.put(req.url, cleanRes2);
+          }
+        }
+        return true;
+      };
+
       const revalidateInBackground = () => {
         // 已缓存的静态大图片/动画无需每次打开都重拉，节省极慢网带宽给核心脚本与同步请求
         if (isHeavyOptionalMedia) return Promise.resolve();
-        return fetchWithTimeout(req, null, 20000)
-          .then(async (networkRes) => {
-            if (networkRes && networkRes.ok && (networkRes.type === "basic" || networkRes.type === "default")) {
-              const cleanRes = await normalizeCacheableResponse(networkRes.clone());
-              if (cleanRes) {
-                await cache.put(cacheKey, cleanRes);
-              }
-            }
-          })
+        const netReq = new Request(req.url, { cache: "no-cache" });
+        return fetchWithTimeout(netReq, null, 20000)
+          .then((networkRes) => putFreshResponse(networkRes))
           .catch(() => {});
       };
+
+      // 1) pos.html 主页面导航：联网时采用短超时（3 秒）网络优先，确保 PWA 打开或点击「刷新界面」立刻拿到最新版；
+      //    断网或极慢网超时时秒退回离线壳缓存，绝不黑屏阻塞收银。
+      if (isPosNav) {
+        try {
+          const navReq = new Request(req.url, { cache: "no-cache" });
+          const networkRes = await fetchWithTimeout(navReq, null, 3000);
+          if (networkRes && networkRes.ok && (networkRes.type === "basic" || networkRes.type === "default")) {
+            event.waitUntil(putFreshResponse(networkRes.clone()).catch(() => {}));
+            return networkRes;
+          }
+        } catch (e) {}
+        const fallbackNav = await findCachedResponse();
+        if (fallbackNav) return fallbackNav;
+        return await fetch(req);
+      }
+
+      // 2) 带 ?v= 版本号的核心静态资源：优先精确匹配同版本号缓存；若版本号已更新则优先拉取新版，断网再兜底旧缓存
+      const hasVersionQuery = Boolean(url.search && !isHeavyOptionalMedia);
+      if (hasVersionQuery) {
+        const exactCached = await findExactCachedResponse();
+        if (exactCached) {
+          event.waitUntil(revalidateInBackground());
+          return exactCached;
+        }
+        try {
+          const freshReq = new Request(req.url, { cache: "no-cache" });
+          const freshRes = await fetchWithTimeout(freshReq, null, 12000);
+          if (freshRes && freshRes.ok && (freshRes.type === "basic" || freshRes.type === "default")) {
+            event.waitUntil(putFreshResponse(freshRes.clone()).catch(() => {}));
+            return freshRes;
+          }
+        } catch (e) {}
+        const staleFallback = await findCachedResponse();
+        if (staleFallback) return staleFallback;
+      }
 
       const cached = await findCachedResponse();
       if (cached) {
@@ -268,11 +336,7 @@ self.addEventListener("fetch", (event) => {
       // 首次访问尚无缓存时再走网络并写入缓存
       const networkRes = await fetch(req);
       if (networkRes && networkRes.ok && (networkRes.type === "basic" || networkRes.type === "default")) {
-        normalizeCacheableResponse(networkRes.clone())
-          .then((cleanRes) => {
-            if (cleanRes) return cache.put(cacheKey, cleanRes);
-          })
-          .catch(() => {});
+        event.waitUntil(putFreshResponse(networkRes.clone()).catch(() => {}));
       }
       return networkRes;
     })()
