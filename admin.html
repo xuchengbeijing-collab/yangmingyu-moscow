@@ -6,7 +6,7 @@
   <title>杨铭宇黄焖鸡 · 商家后台</title>
   <link rel="icon" type="image/png" href="mascot.png" />
   <link rel="apple-touch-icon" href="mascot.png" />
-  <link rel="stylesheet" href="assets/admin.css?v=20261214_03" />
+  <link rel="stylesheet" href="assets/admin.css?v=20261214_04" />
   <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js" integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+" crossorigin="anonymous"></script>
 </head>
 <body>
@@ -72,12 +72,14 @@
         <div id="todaySection">
           <div class="stats-bar" id="todayStatsBar">
             <div class="stat-card">
-              <div class="stat-label" id="todayTotalAmountLabel">今日线上订单总金额（不含已取消）</div>
+              <div class="stat-label" id="todayTotalAmountLabel">今日实收营业额（已收款·不含会员扣卡）</div>
               <div class="stat-val" id="todayTotalAmount">0 ₽</div>
+              <div class="stat-sub" id="todayAmountBreakdown" style="display:none;"></div>
             </div>
             <div class="stat-card" style="border-left-color:#16a34a;">
-              <div class="stat-label" id="todayOrderCountLabel">今日有效订单数</div>
+              <div class="stat-label" id="todayOrderCountLabel">今日已收款订单数（含会员卡）</div>
               <div class="stat-val" id="todayOrderCount">0 单</div>
+              <div class="stat-sub" id="todayOrderCountBreakdown" style="display:none;"></div>
             </div>
           </div>
           <div id="debugCleanupBar" style="display:none;"></div>
@@ -1710,7 +1712,7 @@
         <div class="resp-grid-2">
           <div class="edit-field">
             <label for="eoIsPaid">收款状态</label>
-            <select id="eoIsPaid">
+            <select id="eoIsPaid" onchange="onEditOrderIsPaidChange()">
               <option value="true">已收款</option>
               <option value="false">未收款</option>
             </select>
@@ -1723,6 +1725,7 @@
               <option value="卢布转账">卢布转账 / SBP (RUB)</option>
               <option value="微信">微信支付 (人民币 ¥)</option>
               <option value="支付宝">支付宝 (人民币 ¥)</option>
+              <option value="会员卡余额">会员卡余额（不计入营业额，需手动扣卡）</option>
               <option value="">未指定 / 线上待确认</option>
               <option value="__custom__">其他 / 自定义方式...</option>
             </select>
@@ -1730,7 +1733,12 @@
         </div>
         <div class="edit-field" id="eoPayMethodCustomWrap" style="display:none;">
           <label for="eoPayMethodCustom">自定义支付方式说明</label>
-          <input id="eoPayMethodCustom" maxlength="160" placeholder="例如：银行转账 / 组合支付 (卢布现金 500 ₽ + 卢布刷卡 300 ₽)" />
+          <input id="eoPayMethodCustom" maxlength="160" placeholder="例如：银行转账 / 组合支付 (卢布现金 500 ₽ + 卢布刷卡 300 ₽)" oninput="onEditOrderPayMethodChange()" />
+        </div>
+        <div id="eoMemberManualTip" class="edit-order-member-warn" style="display:none;"></div>
+        <div id="eoUnpaidTip" class="edit-order-unpaid-tip" style="display:none;">
+          <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          <span>未收款口径提示：标记为「未收款」的订单不计入今日营业额、每日营业额与经营利润总表。</span>
         </div>
         <div id="eoRmbFieldsWrap" class="edit-order-rmb-box" style="display:none;">
           <div style="font-size:12px;font-weight:700;color:#047857;margin-bottom:8px;">人民币结算明细（系统将同步记录币种为 CNY）</div>
@@ -1763,11 +1771,11 @@
   <script src="assets/receipt-template.js?v=20261213_10"></script>
   <script src="assets/feie-wifi-guide.js?v=20261213_07"></script>
   <script src="assets/admin-audio.js?v=20261211_03"></script>
-  <script src="assets/admin-orders.js?v=20261214_03"></script>
+  <script src="assets/admin-orders.js?v=20261214_04"></script>
   <script src="assets/admin-menu-lottery.js?v=20261213_02"></script>
   <script src="assets/admin-members.js?v=20261214_02"></script>
   <script src="assets/admin-xlsx.js?v=20261212_04"></script>
-  <script src="assets/admin-accounting.js?v=20261214_03"></script>
+  <script src="assets/admin-accounting.js?v=20261214_04"></script>
   <script src="assets/admin-operators.js?v=20261212_25"></script>
   <script src="assets/admin-ai.js?v=20261211_04"></script>
   <script src="assets/admin-app.js?v=20261213_06"></script>
