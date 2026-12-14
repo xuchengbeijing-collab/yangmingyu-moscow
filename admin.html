@@ -6,7 +6,7 @@
   <title>杨铭宇黄焖鸡 · 商家后台</title>
   <link rel="icon" type="image/png" href="mascot.png" />
   <link rel="apple-touch-icon" href="mascot.png" />
-  <link rel="stylesheet" href="assets/admin.css?v=20261215_01" />
+  <link rel="stylesheet" href="assets/admin.css?v=20261215_02" />
   <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js" integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+" crossorigin="anonymous"></script>
 </head>
 <body>
@@ -124,15 +124,15 @@
       </div>
 
       <div id="menuSection" style="display:none;">
-        <div class="sub-tabs" style="justify-content:space-between;align-items:center;">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="sub-tab-btn active" id="subTabExistingMenu" onclick="switchMenuSubTab('existing')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg> 已有菜品</button>
-            <button type="button" class="sub-tab-btn" id="subTabAddMenu" onclick="switchMenuSubTab('add')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> 新增菜品</button>
+        <div class="sub-tabs">
+          <button type="button" class="sub-tab-btn active" id="subTabExistingMenu" onclick="switchMenuSubTab('existing')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg> 已有菜品</button>
+          <button type="button" class="sub-tab-btn" id="subTabAddMenu" onclick="switchMenuSubTab('add')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> 新增菜品</button>
+        </div>
+        <div class="sub-tab-meta-bar">
+          <div class="sub-tab-meta-info">
+            <span id="adminMenuVersionBadge" style="font-size:12.5px;color:#64748b;font-weight:600;">版本心跳: -</span>
           </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <span id="adminMenuVersionBadge" style="font-size:12px;color:#64748b;font-weight:600;">版本心跳: -</span>
-            <button type="button" class="btn btn-gray" id="btnSyncPosMenuVer" style="padding:5px 10px;font-size:12px;" onclick="bumpAdminMenuVersion(true)"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> 推送同步到 POS</button>
-          </div>
+          <button type="button" class="btn btn-gray btn-sm" id="btnSyncPosMenuVer" onclick="bumpAdminMenuVersion(true)"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg> 推送同步到 POS</button>
         </div>
 
         <div id="addMenuSubSection" style="display:none;">
@@ -817,17 +817,18 @@
 
       <!-- 5.5 AI 收支记账与经营利润工作台 -->
       <div id="financeSection" style="display:none;">
-        <div class="sub-tabs" style="justify-content:space-between;align-items:center;">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="sub-tab-btn active" id="subTabFinanceProfit" onclick="switchFinanceSubTab('profit')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> 经营利润总表</button>
-            <button type="button" class="sub-tab-btn" id="subTabFinanceIncome" onclick="switchFinanceSubTab('income')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg> 每日营业额</button>
-            <button type="button" class="sub-tab-btn" id="subTabFinanceAi" onclick="switchFinanceSubTab('ai')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 3v4"/><path d="M21 5h-4"/></svg> AI 记账台</button>
-            <button type="button" class="sub-tab-btn" id="subTabFinanceLedger" onclick="switchFinanceSubTab('ledger')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg> 收支流水</button>
+        <div class="sub-tabs">
+          <button type="button" class="sub-tab-btn active" id="subTabFinanceProfit" onclick="switchFinanceSubTab('profit')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> 经营利润总表</button>
+          <button type="button" class="sub-tab-btn" id="subTabFinanceIncome" onclick="switchFinanceSubTab('income')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg> 每日营业额</button>
+          <button type="button" class="sub-tab-btn" id="subTabFinanceAi" onclick="switchFinanceSubTab('ai')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 3v4"/><path d="M21 5h-4"/></svg> AI 记账台</button>
+          <button type="button" class="sub-tab-btn" id="subTabFinanceLedger" onclick="switchFinanceSubTab('ledger')"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg> 收支流水</button>
+        </div>
+        <div class="sub-tab-meta-bar finance-rate-bar">
+          <div class="sub-tab-meta-info">
+            <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="color:#C86D14;flex-shrink:0;"><path d="M7 16V4m0 0L3 8m4-4l4 4"/><path d="M17 8v12m0 0l4-4m-4 4l-4-4"/></svg>
+            <span id="accAiRateBadge">汇率加载中...</span>
           </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <span id="accAiRateBadge" style="font-size:12px;color:#5C432D;">汇率加载中...</span>
-            <button type="button" class="btn btn-gray" id="btnQuickSetMonthRate" style="padding:4px 10px;font-size:12px;" onclick="quickSetMonthRateFromAiBar()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4m0 0L3 8m4-4l4 4"/><path d="M17 8v12m0 0l4-4m-4 4l-4-4"/></svg> 设本月记账汇率</button>
-          </div>
+          <button type="button" class="btn btn-gray btn-sm" id="btnQuickSetMonthRate" onclick="quickSetMonthRateFromAiBar()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4m0 0L3 8m4-4l4 4"/><path d="M17 8v12m0 0l4-4m-4 4l-4-4"/></svg> 设本月记账汇率</button>
         </div>
 
         <!-- 支出明细 3 个整月保留策略提醒条（有超期明细时自动展示） -->
@@ -1782,7 +1783,7 @@
   <script src="assets/admin-menu-lottery.js?v=20261215_01"></script>
   <script src="assets/admin-members.js?v=20261215_01"></script>
   <script src="assets/admin-xlsx.js?v=20261212_04"></script>
-  <script src="assets/admin-accounting.js?v=20261215_01"></script>
+  <script src="assets/admin-accounting.js?v=20261215_02"></script>
   <script src="assets/admin-operators.js?v=20261212_25"></script>
   <script src="assets/admin-ai.js?v=20261211_04"></script>
   <script src="assets/admin-app.js?v=20261215_01"></script>
