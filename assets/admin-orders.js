@@ -60,6 +60,46 @@ function isOrderMemberPaid(o) {
   return /(会员卡|会员余额|会员扣|member)/i.test(String(o.payment_method || ""));
 }
 
+// 与 SQL public._calc_order_cash_revenue_rub 保持严格一致：
+// 未取消且已收款（is_paid === true）才计入实收现金流；纯会员卡余额支付计 0，组合支付扣减会员卡部分
+function calcOrderCashRevenueRub(o) {
+  if (!o) return 0;
+  if (String(o.status || "new") === "cancelled") return 0;
+  if (o.is_paid !== true) return 0;
+  const total = Math.max(0, Number(o.total_price || 0));
+  if (!Number.isFinite(total) || total <= 0) return 0;
+  const pm = String(o.payment_method || "").trim().toLowerCase();
+  if (pm.includes("组合支付")) {
+    const m = pm.match(/(?:会员卡余额|会员余额|会员卡支付|会员卡|会员扣)\s*([0-9]+(?:\.[0-9]+)?)/);
+    if (m) {
+      const memAmt = Math.min(total, Number(m[1]) || 0);
+      return Math.round(Math.max(0, total - memAmt) * 100) / 100;
+    }
+    return Math.round(total * 100) / 100;
+  }
+  if (pm.includes("会员卡") || pm.includes("会员余额") || pm.includes("会员扣") || pm === "member") {
+    return 0;
+  }
+  return Math.round(total * 100) / 100;
+}
+
+function calcOrderMemberDeductRub(o) {
+  if (!o) return 0;
+  if (String(o.status || "new") === "cancelled") return 0;
+  if (o.is_paid !== true) return 0;
+  const total = Math.max(0, Number(o.total_price || 0));
+  if (!Number.isFinite(total) || total <= 0) return 0;
+  const pm = String(o.payment_method || "").trim().toLowerCase();
+  if (pm.includes("组合支付")) {
+    const m = pm.match(/(?:会员卡余额|会员余额|会员卡支付|会员卡|会员扣)\s*([0-9]+(?:\.[0-9]+)?)/);
+    return m ? Math.round(Math.min(total, Number(m[1]) || 0) * 100) / 100 : 0;
+  }
+  if (pm.includes("会员卡") || pm.includes("会员余额") || pm.includes("会员扣") || pm === "member") {
+    return Math.round(total * 100) / 100;
+  }
+  return 0;
+}
+
 function getOrderDiningMode(o) {
   if (!o) return "dinein";
   if (o.dining_mode === "dinein" || o.dining_mode === "takeaway" || o.dining_mode === "courier") {
@@ -234,7 +274,7 @@ async function archiveAndCleanupOldOrders() {
 
   // 若尚未执行 v8 升级 SQL，降级使用前端归档逻辑
   try {
-    const res = await authFetch(`${SUPABASE_URL}/orders?select=id,created_at,total_price,status,note,is_test&order=id.desc&limit=1000`, { headers: HEADERS });
+    const res = await authFetch(`${SUPABASE_URL}/orders?select=id,created_at,total_price,status,is_paid,payment_method,note,is_test&order=id.desc&limit=1000`, { headers: HEADERS });
     if (!res.ok) return;
     const orders = await res.json();
     const cutoff = new Date();
@@ -246,10 +286,11 @@ async function archiveAndCleanupOldOrders() {
 
     orders.forEach(o => {
       const dStr = toDateStr(new Date(o.created_at));
-      if (o.status !== "cancelled" && !isDebugOrderRecord(o)) {
-        if (!dayMap[dStr]) dayMap[dStr] = { order_count: 0, total_amount: 0 };
+      if (o.status !== "cancelled" && o.is_paid === true && !isDebugOrderRecord(o)) {
+        if (!dayMap[dStr]) dayMap[dStr] = { order_count: 0, total_amount: 0, cash_total_amount: 0 };
         dayMap[dStr].order_count += 1;
         dayMap[dStr].total_amount += (o.total_price || 0);
+        dayMap[dStr].cash_total_amount += calcOrderCashRevenueRub(o);
       }
       if (dStr < cutoffStr) {
         idsToDelete.push(o.id);
@@ -259,7 +300,8 @@ async function archiveAndCleanupOldOrders() {
     const rows = Object.entries(dayMap).map(([stat_date, val]) => ({
       stat_date,
       order_count: val.order_count,
-      total_amount: val.total_amount
+      total_amount: val.total_amount,
+      cash_total_amount: Math.round(val.cash_total_amount * 100) / 100
     }));
     if (rows.length > 0) {
       await authFetch(`${SUPABASE_URL}/daily_stats?on_conflict=stat_date`, {
@@ -561,7 +603,10 @@ async function fetchOrders(forceFull = true) {
     const todayOrders = [];
     const historyOrders = [];
     let todaySum = 0;
+    let todayMemberSum = 0;
     let todayCount = 0;
+    let todayUnpaidCount = 0;
+    let todayUnpaidSum = 0;
     let todayDebugCount = 0;
     latestDebugOrderIds = [];
     latestOrdersById.clear();
@@ -574,30 +619,64 @@ async function fetchOrders(forceFull = true) {
       if (dStr === todayStr) {
         todayOrders.push(o);
         if (o.status !== "cancelled" && (dbgOn || !isDebugOrd)) {
-          todaySum += (o.total_price || 0);
-          todayCount += 1;
-          if (isDebugOrd) todayDebugCount += 1;
+          if (o.is_paid === true) {
+            todaySum += calcOrderCashRevenueRub(o);
+            todayMemberSum += calcOrderMemberDeductRub(o);
+            todayCount += 1;
+            if (isDebugOrd) todayDebugCount += 1;
+          } else {
+            todayUnpaidCount += 1;
+            todayUnpaidSum += Number(o.total_price || 0);
+          }
         }
       } else {
         historyOrders.push(o);
       }
     });
 
+    todaySum = Math.round(todaySum * 100) / 100;
+    todayMemberSum = Math.round(todayMemberSum * 100) / 100;
+    todayUnpaidSum = Math.round(todayUnpaidSum * 100) / 100;
+
     const amtLbl = document.getElementById("todayTotalAmountLabel");
     const cntLbl = document.getElementById("todayOrderCountLabel");
+    const amtBreakdown = document.getElementById("todayAmountBreakdown");
+    const cntBreakdown = document.getElementById("todayOrderCountBreakdown");
     if (amtLbl) {
       amtLbl.innerHTML = dbgOn
-        ? `今日线上订单总金额（不含已取消） <span class="debug-inline-badge">🧪 调试视图${todayDebugCount > 0 ? ` · 含${todayDebugCount}单` : ""}</span>`
-        : "今日线上订单总金额（不含已取消）";
+        ? `今日实收营业额（已收款·不含会员扣卡） <span class="debug-inline-badge">调试视图${todayDebugCount > 0 ? ` · 含${todayDebugCount}单` : ""}</span>`
+        : "今日实收营业额（已收款·不含会员扣卡）";
     }
     if (cntLbl) {
       cntLbl.innerHTML = dbgOn
-        ? `今日有效订单数 <span class="debug-inline-badge">🧪 调试视图</span>`
-        : "今日有效订单数";
+        ? `今日已收款订单数（含会员卡） <span class="debug-inline-badge">调试视图</span>`
+        : "今日已收款订单数（含会员卡）";
     }
 
-    document.getElementById("todayTotalAmount").textContent = `${todaySum} ₽`;
+    document.getElementById("todayTotalAmount").textContent = `${Math.round(todaySum)} ₽`;
     document.getElementById("todayOrderCount").textContent = `${todayCount} 单`;
+
+    if (amtBreakdown) {
+      const hints = [];
+      if (todayMemberSum > 0) hints.push(`会员扣卡 ${Math.round(todayMemberSum)} ₽ 不计入实收`);
+      if (todayUnpaidSum > 0) hints.push(`未收款 ${Math.round(todayUnpaidSum)} ₽ 未计入`);
+      if (hints.length > 0) {
+        amtBreakdown.style.display = "block";
+        amtBreakdown.textContent = hints.join(" · ");
+      } else {
+        amtBreakdown.style.display = "none";
+        amtBreakdown.textContent = "";
+      }
+    }
+    if (cntBreakdown) {
+      if (todayUnpaidCount > 0) {
+        cntBreakdown.style.display = "block";
+        cntBreakdown.textContent = `另有 ${todayUnpaidCount} 单未收款（不计入营业额）`;
+      } else {
+        cntBreakdown.style.display = "none";
+        cntBreakdown.textContent = "";
+      }
+    }
 
     const debugBar = document.getElementById("debugCleanupBar");
     if (debugBar) {
@@ -620,7 +699,7 @@ async function fetchOrders(forceFull = true) {
     latestHistoryOrders = historyOrders;
     renderHistoryOrdersByDay();
 
-    const nextOrdersSig = `${todayCount}:${todaySum}:${todayOrders[0]?.id || 0}:${todayOrders.map(o => `${o.id}:${o.status || ""}`).join(",")}`;
+    const nextOrdersSig = `${todayCount}:${todaySum}:${todayMemberSum}:${todayUnpaidCount}:${todayOrders[0]?.id || 0}:${todayOrders.map(o => `${o.id}:${o.status || ""}:${o.is_paid ? 1 : 0}:${o.payment_method || ""}`).join(",")}`;
     const ordersChanged = lastAnalyticsOrdersSig && nextOrdersSig !== lastAnalyticsOrdersSig;
     lastAnalyticsOrdersSig = nextOrdersSig;
     if (
@@ -655,12 +734,12 @@ function renderTodayOrdersList() {
       const dbgOn = typeof isAdminDebugMode === "function" && isAdminDebugMode();
       let matchedSum = 0;
       filtered.forEach(o => {
-        if (o.status !== "cancelled" && (dbgOn || !isDebugOrderRecord(o))) {
-          matchedSum += Number(o.total_price || 0);
+        if (o.status !== "cancelled" && o.is_paid === true && (dbgOn || !isDebugOrderRecord(o))) {
+          matchedSum += calcOrderCashRevenueRub(o);
         }
       });
       metaEl.style.display = "flex";
-      metaEl.innerHTML = `<span>匹配今日订单：<b>${filtered.length}</b> / ${latestTodayOrders.length} 单（有效金额合计 <b>${matchedSum} ₽</b>）</span>`;
+      metaEl.innerHTML = `<span>匹配今日订单：<b>${filtered.length}</b> / ${latestTodayOrders.length} 单（实收现金流合计 <b>${Math.round(matchedSum)} ₽</b>）</span>`;
     } else {
       metaEl.style.display = "none";
       metaEl.innerHTML = "";
@@ -731,10 +810,11 @@ function renderHistoryOrdersByDay() {
     const g = groups.get(dateKey);
     const isDebugOrd = isDebugOrderRecord(o);
     g.orders.push(o);
-    if (o.status !== "cancelled" && (dbgOn || !isDebugOrd)) {
+    if (o.status !== "cancelled" && o.is_paid === true && (dbgOn || !isDebugOrd)) {
       g.validCount += 1;
-      g.validSum += (o.total_price || 0);
-      matchedValidSum += (o.total_price || 0);
+      const cashAmt = calcOrderCashRevenueRub(o);
+      g.validSum += cashAmt;
+      matchedValidSum += cashAmt;
       if (isDebugOrd) g.debugCount += 1;
     }
   });
@@ -742,7 +822,7 @@ function renderHistoryOrdersByDay() {
   if (metaEl) {
     if (q) {
       metaEl.style.display = "flex";
-      metaEl.innerHTML = `<span>在 <b>${groups.size}</b> 天内找到 <b>${filteredOrders.length}</b> / ${latestHistoryOrders.length} 笔历史订单（有效金额合计 <b>${matchedValidSum} ₽</b>）</span>`;
+      metaEl.innerHTML = `<span>在 <b>${groups.size}</b> 天内找到 <b>${filteredOrders.length}</b> / ${latestHistoryOrders.length} 笔历史订单（实收现金流合计 <b>${Math.round(matchedValidSum)} ₽</b>）</span>`;
     } else {
       metaEl.style.display = "none";
       metaEl.innerHTML = "";
@@ -787,7 +867,7 @@ function renderHistoryOrdersByDay() {
             ${dbgOn && grp.debugCount > 0 ? `<span class="debug-inline-badge">🧪 含调试 ${grp.debugCount} 单</span>` : ""}
           </div>
           <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-            <span style="font-size:14px;font-weight:800;color:#C86D14;">${grp.validSum} ₽</span>
+            <span style="font-size:14px;font-weight:800;color:#C86D14;">${Math.round(grp.validSum)} ₽</span>
             <span class="btn btn-gray" style="padding:4px 9px;font-size:12px;">${isExpanded ? '收起' : '展开'}</span>
           </div>
         </div>
@@ -807,6 +887,7 @@ const EDIT_ORDER_PRESET_PAY_METHODS = new Set([
   "卢布转账",
   "微信",
   "支付宝",
+  "会员卡余额",
   ""
 ]);
 
@@ -933,16 +1014,49 @@ function onEditOrderDiningModeChange() {
   }
 }
 
+function onEditOrderIsPaidChange() {
+  const paidEl = document.getElementById("eoIsPaid");
+  const unpaidTip = document.getElementById("eoUnpaidTip");
+  if (!unpaidTip || !paidEl) return;
+  const isMemberLocked = isOrderMemberPaid(editingOrderSnapshot);
+  unpaidTip.style.display = (!isMemberLocked && paidEl.value === "false") ? "flex" : "none";
+}
+
 function onEditOrderPayMethodChange() {
   const presetEl = document.getElementById("eoPayMethodPreset");
   const customWrap = document.getElementById("eoPayMethodCustomWrap");
+  const customEl = document.getElementById("eoPayMethodCustom");
   const rmbWrap = document.getElementById("eoRmbFieldsWrap");
+  const memberTip = document.getElementById("eoMemberManualTip");
+  const paidEl = document.getElementById("eoIsPaid");
   const fxEl = document.getElementById("eoFxRate");
   const cnyEl = document.getElementById("eoPaidCny");
   if (!presetEl) return;
   const val = presetEl.value;
   if (customWrap) customWrap.style.display = val === "__custom__" ? "block" : "none";
-  const isRmb = (val === "微信" || val === "支付宝") && !isOrderMemberPaid(editingOrderSnapshot);
+  const effectivePay = val === "__custom__" ? String(customEl ? customEl.value : "").trim() : val;
+  const origIsMember = isOrderMemberPaid(editingOrderSnapshot);
+  const targetIsMember = !origIsMember && /(会员卡|会员余额|会员扣|member)/i.test(effectivePay);
+
+  // 选择会员卡余额时，默认确保为「已收款」，这样菜品销量可正常统计且计入会员扣卡参考列
+  if (val === "会员卡余额" && !origIsMember && paidEl && paidEl.value === "false") {
+    paidEl.value = "true";
+  }
+
+  if (memberTip) {
+    if (targetIsMember) {
+      const amt = Number(editingOrderSnapshot?.total_price || 0);
+      memberTip.style.display = "flex";
+      memberTip.innerHTML = `${pencilIcon("alert", true)}<span><b>手动扣卡提醒：</b>此处改为「会员卡余额」支付<b>不会自动扣减</b>会员余额，保存后请务必前往「会员与营销 → 会员储值」手动扣减 <b>${amt} ₽</b>。该笔扣费不计入今日/每日营业额与利润现金流，菜品销量仍会正常计入统计。</span>`;
+    } else {
+      memberTip.style.display = "none";
+      memberTip.innerHTML = "";
+    }
+  }
+
+  onEditOrderIsPaidChange();
+
+  const isRmb = (val === "微信" || val === "支付宝") && !origIsMember;
   if (rmbWrap) rmbWrap.style.display = isRmb ? "block" : "none";
   if (isRmb && editingOrderSnapshot) {
     const fxVal = parseFloat(fxEl ? fxEl.value : "") || getDefaultShopFxRate();
@@ -999,6 +1113,9 @@ async function saveEditOrder() {
   };
 
   const isMemberPaid = isOrderMemberPaid(editingOrderSnapshot);
+  let switchingToMember = false;
+  const orderAmtNum = Number(editingOrderSnapshot.total_price || 0);
+  const orderLabel = editingOrderSnapshot.order_no || `#${editingOrderId}`;
   if (!isMemberPaid) {
     const isPaid = (document.getElementById("eoIsPaid")?.value || "false") === "true";
     const presetVal = document.getElementById("eoPayMethodPreset")?.value || "";
@@ -1009,15 +1126,31 @@ async function saveEditOrder() {
       if (errEl) errEl.textContent = "请输入自定义支付方式说明，或改选预设支付方式";
       return;
     }
-    if (/(会员卡|会员余额|会员扣|member)/i.test(payMethod)) {
-      if (errEl) errEl.textContent = "不支持直接将非会员订单改为会员余额支付，请前往 POS 端反结账";
-      return;
+
+    switchingToMember = /(会员卡|会员余额|会员扣|member)/i.test(payMethod);
+    if (switchingToMember) {
+      const unpaidHint = !isPaid
+        ? "\n• 注意：当前收款状态为「未收款」，未收款订单不会计入菜品销量与会员扣卡统计；如已决定改为会员卡扣款，建议将收款状态设为「已收款」。"
+        : "";
+      const confirmed = confirm(
+        `确认将订单 ${orderLabel}（${orderAmtNum} ₽）改为「${payMethod}」吗？\n\n` +
+        `请务必注意：\n` +
+        `• 此操作不会自动扣减会员卡余额，保存后请务必前往「会员与营销 → 会员储值」手动扣减 ${orderAmtNum} ₽。\n` +
+        `• 会员卡扣费不计入今日营业额、每日营业额与经营利润现金流，但菜品销量仍会正常计入统计。\n` +
+        `• 保存为会员卡支付后，该订单支付方式将被锁定以防账实不符。` +
+        unpaidHint
+      );
+      if (!confirmed) return;
     }
 
     patch.is_paid = isPaid;
     patch.payment_method = payMethod;
 
-    if (payMethod === "微信" || payMethod === "支付宝") {
+    if (switchingToMember && !/组合支付/.test(payMethod)) {
+      patch.pay_currency = "RUB";
+      patch.fx_rate = null;
+      patch.paid_amount_cny = null;
+    } else if (payMethod === "微信" || payMethod === "支付宝") {
       const fxRaw = (document.getElementById("eoFxRate")?.value || "").trim();
       const cnyRaw = (document.getElementById("eoPaidCny")?.value || "").trim();
       const fxNum = parseFloat(fxRaw);
@@ -1055,7 +1188,7 @@ async function saveEditOrder() {
     });
     const data = await res.json().catch(() => null);
     if (res.status === 404) {
-      if (errEl) errEl.textContent = "数据库尚未安装编辑今日订单函数，请先在 Supabase SQL Editor 执行 supabase_upgrade_v50_owner_edit_today_order.sql";
+      if (errEl) errEl.textContent = "数据库尚未安装编辑今日订单函数，请先在 Supabase SQL Editor 执行 supabase_upgrade_v51_unpaid_and_member_edit.sql";
       return;
     }
     if (!res.ok || !data || data.ok !== true) {
@@ -1064,12 +1197,30 @@ async function saveEditOrder() {
       return;
     }
 
+    const needManualMemberDeduct = Boolean(switchingToMember || data.manual_member_deduct_required);
     closeEditOrderModal();
-    await fetchOrders(true);
-    if (typeof loadFinanceDailyIncome === "function" && typeof currentTab !== "undefined" && currentTab === "finance") {
-      loadFinanceDailyIncome().catch(() => {});
+    if (typeof financeCrossMonthWeekdayCache !== "undefined" && financeCrossMonthWeekdayCache && typeof financeCrossMonthWeekdayCache.clear === "function") {
+      financeCrossMonthWeekdayCache.clear();
     }
-    showAdminPrintNotice("今日订单修改已保存", "success", 2600);
+    await fetchOrders(true);
+    if (typeof currentTab !== "undefined" && currentTab === "finance") {
+      if (typeof loadFinanceDailyIncome === "function") loadFinanceDailyIncome().catch(() => {});
+      if (typeof loadFinanceProfitSummary === "function") loadFinanceProfitSummary().catch(() => {});
+    }
+    if (needManualMemberDeduct) {
+      showAdminPrintNotice(`已改为会员卡支付（${orderLabel} · ${orderAmtNum} ₽），请前往「会员储值」手动扣减余额`, "warn", 10000);
+      const goMembers = confirm(
+        `订单 ${orderLabel} 已改为会员卡支付（${orderAmtNum} ₽，不计入今日营业额，菜品销量仍正常计入统计）。\n\n` +
+        `请务必前往「会员与营销 → 会员储值」手动扣减该会员 ${orderAmtNum} ₽！\n\n` +
+        `点击「确定」立即跳转到会员管理，点击「取消」留在当前页。`
+      );
+      if (goMembers && typeof switchTab === "function") {
+        switchTab("crm");
+        if (typeof switchCrmSubTab === "function") switchCrmSubTab("members");
+      }
+    } else {
+      showAdminPrintNotice("今日订单修改已保存", "success", 2600);
+    }
   } catch (e) {
     if (errEl) errEl.textContent = `保存失败：${(e && e.message) || "网络异常"}`;
   } finally {

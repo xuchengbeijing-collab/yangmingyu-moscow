@@ -3016,14 +3016,14 @@ async function deleteAccountingEntry(id) {
 
 function classifyPosIncomeChannel(rawMethod) {
   const s = String(rawMethod || "").trim().toLowerCase();
-  if (!s) return "transfer";
+  if (!s) return "other";
   if (/微信|wechat/.test(s)) return "wechat";
   if (/支付宝|alipay/.test(s)) return "alipay";
-  if (/会员卡余额|会员余额|会员扣|member/.test(s)) return "member";
+  if (/会员卡|会员余额|会员扣|member/.test(s)) return "member";
   if (/刷卡|银行卡|pos|card/.test(s)) return "card";
   if (/现金|cash|налич/.test(s)) return "cash";
   if (/转账|сбп|sbp|扫码|сбер|sber|т-банк|t-bank|tinkoff/.test(s)) return "transfer";
-  return "transfer";
+  return "other";
 }
 
 function classifyLedgerIncomeChannel(rawChannel) {
@@ -3057,8 +3057,10 @@ function resolveOrderRmbAmount(order, rubFallback, dateStr) {
 }
 
 function accumulateOrderIncomeByChannel(dayBucket, order, dateStr) {
+  if (!order || order.is_paid !== true) return;
   const total = Number(order?.total_price || 0);
   if (total <= 0) return;
+  if (typeof dayBucket.other !== "number") dayBucket.other = 0;
   const raw = String(order?.payment_method || "").trim();
 
   // 兼容所有多腿组合支付：
@@ -3093,23 +3095,27 @@ function accumulateOrderIncomeByChannel(dayBucket, order, dateStr) {
           const absCny = resolveOrderRmbAmount(order, Math.abs(amtVal), dateStr);
           dayBucket[chKey] += sign * absCny;
         }
-      } else {
+      } else if (chKey === "card" || chKey === "cash" || chKey === "transfer") {
         dayBucket[chKey] += amtVal;
+      } else {
+        dayBucket.other += amtVal;
       }
     }
 
     if (parsedAny) return;
-    // 兜底：若组合支付括号内容无法解析，归类到主渠道
+    // 兜底：若组合支付括号内容无法解析，计入未指定渠道（不误归入「卢布转账」）
     const fallbackRub = Math.max(0, total - memRubSum);
-    if (fallbackRub > 0) dayBucket.transfer += fallbackRub;
+    if (fallbackRub > 0) dayBucket.other += fallbackRub;
     return;
   }
 
   const key = classifyPosIncomeChannel(raw);
   if (key === "wechat" || key === "alipay") {
     dayBucket[key] += resolveOrderRmbAmount(order, total, dateStr);
-  } else {
+  } else if (key === "card" || key === "cash" || key === "transfer" || key === "member") {
     dayBucket[key] += total;
+  } else {
+    dayBucket.other += total;
   }
 }
 
@@ -3130,14 +3136,15 @@ async function exportAccountingCsv() {
       const nextIso = new Date(Date.UTC(y, m, 1, -3, 0, 0)).toISOString();
       orderQueryTail += `&created_at=gte.${encodeURIComponent(startIso)}&created_at=lt.${encodeURIComponent(nextIso)}`;
     }
-    let res = await authFetch(`${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,pay_currency,paid_amount_cny,fx_rate,status,is_test,nickname,note${orderQueryTail}`, { headers: HEADERS });
+    let res = await authFetch(`${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,pay_currency,paid_amount_cny,fx_rate,status,is_paid,is_test,nickname,note${orderQueryTail}`, { headers: HEADERS });
     if (res.status === 400) {
-      res = await authFetch(`${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,status,is_test,nickname,note${orderQueryTail}`, { headers: HEADERS });
+      res = await authFetch(`${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,status,is_paid,is_test,nickname,note${orderQueryTail}`, { headers: HEADERS });
     }
     if (res.ok) {
       const rawOrders = await res.json();
       posOrders = (Array.isArray(rawOrders) ? rawOrders : []).filter(o => {
         if (String(o.status || "new") === "cancelled") return false;
+        if (o.is_paid !== true) return false;
         const nick = String(o.nickname || "").trim();
         const isDbg = o.is_test === true || /^DBG/i.test(String(o.order_no || "").trim()) || nick === "许丞" || nick === "POS · 许丞" || /会员[:：]许丞/.test(String(o.note || ""));
         if (testFilter === "prod" && isDbg) return false;
@@ -3162,6 +3169,7 @@ async function exportAccountingCsv() {
         card: 0,
         cash: 0,
         transfer: 0,
+        other: 0,
         member: 0
       });
     }
@@ -3206,15 +3214,16 @@ async function exportAccountingCsv() {
 
   // 汇总统计（微信/支付宝为 RMB 原币，cashInTotal 折合卢布供经营结余计算）
   const refRateForExport = isMonthMode ? getRateForDate(`${monthVal}-01`) : (financeGlobalRate > 0 ? financeGlobalRate : 12);
-  const incSum = { wechat: 0, alipay: 0, card: 0, cash: 0, transfer: 0, member: 0, cashInTotal: 0 };
+  const incSum = { wechat: 0, alipay: 0, card: 0, cash: 0, transfer: 0, other: 0, member: 0, cashInTotal: 0 };
   sortedIncomeDays.forEach(d => {
     incSum.wechat += d.wechat;
     incSum.alipay += d.alipay;
     incSum.card += d.card;
     incSum.cash += d.cash;
     incSum.transfer += d.transfer;
+    incSum.other += Number(d.other || 0);
     incSum.member += d.member;
-    incSum.cashInTotal += ((d.wechat + d.alipay) * refRateForExport + d.card + d.cash + d.transfer);
+    incSum.cashInTotal += ((d.wechat + d.alipay) * refRateForExport + d.card + d.cash + d.transfer + Number(d.other || 0));
   });
 
   const expSum = { publicRub: 0, rubCash: 0, cnyOrig: 0, totalRub: 0 };
@@ -3360,8 +3369,8 @@ async function loadFinanceDailyIncome(monthOverride) {
       mtxFallbackUrl += mtxRange;
     }
 
-    const orderUrlPrimary = `${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,pay_currency,paid_amount_cny,fx_rate,status,is_test,nickname,note${orderQueryTail}`;
-    const orderUrlFallback = `${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,status,is_test,nickname,note${orderQueryTail}`;
+    const orderUrlPrimary = `${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,pay_currency,paid_amount_cny,fx_rate,status,is_paid,is_test,nickname,note${orderQueryTail}`;
+    const orderUrlFallback = `${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,status,is_paid,is_test,nickname,note${orderQueryTail}`;
 
     let [statsRes, orderRes, incRes, mtxRes] = await Promise.all([
       authFetch(statsUrl, { headers: HEADERS }),
@@ -3392,6 +3401,7 @@ async function loadFinanceDailyIncome(monthOverride) {
           card: 0, // RUB (₽)
           cash: 0, // RUB (₽)
           transfer: 0, // RUB (₽)
+          other: 0, // RUB (₽) 已收款但未指定支付渠道，不误归入卢布转账
           member: 0, // RUB (₽)
           extraIncomeRub: 0,
           extraIncomeCny: 0,
@@ -3408,10 +3418,11 @@ async function loadFinanceDailyIncome(monthOverride) {
       return dayMap.get(dateStr);
     };
 
-    // 1. 实时订单（精确拆分 6 种支付渠道：微信/支付宝记 RMB，刷卡/现金/转账/会员记 RUB；同步记录当日下单汇率）
+    // 1. 实时已收款订单（未收款 is_paid !== true 不计入每日营业额；会员卡余额记入参考列不计入当日实收）
     (Array.isArray(rawOrders) ? rawOrders : []).forEach(o => {
       if (!o || !o.created_at) return;
       if (String(o.status || "new") === "cancelled") return;
+      if (o.is_paid !== true) return;
       const nick = String(o.nickname || "").trim();
       const isDbg = o.is_test === true || /^DBG/i.test(String(o.order_no || "").trim()) || nick === "许丞" || nick === "POS · 许丞" || /会员[:：]许丞/.test(String(o.note || ""));
       if (!includeDebug && isDbg) return;
@@ -3438,9 +3449,12 @@ async function loadFinanceDailyIncome(monthOverride) {
       const dStr = String(r.stat_date || "").trim();
       if (!dStr) return;
       if (isMonthMode && !dStr.startsWith(monthVal)) return;
+      const archOrd = Number(r.order_count || 0);
+      const archTot = Number(r.cash_total_amount ?? r.total_amount ?? 0);
+      if (archOrd <= 0 && archTot <= 0) return;
       const bucket = ensureDay(dStr);
-      bucket.archivedOrders = Number(r.order_count || 0);
-      bucket.archivedTotal = Number(r.cash_total_amount ?? r.total_amount ?? 0);
+      bucket.archivedOrders = archOrd;
+      bucket.archivedTotal = archTot;
     });
 
     // 3. 记账台手工额外收入（按原币 RUB / RMB 分开累加，同时记录当日 CNY 记账汇率）
@@ -3532,6 +3546,7 @@ async function loadFinanceDailyIncome(monthOverride) {
       card: 0,
       cash: 0,
       transfer: 0,
+      other: 0,
       extraIncomeRub: 0,
       extraIncomeCny: 0,
       dayTotalRub: 0,
@@ -3543,7 +3558,7 @@ async function loadFinanceDailyIncome(monthOverride) {
     tbody.innerHTML = days.map(d => {
       const ordersCnt = d.hasLiveOrders ? d.orderCount : d.archivedOrders;
       const posRubIn = d.hasLiveOrders
-        ? (d.card + d.cash + d.transfer)
+        ? (d.card + d.cash + d.transfer + d.other)
         : d.archivedTotal;
       const posCnyIn = d.hasLiveOrders ? (d.wechat + d.alipay) : 0;
       const dayTotalRub = posRubIn + d.extraIncomeRub;
@@ -3557,6 +3572,7 @@ async function loadFinanceDailyIncome(monthOverride) {
       sum.card += d.card;
       sum.cash += d.cash;
       sum.transfer += d.transfer;
+      sum.other += d.other;
       sum.extraIncomeRub += d.extraIncomeRub;
       sum.extraIncomeCny += d.extraIncomeCny;
       sum.dayTotalRub += dayTotalRub;
@@ -3566,6 +3582,9 @@ async function loadFinanceDailyIncome(monthOverride) {
 
       const archiveTag = !d.hasLiveOrders && d.archivedTotal > 0
         ? " <span style='font-size:11px;color:#94a3b8;font-weight:500;'>(已归档)</span>"
+        : "";
+      const otherChannelNote = d.hasLiveOrders && d.other > 0
+        ? `<div style="font-size:11px;color:#786452;font-weight:500;">含未指定渠道 ${Math.round(d.other).toLocaleString()} ₽</div>`
         : "";
       const combinedCellHtml = dayCombinedRub > 0
         ? `<div style="color:#C86D14;font-weight:800;">${Math.round(dayCombinedRub).toLocaleString()} ₽</div>${dayTotalCny > 0 ? `<div style="font-size:11px;color:#786452;font-weight:500;">当日汇率 1¥=${fmtFxRate(dayFxRate)}₽</div>` : ""}`
@@ -3581,7 +3600,7 @@ async function loadFinanceDailyIncome(monthOverride) {
           <td>${d.hasLiveOrders ? fmtRubCell(d.cash) : "<span style='color:#cbd5e1;'>-</span>"}</td>
           <td>${d.hasLiveOrders ? fmtRubCell(d.transfer) : "<span style='color:#cbd5e1;'>-</span>"}</td>
           <td style="white-space:nowrap;">${fmtDualCell(d.extraIncomeRub, d.extraIncomeCny)}</td>
-          <td style="white-space:nowrap;">${fmtDualCell(dayTotalRub, dayTotalCny)}</td>
+          <td style="white-space:nowrap;">${fmtDualCell(dayTotalRub, dayTotalCny)}${otherChannelNote}</td>
           <td style="white-space:nowrap;">${combinedCellHtml}</td>
           <td style="color:#B45309;">${d.hasLiveOrders ? fmtRubCell(d.member) : "<span style='color:#cbd5e1;'>-</span>"}</td>
         </tr>
@@ -3589,6 +3608,9 @@ async function loadFinanceDailyIncome(monthOverride) {
     }).join("");
 
     if (tfoot) {
+      const sumOtherNote = sum.other > 0
+        ? `<div style="font-size:11px;color:#786452;font-weight:500;">含未指定渠道 ${Math.round(sum.other).toLocaleString()} ₽</div>`
+        : "";
       tfoot.innerHTML = `
         <tr style="background:#FAF5EE;font-weight:800;border-top:2px solid #DECBB4;">
           <td>合计（${days.length} 天）</td>
@@ -3602,6 +3624,7 @@ async function loadFinanceDailyIncome(monthOverride) {
           <td style="white-space:nowrap;">
             <div style="color:#15803D;">${Math.round(sum.dayTotalRub).toLocaleString()} ₽</div>
             <div style="color:#0F766E;">${fmtCnyVal(sum.dayTotalCny)}</div>
+            ${sumOtherNote}
           </td>
           <td style="white-space:nowrap;">
             <div style="color:#C86D14;">${Math.round(sum.dayCombinedRub).toLocaleString()} ₽</div>
