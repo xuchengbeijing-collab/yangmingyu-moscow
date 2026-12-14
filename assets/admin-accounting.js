@@ -62,6 +62,9 @@ let accountingEntries = [];
 let latestFinanceSummary = null;
 let financeWeekdayRange = "month";
 let financeCrossMonthWeekdayCache = new Map();
+let financeAiPerCapitaCache = new Map();
+let financeAiPerCapitaLoadingKey = "";
+let financeAiPerCapitaErrorMap = new Map();
 let editingAccountingId = null;
 let accCollapsedDraftBatches = new Set();
 let accExpandedLedgerBatches = new Set();
@@ -3848,9 +3851,17 @@ function hydrateLegacyFinanceSummary(data, includeTest) {
   if (s.elapsed_days === undefined) s.elapsed_days = daily.length;
   if (s.avg_order_value === undefined) s.avg_order_value = sysOrd > 0 ? Math.round(sysRev / sysOrd) : 0;
   data._needs_v53_per_capita = (s.ai_per_capita === undefined);
+  data._needs_v54_per_capita_range = (!data._needs_v53_per_capita && s.ai_per_capita_low === undefined);
   if (s.ai_per_capita === undefined) s.ai_per_capita = null;
+  if (s.ai_per_capita_low === undefined) s.ai_per_capita_low = s.ai_per_capita;
+  if (s.ai_per_capita_high === undefined) s.ai_per_capita_high = s.ai_per_capita;
   if (s.prev_month_per_capita === undefined) s.prev_month_per_capita = null;
   if (s.est_diners === undefined) s.est_diners = null;
+  if (s.est_diners_min === undefined) s.est_diners_min = s.est_diners;
+  if (s.est_diners_max === undefined) s.est_diners_max = s.est_diners;
+  if (s.addon_orders === undefined) s.addon_orders = 0;
+  if (s.addon_orders_pct === undefined) s.addon_orders_pct = 0;
+  if (s.merged_orders === undefined) s.merged_orders = 0;
   if (s.avg_diners_per_order === undefined) s.avg_diners_per_order = null;
   if (s.avg_daily_revenue === undefined) s.avg_daily_revenue = activeDays > 0 ? Math.round(totInc / activeDays) : 0;
   if (s.avg_daily_orders === undefined) s.avg_daily_orders = activeDays > 0 ? Number((sysOrd / activeDays).toFixed(1)) : 0;
@@ -4132,11 +4143,148 @@ function renderCategoryBreakdownCard(title, rows, totalRub, pctField, colorOffse
   `;
 }
 
+const AI_PER_CAPITA_STORAGE_KEY = "cod8_ai_per_capita_audit_v1";
+
+function formatPerCapitaRange(low, high, mid, withUnit = true) {
+  const l = Math.round(Number(low || 0));
+  const h = Math.round(Number(high || 0));
+  const m = Math.round(Number(mid || 0));
+  const suffix = withUnit ? " ₽/人" : " ₽";
+  if (l > 0 && h > 0 && h > l) {
+    return `${l.toLocaleString()} ~ ${h.toLocaleString()}${suffix}`;
+  }
+  const single = m || l || h;
+  return single > 0 ? `${single.toLocaleString()}${suffix}` : "-";
+}
+
+function formatDinersRange(minVal, maxVal, midVal) {
+  const lo = Math.round(Number(minVal || 0));
+  const hi = Math.round(Number(maxVal || 0));
+  const mid = Math.round(Number(midVal || 0));
+  if (lo > 0 && hi > 0 && hi > lo) return `${lo}~${hi}`;
+  const single = mid || hi || lo;
+  return single > 0 ? `${single}` : "0";
+}
+
+function getAiPerCapitaCacheKey(d) {
+  if (!d || typeof d !== "object") return "";
+  const s = d.summary || {};
+  const incTest = isAccTestModeOn() ? 1 : 0;
+  const ord = Number(s.system_orders || 0);
+  const gmv = Math.round(Number(s.system_gmv_revenue ?? s.system_revenue ?? 0));
+  return `${d.month_key || ""}|${ord}|${gmv}|${incTest}`;
+}
+
+function getSavedAiPerCapitaResult(d) {
+  const key = getAiPerCapitaCacheKey(d);
+  if (!key) return null;
+  if (financeAiPerCapitaCache.has(key)) return financeAiPerCapitaCache.get(key);
+  try {
+    const raw = localStorage.getItem(AI_PER_CAPITA_STORAGE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw);
+    if (map && typeof map === "object" && map[key]) {
+      financeAiPerCapitaCache.set(key, map[key]);
+      return map[key];
+    }
+  } catch (e) {
+    console.warn("读取 AI 人均精算缓存失败:", e);
+  }
+  return null;
+}
+
+function saveAiPerCapitaResult(key, payload) {
+  if (!key || !payload) return;
+  financeAiPerCapitaCache.set(key, payload);
+  try {
+    let map = {};
+    const raw = localStorage.getItem(AI_PER_CAPITA_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") map = parsed;
+    }
+    map[key] = payload;
+    const keys = Object.keys(map);
+    if (keys.length > 12) {
+      keys.sort((a, b) => Number(map[a]?.saved_at || 0) - Number(map[b]?.saved_at || 0));
+      keys.slice(0, keys.length - 12).forEach(k => { delete map[k]; });
+    }
+    localStorage.setItem(AI_PER_CAPITA_STORAGE_KEY, JSON.stringify(map));
+  } catch (e) {
+    console.warn("保存 AI 人均精算缓存失败:", e);
+  }
+}
+
+async function runAiModelPerCapitaAudit(forceRefresh = false) {
+  if (typeof requirePerm === "function" && !requirePerm("accounting_view_profit")) return;
+  if (!latestFinanceSummary) {
+    alert("请先加载经营利润总表数据");
+    return;
+  }
+  const d = latestFinanceSummary;
+  const s = d.summary || {};
+  const cacheKey = getAiPerCapitaCacheKey(d);
+  if (!forceRefresh && getSavedAiPerCapitaResult(d)) {
+    renderFinanceProfitSummary();
+    return;
+  }
+  if (financeAiPerCapitaLoadingKey === cacheKey) return;
+  financeAiPerCapitaLoadingKey = cacheKey;
+  financeAiPerCapitaErrorMap.delete(cacheKey);
+  renderFinanceProfitSummary();
+
+  try {
+    const res = await authFetch(`${SUPABASE_ORIGIN}/functions/v1/parse-accounting`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "estimate_per_capita",
+        month_key: d.month_key,
+        start_date: d.start_date,
+        end_date: d.end_date,
+        include_test: isAccTestModeOn(),
+        rule_baseline: {
+          total_orders: Number(s.system_orders || 0),
+          gmv_rub: Number(s.system_gmv_revenue ?? s.system_revenue ?? 0),
+          avg_order_value: Number(s.avg_order_value || 0),
+          ai_per_capita: Number(s.ai_per_capita || 0),
+          ai_per_capita_low: Number(s.ai_per_capita_low || 0),
+          ai_per_capita_high: Number(s.ai_per_capita_high || 0),
+          est_diners_min: Number(s.est_diners_min || 0),
+          est_diners_max: Number(s.est_diners_max || 0),
+          addon_orders: Number(s.addon_orders || 0),
+          merged_orders: Number(s.merged_orders || 0)
+        }
+      })
+    });
+    const out = await res.json().catch(() => null);
+    if (!res.ok || !out || out.ok === false || !out.analysis) {
+      const errMsg = (out && (out.error || out.message)) || `AI 精算调用失败（HTTP ${res.status}）`;
+      throw new Error(errMsg);
+    }
+    saveAiPerCapitaResult(cacheKey, {
+      ...out,
+      saved_at: Date.now()
+    });
+  } catch (e) {
+    const msg = (e && e.message) || "AI 接口请求失败，请检查「门店与系统 → AI 模型」配置或确认已重新部署 parse-accounting 函数";
+    console.warn("AI 人均精算失败:", e);
+    financeAiPerCapitaErrorMap.set(cacheKey, msg);
+  } finally {
+    if (financeAiPerCapitaLoadingKey === cacheKey) {
+      financeAiPerCapitaLoadingKey = "";
+    }
+    renderFinanceProfitSummary();
+  }
+}
+
 function renderAovAnalysisCard(d) {
   const s = d.summary || {};
   const aov = d.aov_analysis || {};
   const hasPerCapita = !d._needs_v53_per_capita && s.ai_per_capita !== null && s.ai_per_capita !== undefined;
   const aiPerCapita = hasPerCapita ? Number(aov.ai_per_capita ?? s.ai_per_capita ?? 0) : null;
+  const aiPerCapitaLow = hasPerCapita ? Number(aov.ai_per_capita_low ?? s.ai_per_capita_low ?? aiPerCapita ?? 0) : 0;
+  const aiPerCapitaHigh = hasPerCapita ? Number(aov.ai_per_capita_high ?? s.ai_per_capita_high ?? aiPerCapita ?? 0) : 0;
   const prevPerCapita = hasPerCapita ? Number(aov.prev_month_per_capita ?? s.prev_month_per_capita ?? 0) : 0;
   const pcMom = hasPerCapita
     ? (aov.per_capita_mom_pct !== undefined && aov.per_capita_mom_pct !== null
@@ -4144,6 +4292,11 @@ function renderAovAnalysisCard(d) {
       : (prevPerCapita > 0 ? Number((((aiPerCapita - prevPerCapita) / prevPerCapita) * 100).toFixed(1)) : null))
     : null;
   const estDiners = hasPerCapita ? Number(aov.est_diners ?? s.est_diners ?? 0) : 0;
+  const estDinersMin = hasPerCapita ? Number(aov.est_diners_min ?? s.est_diners_min ?? estDiners) : 0;
+  const estDinersMax = hasPerCapita ? Number(aov.est_diners_max ?? s.est_diners_max ?? estDiners) : 0;
+  const addonOrders = hasPerCapita ? Number(aov.addon_orders ?? s.addon_orders ?? 0) : 0;
+  const addonOrdersPct = hasPerCapita ? Number(aov.addon_orders_pct ?? s.addon_orders_pct ?? 0) : 0;
+  const mergedOrders = hasPerCapita ? Number(aov.merged_orders ?? s.merged_orders ?? 0) : 0;
   const avgDinersPerOrder = hasPerCapita ? Number(aov.avg_diners_per_order ?? s.avg_diners_per_order ?? 0) : 0;
   const multiDinerOrders = hasPerCapita ? Number(aov.multi_diner_orders || 0) : 0;
   const multiDinerPct = hasPerCapita ? Number(aov.multi_diner_pct || 0) : 0;
@@ -4158,6 +4311,11 @@ function renderAovAnalysisCard(d) {
   const byMode = Array.isArray(aov.by_mode) ? aov.by_mode : [];
   const bands = Array.isArray(aov.price_bands) ? aov.price_bands : [];
 
+  const cacheKey = getAiPerCapitaCacheKey(d);
+  const llmSaved = getSavedAiPerCapitaResult(d);
+  const isLlmLoading = financeAiPerCapitaLoadingKey === cacheKey;
+  const llmErr = financeAiPerCapitaErrorMap.get(cacheKey) || "";
+
   const pcMomBadge = hasPerCapita
     ? (pcMom === null
       ? `<span style="font-size:11.5px;color:#64748b;">人均上月暂无对比</span>`
@@ -4168,10 +4326,70 @@ function renderAovAnalysisCard(d) {
     ? `<span style="font-size:11.5px;color:#94a3b8;">客单上月暂无对比</span>`
     : `<span class="ratio-chip ${mom >= 0 ? "good" : "high"}">客单 ${mom >= 0 ? "↑ +" : "↓ "}${mom}% (上月 ${fmtRub(prevTicket)})</span>`;
 
+  const llmBtnHtml = totalOrders > 0 ? `
+    <button type="button" class="ai-percapita-btn" onclick="runAiModelPerCapitaAudit(true)" ${isLlmLoading ? "disabled" : ""}>
+      ${accIco("sparkles", "ui-ico sm")}
+      <span>${isLlmLoading ? "AI 大模型精算中..." : (llmSaved ? "重新 AI 大模型精算" : "调用 AI 大模型精算")}</span>
+    </button>
+  ` : "";
+
+  let llmBoxHtml = "";
+  if (llmErr) {
+    llmBoxHtml = `<div class="ai-llm-audit-err">${accIco("alert", "ui-ico sm")} AI 大模型精算失败：${escHtml(llmErr)}</div>`;
+  } else if (llmSaved && llmSaved.analysis) {
+    const an = llmSaved.analysis;
+    const confLabelMap = { high: "高置信度", medium: "中置信度", low: "参考区间" };
+    const confClsMap = { high: "good", medium: "warn", low: "high" };
+    const confKey = an.confidence || "medium";
+    const secStr = llmSaved.timing_ms?.total ? ` · ${(Number(llmSaved.timing_ms.total) / 1000).toFixed(1)}s` : "";
+    const insightsList = Array.isArray(an.insights) && an.insights.length
+      ? `<ul class="ai-llm-audit-list">${an.insights.map(line => `<li>${escHtml(line)}</li>`).join("")}</ul>`
+      : "";
+    const det = llmSaved.detected_stats || {};
+    const detChips = [];
+    if (Number(det.pure_rice_orders || 0) > 0) detChips.push(`纯米饭单 ${Number(det.pure_rice_orders)} 笔`);
+    if (Number(det.pure_drink_side_orders || 0) > 0) detChips.push(`纯饮品/配菜单 ${Number(det.pure_drink_side_orders)} 笔`);
+    if (Number(det.tiny_snack_orders || 0) > 0) detChips.push(`低价单点小菜 ${Number(det.tiny_snack_orders)} 笔`);
+    if (Number(det.followup_pairs || 0) > 0) detChips.push(`同餐次续单 ${Number(det.followup_pairs)} 次`);
+    const structParts = [];
+    if (an.solo_ratio_pct !== null && an.solo_ratio_pct !== undefined) structParts.push(`单人餐约 ${an.solo_ratio_pct}%`);
+    if (an.group_ratio_pct !== null && an.group_ratio_pct !== undefined) structParts.push(`多人合付约 ${an.group_ratio_pct}%`);
+    if (an.addon_ratio_pct !== null && an.addon_ratio_pct !== undefined) structParts.push(`加单/补单约 ${an.addon_ratio_pct}% (${Number(an.addon_orders_est || 0)}笔)`);
+
+    llmBoxHtml = `
+      <div class="ai-llm-audit-box">
+        <div class="ai-llm-audit-head">
+          <div class="ai-llm-audit-title">
+            ${accIco("sparkles", "ui-ico sm")}
+            <span>AI 大模型深度精算结果</span>
+            <span class="ratio-chip ${confClsMap[confKey] || "warn"}">${confLabelMap[confKey] || "中置信度"}</span>
+          </div>
+          <div class="ai-llm-audit-meta">
+            <span>模型：${escHtml(llmSaved.provider || "AI")}${escHtml(secStr)}</span>
+            <span>· 样本 ${Number(llmSaved.sample_orders || 0) > 0 ? `${Number(llmSaved.sample_orders)}/${Number(llmSaved.total_orders || totalOrders)} 单` : "已归档菜品汇总"}</span>
+          </div>
+        </div>
+        <div class="ai-llm-audit-range-row">
+          <div class="ai-llm-audit-range">${formatPerCapitaRange(an.per_capita_low, an.per_capita_high, an.per_capita_mid, true)}</div>
+          <div class="ai-llm-audit-sub">
+            推荐中值 <b>${fmtRub(an.per_capita_mid)}/人</b> · 推算总就餐 <b>${formatDinersRange(an.est_diners_low, an.est_diners_high, 0)} 人次</b>${structParts.length ? ` · ${structParts.join(" / ")}` : ""}
+          </div>
+        </div>
+        <div class="ai-llm-audit-summary">${escHtml(an.summary || "")}</div>
+        ${detChips.length ? `<div style="font-size:11.5px;color:#0F766E;margin-bottom:6px;">识别到的加单信号：${escHtml(detChips.join(" · "))}</div>` : ""}
+        ${insightsList}
+      </div>
+    `;
+  }
+
   const modeRows = byMode.length > 0
     ? byMode.map(m => {
-        const modePerCapita = m.per_capita !== undefined && m.per_capita !== null && Number(m.est_diners || 0) > 0
-          ? `<strong style="color:#0F766E;">${fmtRub(m.per_capita)}</strong><div style="font-size:10.5px;color:#64748b;">约${Number(m.est_diners || 0)}人</div>`
+        const mMin = Number(m.est_diners_min ?? m.est_diners ?? 0);
+        const mMax = Number(m.est_diners_max ?? m.est_diners ?? 0);
+        const mAddon = Number(m.addon_orders || 0);
+        const mHasRange = mMax > 0 && (Number(m.per_capita_low || 0) > 0 || Number(m.per_capita || 0) > 0);
+        const modePerCapita = mHasRange
+          ? `<strong style="color:#0F766E;">${formatPerCapitaRange(m.per_capita_low ?? m.per_capita, m.per_capita_high ?? m.per_capita, m.per_capita, false)}</strong><div style="font-size:10.5px;color:#64748b;">约${formatDinersRange(mMin, mMax, m.est_diners)}人${mAddon > 0 ? ` · 剔${mAddon}加单` : ""}</div>`
           : `<span style="color:#94a3b8;">-</span>`;
         return `
           <tr>
@@ -4183,7 +4401,7 @@ function renderAovAnalysisCard(d) {
           </tr>
         `;
       }).join("")
-    : `<tr><td colspan="5" style="text-align:center;color:#786452;">${d._legacy_v14 ? "执行 v15 SQL 后可查看分就餐方式明细" : "该月暂无订单明细样本"}</td></tr>`;
+    : `<tr><td colspan="5" style="text-align:center;color:#786452;">${d._legacy_v14 ? "执行 v54 SQL 后可查看分就餐方式明细" : "该月暂无订单明细样本"}</td></tr>`;
 
   const bandRows = bands.length > 0 && sampleOrders > 0
     ? bands.map(b => `
@@ -4197,7 +4415,9 @@ function renderAovAnalysisCard(d) {
           </div>
         </div>
       `).join("")
-    : `<p style="font-size:12.5px;color:#786452;padding:10px 0;">${d._legacy_v14 ? "执行 v15 SQL 后可展示 4 档客单价价格带分布" : "该月暂无可用订单明细（超过 30 天的历史明细会自动归档为日汇总）"}</p>`;
+    : `<p style="font-size:12.5px;color:#786452;padding:10px 0;">${d._legacy_v14 ? "执行 v54 SQL 后可展示 4 档客单价价格带分布" : "该月暂无可用订单明细（超过 30 天的历史明细会自动归档为日汇总）"}</p>`;
+
+  const dinersRangeLabel = formatDinersRange(estDinersMin, estDinersMax, estDiners);
 
   return `
     <div class="panel-card">
@@ -4205,41 +4425,46 @@ function renderAovAnalysisCard(d) {
         <div>
           <h3 style="margin:0;">${accIco("receipt")} AI 推算人均消费 & 客单价分析</h3>
           <div style="font-size:12px;color:#786452;margin-top:2px;">
-            有效单数 ${totalOrders} 单${hasPerCapita && estDiners > 0 ? ` · AI 推算总用餐 <b>${estDiners} 人次</b>（场均 <b>${avgDinersPerOrder} 人/单</b>）` : ""}${sampleOrders > 0 && sampleOrders < totalOrders ? ` · 明细样本 ${sampleOrders} 笔` : ""}
+            有效单数 ${totalOrders} 单${hasPerCapita && estDinersMax > 0 ? ` · 推算就餐 <b>${dinersRangeLabel} 人次</b>（均 <b>${avgDinersPerOrder} 人/单</b>）` : ""}${addonOrders > 0 ? ` · 剔除加单 <b>${addonOrders} 笔</b>` : ""}${mergedOrders > 0 ? ` · 合并续单 <b>${mergedOrders} 笔</b>` : ""}${sampleOrders > 0 && sampleOrders < totalOrders ? ` · 明细样本 ${sampleOrders} 笔` : ""}
           </div>
         </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${pcMomBadge}${momBadge}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${pcMomBadge}${momBadge}${llmBtnHtml}</div>
       </div>
+
+      ${llmBoxHtml}
 
       <div class="ai-percapita-note">
         ${accIco("sparkles", "ui-ico sm")}
         <span>
-          <b>AI 人均推算口径：</b>结合每笔已收款订单中的「黄焖/砂锅/套餐份数」「纯米饭份数」「独立面/粉/炒饭/盖饭/饺子」「多人套餐权重」及「多道炒菜」综合推断单笔用餐人数（自动排除饮品、配菜、打包费与赠品券，每单至少计 1 人），从而还原多人合付大单后的真实人均消费。
+          <b>智能算法 2.0 推算口径：</b>① <b>自动剔除纯加单</b>——仅点米饭、饮品或配菜加料的订单新增人次记 <b>0</b>（金额仍计入总消费额）；② <b>同餐次合单</b>——60 分钟内同会员/同手机号/同线上桌号续单自动合并估算；③ <b>双边界区间</b>——兼顾「1 锅+2 米饭可能是 1 位大胃王或 2 人拼桌」等模糊场景，给出保守~宽松人均区间，也可点右上角直接调用已配置的 AI 大模型复核全月点餐组合。
         </span>
       </div>
 
       <div class="analytics-kpi-grid" style="margin-bottom:10px;">
         <div class="analytics-kpi" style="border-color:#99F6E4;background:#F0FDFA;">
-          <div class="analytics-kpi-lbl" style="color:#0F766E;font-weight:700;">AI 推算人均消费</div>
-          <div class="analytics-kpi-val" style="color:#0F766E;">${hasPerCapita ? (estDiners > 0 ? `${fmtRub(aiPerCapita)}/人` : "-") : "待升级 v53"}</div>
+          <div class="analytics-kpi-lbl" style="color:#0F766E;font-weight:700;">算法推算人均区间</div>
+          <div class="analytics-kpi-val" style="color:#0F766E;font-size:16.5px;">${hasPerCapita ? (estDinersMax > 0 ? formatPerCapitaRange(aiPerCapitaLow, aiPerCapitaHigh, aiPerCapita, true) : "-") : "待升级 v54"}</div>
+          ${hasPerCapita && estDinersMax > 0 ? `<div style="font-size:11px;color:#115E59;margin-top:2px;">中值参考 ${fmtRub(aiPerCapita)}/人</div>` : ""}
         </div>
         <div class="analytics-kpi">
           <div class="analytics-kpi-lbl">本月平均客单价</div>
           <div class="analytics-kpi-val" style="color:#C86D14;">${fmtRub(avgTicket)}</div>
         </div>
         <div class="analytics-kpi">
-          <div class="analytics-kpi-lbl">多人合付单占比</div>
-          <div class="analytics-kpi-val" style="font-size:16px;">${hasPerCapita && sampleOrders > 0 ? `${multiDinerPct}% (${multiDinerOrders}单)` : (sampleOrders > 0 ? fmtRub(aov.median_ticket) : "-")}</div>
+          <div class="analytics-kpi-lbl">识别加单 / 续单合并</div>
+          <div class="analytics-kpi-val" style="font-size:15.5px;">${hasPerCapita ? (addonOrders > 0 || mergedOrders > 0 ? `加单 ${addonOrders} · 合并 ${mergedOrders}` : "暂无加单") : "-"}</div>
+          ${hasPerCapita && addonOrders > 0 ? `<div style="font-size:11px;color:#786452;margin-top:2px;">加单占总单量 ${addonOrdersPct}%（不重复计人）</div>` : ""}
         </div>
         <div class="analytics-kpi">
-          <div class="analytics-kpi-lbl">中位数 / 单笔最高</div>
-          <div class="analytics-kpi-val" style="font-size:15.5px;">${sampleOrders > 0 ? `${fmtRub(aov.median_ticket)} / ${fmtRub(aov.max_ticket)}` : "-"}</div>
+          <div class="analytics-kpi-lbl">多人合付占比 / 中位数</div>
+          <div class="analytics-kpi-val" style="font-size:15px;">${sampleOrders > 0 ? `${hasPerCapita ? `${multiDinerPct}% · ` : ""}${fmtRub(aov.median_ticket)}` : "-"}</div>
+          ${sampleOrders > 0 ? `<div style="font-size:11px;color:#786452;margin-top:2px;">多人 ${multiDinerOrders} 餐次 · 最高 ${fmtRub(aov.max_ticket)}</div>` : ""}
         </div>
       </div>
 
       <div class="aov-two-col">
         <div class="aov-mini-box">
-          <div style="font-size:13px;font-weight:800;color:#2C1E14;margin-bottom:8px;">按就餐方式：AI 人均 & 客单价对比</div>
+          <div style="font-size:13px;font-weight:800;color:#2C1E14;margin-bottom:8px;">按就餐方式：AI 人均区间 & 客单价对比</div>
           <div style="overflow-x:auto;">
             <table class="stats-table finance-compact-table" style="box-shadow:none;">
               <thead>
@@ -4351,9 +4576,15 @@ function renderDailyProfitChart(dailySeries) {
     const ord = Number(d.order_count || 0);
     const aov = Number(d.avg_ticket || 0);
     const perCapita = Number(d.ai_per_capita || 0);
+    const perCapitaLow = Number(d.ai_per_capita_low || perCapita);
+    const perCapitaHigh = Number(d.ai_per_capita_high || perCapita);
     const diners = Number(d.est_diners || 0);
+    const dinersMin = Number(d.est_diners_min ?? diners);
+    const dinersMax = Number(d.est_diners_max ?? diners);
     const dbgTxt = d.has_debug ? " [含调试]" : "";
-    const pcTxt = perCapita > 0 ? `, AI人均 ${fmtRub(perCapita)} (约${diners}人)` : "";
+    const pcTxt = (perCapita > 0 || perCapitaHigh > 0)
+      ? `, AI人均 ${formatPerCapitaRange(perCapitaLow, perCapitaHigh, perCapita, false)} (约${formatDinersRange(dinersMin, dinersMax, diners)}人)`
+      : "";
     const incH = inc > 0 ? Math.max(2, (inc / maxVal) * chartH) : 0;
     const expH = exp > 0 ? Math.max(2, (exp / maxVal) * chartH) : 0;
     bars += `<rect x="${(cx - barW - barGap).toFixed(1)}" y="${(padT + chartH - incH).toFixed(1)}" width="${barW.toFixed(1)}" height="${incH.toFixed(1)}" rx="2" fill="#16A34A"><title>${d.date}${dbgTxt} 收入: ${fmtRub(inc)} (${ord}单, 客单价 ${fmtRub(aov)}${pcTxt})</title></rect>`;
@@ -4404,19 +4635,37 @@ function renderFinanceProfitSummary() {
 
   const legacyWarnHtml = d._legacy_v14 ? `
     <div class="panel-card" style="background:#FFFBEB;border-color:#F59E0B;color:#92400E;font-size:13px;padding:10px 14px;">
-      ${accIco("alert", "ui-ico sm")} 数据库仍为 v14 汇总函数，请执行 <code>supabase_upgrade_v53_ai_per_capita.sql</code>。
+      ${accIco("alert", "ui-ico sm")} 数据库仍为 v14 汇总函数，请执行 <code>supabase_upgrade_v54_ai_per_capita_range.sql</code>。
     </div>
-  ` : (d._needs_v53_per_capita ? `
+  ` : ((d._needs_v53_per_capita || d._needs_v54_per_capita_range) ? `
     <div class="panel-card" style="background:#F0FDFA;border-color:#5EEAD4;color:#115E59;font-size:12.5px;padding:9px 13px;">
-      ${accIco("sparkles", "ui-ico sm")} 提示：在 Supabase SQL Editor 执行 <code>supabase_upgrade_v53_ai_per_capita.sql</code> 后，经营利润总表与近 6 个月对比将自动展示「AI 推算人均消费」。
+      ${accIco("sparkles", "ui-ico sm")} 提示：在 Supabase SQL Editor 执行 <code>supabase_upgrade_v54_ai_per_capita_range.sql</code> 后，将启用「自动剔除纯米饭/饮品加单 + 60 分钟同桌续单合并 + 人均消费区间」2.0 算法。
     </div>
   ` : "");
 
   const hasPerCapita = !d._needs_v53_per_capita && s.ai_per_capita !== null && s.ai_per_capita !== undefined;
   const aiPerCapitaVal = hasPerCapita ? Number(s.ai_per_capita || 0) : 0;
+  const aiPerCapitaLowVal = hasPerCapita ? Number(s.ai_per_capita_low ?? aiPerCapitaVal) : 0;
+  const aiPerCapitaHighVal = hasPerCapita ? Number(s.ai_per_capita_high ?? aiPerCapitaVal) : 0;
   const estDinersVal = hasPerCapita ? Number(s.est_diners || 0) : 0;
-  const avgDinersOrderVal = hasPerCapita ? Number(s.avg_diners_per_order || 0) : 0;
+  const estDinersMinVal = hasPerCapita ? Number(s.est_diners_min ?? estDinersVal) : 0;
+  const estDinersMaxVal = hasPerCapita ? Number(s.est_diners_max ?? estDinersVal) : 0;
+  const addonOrdersVal = hasPerCapita ? Number(s.addon_orders || 0) : 0;
+  const mergedOrdersVal = hasPerCapita ? Number(s.merged_orders || 0) : 0;
   const prevPerCapitaVal = hasPerCapita ? Number(s.prev_month_per_capita || 0) : 0;
+  const llmSavedTop = getSavedAiPerCapitaResult(d);
+  const llmAnTop = llmSavedTop && llmSavedTop.analysis ? llmSavedTop.analysis : null;
+
+  const topPcValText = llmAnTop
+    ? formatPerCapitaRange(llmAnTop.per_capita_low, llmAnTop.per_capita_high, llmAnTop.per_capita_mid, true)
+    : (hasPerCapita ? (estDinersMaxVal > 0 ? formatPerCapitaRange(aiPerCapitaLowVal, aiPerCapitaHighVal, aiPerCapitaVal, true) : "-") : "待执行 v54");
+  const topPcSubHtml = llmAnTop
+    ? `大模型推荐 <b>${fmtRub(llmAnTop.per_capita_mid)}/人</b> · 约 ${formatDinersRange(llmAnTop.est_diners_low, llmAnTop.est_diners_high, 0)} 人次 · 剔除约 ${Number(llmAnTop.addon_orders_est || 0)} 加单`
+    : (hasPerCapita
+      ? (estDinersMaxVal > 0
+        ? `中值 <b>${fmtRub(aiPerCapitaVal)}</b> · 约 ${formatDinersRange(estDinersMinVal, estDinersMaxVal, estDinersVal)} 人次${addonOrdersVal > 0 ? ` · 剔除 ${addonOrdersVal} 加单` : ""}${mergedOrdersVal > 0 ? ` · 合 ${mergedOrdersVal} 续单` : ""}${prevPerCapitaVal > 0 ? ` · 上月 ${fmtRub(prevPerCapitaVal)}` : ""}`
+        : "暂无有效订单样本")
+      : "执行 v54 SQL 或点下方「调用 AI 大模型精算」");
 
   const debugNoticeHtml = includeTest ? `
     <div class="profit-debug-notice">
@@ -4432,8 +4681,12 @@ function renderFinanceProfitSummary() {
   const monthHistoryList = Array.isArray(d.monthly_history) ? d.monthly_history : [];
   const monthRows = monthHistoryList.map(m => {
     const mNet = Number(m.net_profit || 0);
-    const mPcCell = m.ai_per_capita !== undefined && m.ai_per_capita !== null && Number(m.est_diners || 0) > 0
-      ? `<strong style="color:#0F766E;">${fmtRub(m.ai_per_capita)}</strong><div style="font-size:11px;color:#786452;">约${Number(m.est_diners)}人 · ${Number(m.avg_diners_per_order || 0)}人/单</div>`
+    const mMin = Number(m.est_diners_min ?? m.est_diners ?? 0);
+    const mMax = Number(m.est_diners_max ?? m.est_diners ?? 0);
+    const mAddon = Number(m.addon_orders || 0);
+    const mHasPc = m.ai_per_capita !== undefined && m.ai_per_capita !== null && mMax > 0;
+    const mPcCell = mHasPc
+      ? `<strong style="color:#0F766E;">${formatPerCapitaRange(m.ai_per_capita_low ?? m.ai_per_capita, m.ai_per_capita_high ?? m.ai_per_capita, m.ai_per_capita, false)}</strong><div style="font-size:11px;color:#786452;">约${formatDinersRange(mMin, mMax, m.est_diners)}人${mAddon > 0 ? ` · 剔${mAddon}加单` : ""}</div>`
       : "-";
     return `
       <tr style="${m.month_key === d.month_key ? "background:#FDF3E1;font-weight:700;" : ""}">
@@ -4461,7 +4714,10 @@ function renderFinanceProfitSummary() {
         const isCurrent = m.month_key === d.month_key;
         const mNetColor = mNet >= 0 ? "#15803D" : "#B91C1C";
         const mMarginColor = mMargin >= 0 ? "#15803D" : "#B91C1C";
-        const mHasPc = m.ai_per_capita !== undefined && m.ai_per_capita !== null && Number(m.est_diners || 0) > 0;
+        const mMin = Number(m.est_diners_min ?? m.est_diners ?? 0);
+        const mMax = Number(m.est_diners_max ?? m.est_diners ?? 0);
+        const mAddon = Number(m.addon_orders || 0);
+        const mHasPc = m.ai_per_capita !== undefined && m.ai_per_capita !== null && mMax > 0;
         return `
           <div class="monthly-compare-card${isCurrent ? " is-current" : ""}">
             <div class="monthly-compare-head">
@@ -4488,8 +4744,8 @@ function renderFinanceProfitSummary() {
               </div>
               <div class="monthly-compare-item">
                 <div class="monthly-compare-lbl">AI 推算人均</div>
-                <div class="monthly-compare-val" style="color:#0F766E;">${mHasPc ? `${fmtRub(m.ai_per_capita)}/人` : "-"}</div>
-                ${mHasPc ? `<div class="monthly-compare-sub">约 ${Number(m.est_diners)} 人次 · ${Number(m.avg_diners_per_order || 0)}人/单</div>` : ""}
+                <div class="monthly-compare-val" style="color:#0F766E;font-size:13px;">${mHasPc ? formatPerCapitaRange(m.ai_per_capita_low ?? m.ai_per_capita, m.ai_per_capita_high ?? m.ai_per_capita, m.ai_per_capita, true) : "-"}</div>
+                ${mHasPc ? `<div class="monthly-compare-sub">约 ${formatDinersRange(mMin, mMax, m.est_diners)} 人次${mAddon > 0 ? ` · 剔${mAddon}加单` : ""}</div>` : ""}
               </div>
               <div class="monthly-compare-item">
                 <div class="monthly-compare-lbl">平均客单价</div>
@@ -4544,9 +4800,9 @@ function renderFinanceProfitSummary() {
       </div>
 
       <div class="profit-kpi-card" style="border-left-color:#0F766E;background:#F9FEFD;">
-        <div class="analytics-kpi-lbl">AI 推算人均消费 <span class="ai-percapita-chip">${accIco("sparkles", "ui-ico sm")} 智能</span></div>
-        <div class="analytics-kpi-val" style="color:#0F766E;">${hasPerCapita ? (estDinersVal > 0 ? `${fmtRub(aiPerCapitaVal)}/人` : "-") : "待执行 v53"}</div>
-        <div class="profit-kpi-sub">${hasPerCapita ? (estDinersVal > 0 ? `推算约 <b>${estDinersVal}</b> 人次（${avgDinersOrderVal}人/单）${prevPerCapitaVal > 0 ? ` · 上月 ${fmtRub(prevPerCapitaVal)}` : ""}` : "暂无有效订单样本") : "执行 v53 SQL 后自动计算"}</div>
+        <div class="analytics-kpi-lbl">AI 推算人均消费 <span class="ai-percapita-chip${llmAnTop ? " is-llm" : ""}">${accIco("sparkles", "ui-ico sm")} ${llmAnTop ? "大模型精算" : "区间推算"}</span></div>
+        <div class="analytics-kpi-val" style="color:#0F766E;font-size:17px;">${topPcValText}</div>
+        <div class="profit-kpi-sub">${topPcSubHtml}</div>
       </div>
 
       <div class="profit-kpi-card" style="border-left-color:#8B5CF6;">
@@ -4727,9 +4983,13 @@ async function pushFinanceReportToWecom(forceTest = false) {
   const head = effectiveIsTest
     ? `🧪 **【调试战报】${d.month_key} 月经营利润快报**（仅发调试群）`
     : `📊 **${d.month_key} 月门店经营利润快报（卢布口径）**`;
-  const aiPcReportPart = Number(s.ai_per_capita || 0) > 0
-    ? ` · AI人均 **${fmtRub(s.ai_per_capita)}/人** (约${Number(s.est_diners || 0)}人次)`
-    : "";
+  const llmSavedRep = getSavedAiPerCapitaResult(d);
+  const llmAnRep = llmSavedRep && llmSavedRep.analysis ? llmSavedRep.analysis : null;
+  const aiPcReportPart = llmAnRep
+    ? ` · AI人均 **${formatPerCapitaRange(llmAnRep.per_capita_low, llmAnRep.per_capita_high, llmAnRep.per_capita_mid, true)}** (大模型精算)`
+    : (Number(s.ai_per_capita || 0) > 0
+      ? ` · AI人均 **${formatPerCapitaRange(s.ai_per_capita_low ?? s.ai_per_capita, s.ai_per_capita_high ?? s.ai_per_capita, s.ai_per_capita, true)}** (约${formatDinersRange(s.est_diners_min ?? s.est_diners, s.est_diners_max ?? s.est_diners, s.est_diners)}人次)`
+      : "");
   const md = [
     head,
     `> 统计区间：${d.start_date} ~ ${d.end_date} · 汇率 1¥ = ${d.month_rate}₽`,
