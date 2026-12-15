@@ -6,7 +6,7 @@
   <title>杨铭宇黄焖鸡 · 商家后台</title>
   <link rel="icon" type="image/png" href="mascot.png" />
   <link rel="apple-touch-icon" href="mascot.png" />
-  <link rel="stylesheet" href="assets/admin.css?v=20261215_06" />
+  <link rel="stylesheet" href="assets/admin.css?v=20261215_07" />
   <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js" integrity="sha384-c9d8RFSL+u3exBOJ4Yp3HUJXS4znl9f+z66d1y54ig+ea249SpqR+w1wyvXz/lk+" crossorigin="anonymous"></script>
 </head>
 <body>
@@ -1763,8 +1763,16 @@
           <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
           <span>标记为「未收款」的订单不计入今日营业额、每日营业额与经营利润总表。</span>
         </div>
+        <div id="eoRubActualWrap" class="edit-order-rub-box" style="display:none;">
+          <div class="edit-field" style="margin-bottom:0;">
+            <label for="eoPaidRub">实收卢布 (₽)（留空按原价统计；线上立减单可填立减后实收）</label>
+            <input id="eoPaidRub" type="number" step="0.01" min="0" placeholder="留空默认按原价统计" />
+          </div>
+          <div id="eoRubPromoChips" class="eo-promo-chips" style="display:none;"></div>
+        </div>
         <div id="eoRmbFieldsWrap" class="edit-order-rmb-box" style="display:none;">
-          <div style="font-size:12px;font-weight:700;color:#047857;margin-bottom:8px;">人民币结算明细（系统将同步记录币种为 CNY）</div>
+          <div style="font-size:12px;font-weight:700;color:#047857;margin-bottom:8px;">人民币结算明细（系统将同步记录币种为 CNY 与折合实收卢布）</div>
+          <div id="eoRmbPromoChips" class="eo-promo-chips" style="display:none;margin-bottom:8px;"></div>
           <div class="resp-grid-2">
             <div class="edit-field" style="margin-bottom:0;">
               <label for="eoFxRate">结算汇率 (1 ¥ = ? ₽)</label>
@@ -1772,9 +1780,10 @@
             </div>
             <div class="edit-field" style="margin-bottom:0;">
               <label for="eoPaidCny">实收人民币 (¥)</label>
-              <input id="eoPaidCny" type="number" step="0.01" min="0" placeholder="按汇率自动换算，可手改" />
+              <input id="eoPaidCny" type="number" step="0.01" min="0" placeholder="按汇率自动换算，可手改" oninput="updateEditOrderRmbEquivHint()" />
             </div>
           </div>
+          <div id="eoRmbEquivRubHint" style="font-size:12px;color:#047857;margin-top:6px;font-weight:700;"></div>
         </div>
       </div>
 
@@ -1782,6 +1791,59 @@
       <div class="modal-actions">
         <button type="button" class="btn btn-gray" onclick="closeEditOrderModal()">取消</button>
         <button type="button" class="btn btn-blue" id="btnSaveEditOrder" onclick="saveEditOrder()">保存修改</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 确认收款弹窗（一键选择实际收款渠道并自动记录线上立减实收金额） -->
+  <div class="modal-bg" id="confirmPaidModal" onclick="if(event.target===this) closeConfirmPaidModal()">
+    <div class="modal-box confirm-paid-modal" style="max-width:500px;">
+      <h3 style="display:flex;align-items:center;gap:7px;">
+        <svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12V8H6a2 2 0 0 1-2-2c0-1.1.9-2 2-2h12v4"/><path d="M4 6v12c0 1.1.9 2 2 2h14v-4"/><path d="M18 12a2 2 0 0 0-2 2c0 1.1.9 2 2 2h4v-4h-4z"/></svg>
+        <span>确认收款 · 选择实际收款渠道</span>
+      </h3>
+      <div id="cpOrderMeta" class="edit-order-meta-bar"></div>
+      <div id="cpPromoHint" class="cp-promo-hint" style="display:none;"></div>
+      <div id="cpModeToggleWrap" class="cp-mode-toggle" style="display:none;">
+        <button type="button" id="cpModePromoBtn" class="cp-mode-btn active" onclick="setConfirmPaidPriceMode('promo')">按立减后实收（推荐）</button>
+        <button type="button" id="cpModeOrigBtn" class="cp-mode-btn" onclick="setConfirmPaidPriceMode('original')">按原价实收</button>
+      </div>
+      <div class="cp-section-label">点击顾客实际付款渠道即可一步入账：</div>
+      <div id="cpChannelGrid" class="cp-channel-grid"></div>
+      <div class="cp-custom-toggle-row">
+        <button type="button" class="cp-custom-toggle-btn" id="cpCustomToggleBtn" onclick="toggleConfirmPaidCustom()">
+          <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>其他渠道 / 自定义实收金额</span>
+        </button>
+      </div>
+      <div id="cpCustomPanel" class="cp-custom-panel" style="display:none;">
+        <div class="resp-grid-2">
+          <div class="edit-field" style="margin-bottom:0;">
+            <label for="cpCustomMethod">收款方式</label>
+            <select id="cpCustomMethod" onchange="onConfirmPaidCustomMethodChange()">
+              <option value="卢布转账">卢布转账 / SBP (₽)</option>
+              <option value="微信">微信支付 (¥)</option>
+              <option value="支付宝">支付宝 (¥)</option>
+              <option value="卢布现金">卢布现金 (₽)</option>
+              <option value="卢布刷卡">卢布刷卡 (₽)</option>
+            </select>
+          </div>
+          <div class="edit-field" style="margin-bottom:0;">
+            <label id="cpCustomAmountLabel" for="cpCustomAmount">实际收到金额 (₽)</label>
+            <input id="cpCustomAmount" type="number" step="0.01" min="0.01" placeholder="输入实收金额" />
+          </div>
+        </div>
+        <div id="cpCustomFxWrap" class="edit-field" style="display:none;margin-top:8px;margin-bottom:0;">
+          <label for="cpCustomFxRate">结算汇率 (1 ¥ = ? ₽)</label>
+          <input id="cpCustomFxRate" type="number" step="0.01" min="0.1" placeholder="如：13.5" />
+        </div>
+        <div style="margin-top:10px;display:flex;justify-content:flex-end;">
+          <button type="button" class="btn btn-blue" id="btnCpCustomSubmit" onclick="submitConfirmPaidCustom()">按此金额确认收款</button>
+        </div>
+      </div>
+      <div id="cpErrorMsg" style="min-height:18px;font-size:12.5px;font-weight:700;color:#B91C1C;margin-top:8px;"></div>
+      <div class="modal-actions" style="margin-top:8px;">
+        <button type="button" class="btn btn-gray" onclick="closeConfirmPaidModal()">取消</button>
       </div>
     </div>
   </div>
@@ -1794,11 +1856,11 @@
   <script src="assets/receipt-template.js?v=20261213_10"></script>
   <script src="assets/feie-wifi-guide.js?v=20261213_07"></script>
   <script src="assets/admin-audio.js?v=20261211_03"></script>
-  <script src="assets/admin-orders.js?v=20261215_06"></script>
+  <script src="assets/admin-orders.js?v=20261215_07"></script>
   <script src="assets/admin-menu-lottery.js?v=20261215_03"></script>
   <script src="assets/admin-members.js?v=20261215_02"></script>
   <script src="assets/admin-xlsx.js?v=20261212_04"></script>
-  <script src="assets/admin-accounting.js?v=20261215_07"></script>
+  <script src="assets/admin-accounting.js?v=20261215_08"></script>
   <script src="assets/admin-operators.js?v=20261215_02"></script>
   <script src="assets/admin-ai.js?v=20261215_01"></script>
   <script src="assets/admin-app.js?v=20261215_03"></script>

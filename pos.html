@@ -18,7 +18,7 @@
     .pos-boot-splash-title{font-size:18px;font-weight:800;letter-spacing:0.06em;color:#4A2511;text-align:center;}
     .pos-boot-splash-hint{font-size:12px;font-weight:600;color:#9A7B64;letter-spacing:0.04em;}
   </style>
-  <link id="posCssLink" rel="stylesheet" href="assets/pos.css?v=20261215_06" />
+  <link id="posCssLink" rel="stylesheet" href="assets/pos.css?v=20261215_07" />
 </head>
 <body class="pos-body">
   <!-- POS 开机迎宾动画（本地缓存秒开，轻触任意处可立即进入收银台） -->
@@ -1675,6 +1675,66 @@
     </div>
   </div>
 
+  <!-- 线上来单确认收款弹窗（一步选收款渠道，自动带入立减后实收金额） -->
+  <div class="pos-modal-mask pos-modal-mask-stacked" id="posConfirmOnlinePaidModal" onclick="if(event.target===this) closePosConfirmOnlinePaidModal()">
+    <div class="pos-modal-box modal-sm pos-cp-box">
+      <div class="pos-modal-head">
+        <h3 style="display:flex;align-items:center;gap:8px;">
+          <svg class="pos-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12V8H6a2 2 0 0 1-2-2c0-1.1.9-2 2-2h12v4"/><path d="M4 6v12c0 1.1.9 2 2 2h14v-4"/><path d="M18 12a2 2 0 0 0-2 2c0 1.1.9 2 2 2h4v-4h-4z"/></svg>
+          <span>确认收款 · 选择实际渠道</span>
+        </h3>
+        <button type="button" class="pos-modal-close" aria-label="关闭" onclick="closePosConfirmOnlinePaidModal()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="pos-modal-body">
+        <div id="posCpOrderMeta" class="pos-cp-meta"></div>
+        <div id="posCpPromoHint" class="pos-cp-promo-hint" style="display:none;"></div>
+        <div id="posCpModeToggleWrap" class="pos-cp-mode-toggle" style="display:none;">
+          <button type="button" id="posCpModePromoBtn" class="pos-cp-mode-btn active" onclick="setPosConfirmPaidPriceMode('promo')">按立减后实收（推荐）</button>
+          <button type="button" id="posCpModeOrigBtn" class="pos-cp-mode-btn" onclick="setPosConfirmPaidPriceMode('original')">按原价实收</button>
+        </div>
+        <div class="pos-cp-section-label">轻点实际收款渠道即刻入账并自动出票：</div>
+        <div id="posCpChannelGrid" class="pos-cp-channel-grid"></div>
+        <div class="pos-cp-custom-toggle-row">
+          <button type="button" class="pos-cp-custom-toggle-btn" id="posCpCustomToggleBtn" onclick="togglePosConfirmPaidCustom()">
+            <svg class="pos-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>其他渠道 / 自定义实收金额</span>
+          </button>
+        </div>
+        <div id="posCpCustomPanel" class="pos-cp-custom-panel" style="display:none;">
+          <div class="form-grid">
+            <div class="form-group" style="margin-bottom:0;">
+              <label for="posCpCustomMethod">收款方式</label>
+              <select id="posCpCustomMethod" class="pos-input" onchange="onPosConfirmPaidCustomMethodChange()">
+                <option value="卢布转账">卢布转账 / SBP (₽)</option>
+                <option value="微信">微信支付 (¥)</option>
+                <option value="支付宝">支付宝 (¥)</option>
+                <option value="卢布现金">卢布现金 (₽)</option>
+                <option value="卢布刷卡">卢布刷卡 (₽)</option>
+              </select>
+            </div>
+            <div class="form-group" style="margin-bottom:0;">
+              <label id="posCpCustomAmountLabel" for="posCpCustomAmount">实际收到卢布 (₽)</label>
+              <input id="posCpCustomAmount" type="number" step="0.01" min="0.01" class="pos-input" placeholder="输入实收金额" />
+            </div>
+          </div>
+          <div id="posCpCustomFxWrap" class="form-group" style="display:none;margin-top:8px;margin-bottom:0;">
+            <label for="posCpCustomFxRate">结算汇率 (1 ¥ = ? ₽)</label>
+            <input id="posCpCustomFxRate" type="number" step="0.01" min="0.1" class="pos-input" placeholder="如：13.5" />
+          </div>
+          <div style="margin-top:10px;display:flex;justify-content:flex-end;">
+            <button type="button" class="pos-btn-action pos-btn-green" id="btnPosCpCustomSubmit" onclick="submitPosConfirmOnlinePaidCustom()">按此金额确认收款</button>
+          </div>
+        </div>
+        <div id="posCpErrorMsg" class="pos-cp-error"></div>
+        <div class="modal-foot-actions" style="margin-top:10px;">
+          <button type="button" class="pos-btn-gray" onclick="closePosConfirmOnlinePaidModal()">取消</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 0ms 本地菜单预渲染：在脚本加载与后台离线自检完成前，先行读取本地缓存菜单（含图片与点击兜底）支撑点单 -->
   <script>
     (function () {
@@ -1810,7 +1870,7 @@
   <script defer src="assets/config.js?v=20261212_03"></script>
   <script defer src="assets/receipt-template.js?v=20261213_10"></script>
   <script defer src="assets/feie-wifi-guide.js?v=20261213_07"></script>
-  <script defer src="assets/pos-app.js?v=20261215_06"></script>
+  <script defer src="assets/pos-app.js?v=20261215_07"></script>
   <script>
     (function () {
       var swState = window.__POS_SW_STATE__ = {
