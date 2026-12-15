@@ -10,7 +10,7 @@
   <meta property="og:description" content="正宗黄焖鸡米饭（莫斯科西南地铁站8号出口），支持中俄双语点单、提前下单自提与速递！" />
   <meta property="og:image" content="mascot.png" />
   <meta property="og:type" content="website" />
-  <link rel="stylesheet" href="assets/customer.css?v=20261215_02" />
+  <link rel="stylesheet" href="assets/customer.css?v=20261215_03" />
   <script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js" integrity="sha384-lQXOAyZwHXE55JFyrOMB7nY2Wv+m5ZWNtJcHrd1rceRQXAYNLak8ukN5TjBTcIwz" crossorigin="anonymous"></script>
 </head>
 <body>
@@ -175,27 +175,27 @@
   <!-- 美团风卡片式结账弹窗 -->
   <div class="modal-bg" id="cartModal">
     <div class="modal checkout-sheet" id="modalContent">
-      <div id="checkoutFormBox" style="display:flex;flex-direction:column;height:100%;max-height:92vh;">
+      <div id="checkoutFormBox" class="compact-checkout" style="display:flex;flex-direction:column;height:100%;max-height:94vh;">
         <div class="checkout-sheet-head">
           <h2 id="modalTitle">确认订单</h2>
           <button type="button" class="checkout-close-x" onclick="closeModal()">✕</button>
         </div>
 
         <div class="checkout-scroll-body">
-          <!-- 卡片 1：就餐方式大 Tab -->
+          <!-- 卡片 1：就餐方式大 Tab + 自提时间（精简无冗长解释） -->
           <div class="checkout-card checkout-mode-card">
             <div class="mode-tabs" id="diningModeTabs"></div>
-            <div class="checkout-mode-body">
+            <div class="checkout-mode-body" id="checkoutModeBody">
               <div id="tableSelectWrap">
-                <label id="labelTable" style="display:block;font-size:12px;color:#4B5563;font-weight:700;margin-bottom:5px;"></label>
-                <select id="tableSelect" style="width:100%;padding:9px 10px;border:1px solid #E5E7EB;border-radius:9px;font-size:14px;background:#F9FAFB;color:#111827;"></select>
+                <label id="labelTable" style="display:block;font-size:12px;color:#4B5563;font-weight:700;margin-bottom:4px;"></label>
+                <select id="tableSelect" style="width:100%;padding:7px 10px;border:1px solid #E5E7EB;border-radius:9px;font-size:13.5px;background:#F9FAFB;color:#111827;"></select>
               </div>
               <div class="takeaway-tip" id="takeawayHelperBox" style="display:none;margin-top:0;"></div>
             </div>
           </div>
 
-          <!-- 卡片 2：带缩略图菜品清单 + 轻量加购推荐 -->
-          <div class="checkout-card">
+          <!-- 卡片 2：菜品清单 + 单行横滑加购 -->
+          <div class="checkout-card checkout-items-card">
             <div class="checkout-card-title">
               <span id="checkoutOrderCardTitle">已选菜品</span>
               <span class="checkout-mode-pill" id="checkoutModePill"></span>
@@ -205,7 +205,7 @@
           </div>
 
           <!-- 卡片 3：费用拆分 + 折叠优惠券 -->
-          <div class="checkout-card">
+          <div class="checkout-card checkout-fee-card">
             <div id="checkoutFeeBreakdown"></div>
             <div class="checkout-coupon-trigger" onclick="toggleCouponDrawer()">
               <span id="labelCoupon"></span>
@@ -214,37 +214,41 @@
             <div id="couponInputWrap" class="checkout-coupon-panel" style="display:none;">
               <div id="checkoutMemberCouponsSlot"></div>
               <div class="nick-row">
-                <input type="text" id="couponCodeInput" maxlength="40" style="padding:9px 10px;border:1px solid #E5E7EB;border-radius:9px;font-size:13.5px;background:#F9FAFB;font-family:monospace;text-transform:uppercase;" onkeydown="if(event.key==='Enter'){ event.preventDefault(); toggleCheckoutCoupon(); }" />
+                <input type="text" id="couponCodeInput" maxlength="40" style="padding:8px 10px;border:1px solid #E5E7EB;border-radius:9px;font-size:13px;background:#F9FAFB;font-family:monospace;text-transform:uppercase;" onkeydown="if(event.key==='Enter'){ event.preventDefault(); toggleCheckoutCoupon(); }" />
                 <button type="button" class="btn-mini" id="btnApplyCoupon" onclick="toggleCheckoutCoupon()"></button>
               </div>
-              <div id="couponPreviewMsg" style="font-size:12px;font-weight:700;margin-top:5px;"></div>
+              <div id="couponPreviewMsg" style="font-size:11.5px;font-weight:700;margin-top:4px;"></div>
             </div>
           </div>
 
-          <!-- 卡片 3.5：会员余额在线支付（第二期） -->
+          <!-- 卡片 3.5：会员余额在线支付（已并入支付方式页） -->
           <div class="checkout-card" id="checkoutMemberBalanceBox" style="display:none;"></div>
 
-          <!-- 卡片 4：取餐昵称/会员身份、电话与备注 -->
-          <div class="checkout-card">
-            <div class="field" id="nickFieldBox" style="margin-top:0;">
-              <label id="labelNick"></label>
-              <div class="nick-row">
+          <!-- 卡片 4：紧凑两列昵称/会员 + 电话，单行备注 -->
+          <div class="checkout-card checkout-contact-card">
+            <div class="checkout-contact-grid">
+              <div class="field checkout-field-nick" id="nickFieldBox" style="margin-top:0;">
+                <div class="checkout-field-head">
+                  <label id="labelNick"></label>
+                  <button type="button" class="btn-mini checkout-rand-btn" id="btnRandomNick" onclick="fillRandomNick()"></button>
+                </div>
                 <input type="text" id="nickInput" maxlength="20" />
-                <button type="button" class="btn-mini" id="btnRandomNick" onclick="fillRandomNick()"></button>
+                <div class="hint-text" id="nickHint" style="display:none;"></div>
               </div>
-              <div class="hint-text" id="nickHint"></div>
-            </div>
-            <div class="field" id="memberCheckoutIdentityBox" style="margin-top:0;display:none;"></div>
+              <div class="field checkout-field-member" id="memberCheckoutIdentityBox" style="margin-top:0;display:none;"></div>
 
-            <div class="field" id="phoneFieldBox">
-              <label id="labelPhone"></label>
-              <input type="tel" id="phoneInput" maxlength="25" inputmode="tel" />
-              <div class="hint-text" id="phoneHint"></div>
+              <div class="field checkout-field-phone" id="phoneFieldBox" style="margin-top:0;">
+                <div class="checkout-field-head">
+                  <label id="labelPhone"></label>
+                </div>
+                <input type="tel" id="phoneInput" maxlength="25" inputmode="tel" />
+                <div class="hint-text" id="phoneHint" style="display:none;"></div>
+              </div>
             </div>
 
-            <div class="field">
+            <div class="field checkout-field-note">
               <label id="labelNote"></label>
-              <textarea id="noteInput" rows="2"></textarea>
+              <textarea id="noteInput" rows="1"></textarea>
             </div>
           </div>
         </div>
@@ -390,10 +394,10 @@
   </div>
 
   <script src="assets/config.js?v=20261212_03"></script>
-  <script src="assets/customer-i18n.js?v=20261215_04"></script>
-  <script src="assets/customer-payment.js?v=20261215_02"></script>
+  <script src="assets/customer-i18n.js?v=20261215_05"></script>
+  <script src="assets/customer-payment.js?v=20261215_03"></script>
   <script src="assets/customer-lottery.js?v=20261215_02"></script>
   <script src="assets/member-portal.js?v=20261215_02"></script>
-  <script src="assets/customer-app.js?v=20261215_04"></script>
+  <script src="assets/customer-app.js?v=20261215_05"></script>
 </body>
 </html>
