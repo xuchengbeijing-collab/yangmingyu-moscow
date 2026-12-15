@@ -346,6 +346,7 @@ function switchFinanceSubTab(sub) {
   });
 
   initFinanceDefaultsOnce();
+  updateAiRateBadge();
   if (typeof updateAdminDebugUI === "function") updateAdminDebugUI();
   checkAccountingRetentionStatus(false);
   loadFinanceRates().then(() => {
@@ -359,6 +360,7 @@ function switchFinanceSubTab(sub) {
     } else if (sub === "profit") {
       loadFinanceProfitSummary();
     }
+    updateAiRateBadge();
   });
 }
 
@@ -402,21 +404,50 @@ async function loadFinanceRates() {
   updateAiRateBadge();
 }
 
+function getActiveFinanceRateMonthKey() {
+  const curMonth = getMoscowNowParts().month;
+  if (currentFinanceSubTab === "profit") {
+    const pm = String(document.getElementById("profitMonthPicker")?.value || "").trim();
+    if (/^\d{4}-\d{2}$/.test(pm)) return pm;
+    if (latestFinanceSummary && /^\d{4}-\d{2}$/.test(String(latestFinanceSummary.month_key || ""))) {
+      return String(latestFinanceSummary.month_key);
+    }
+    return curMonth;
+  }
+  if (currentFinanceSubTab === "income") {
+    const im = String(document.getElementById("incomeMonthFilter")?.value || "").trim();
+    if (/^\d{4}-\d{2}$/.test(im)) return im;
+    return curMonth;
+  }
+  if (currentFinanceSubTab === "ledger") {
+    const lm = String(document.getElementById("ledgerMonthFilter")?.value || "").trim();
+    if (/^\d{4}-\d{2}$/.test(lm)) return lm;
+    return curMonth;
+  }
+  const d = (document.getElementById("accDefaultDateInput")?.value || getMoscowNowParts().date).trim();
+  const am = d.slice(0, 7);
+  return /^\d{4}-\d{2}$/.test(am) ? am : curMonth;
+}
+
 function updateAiRateBadge() {
   const badge = document.getElementById("accAiRateBadge");
   if (!badge) return;
-  const d = (document.getElementById("accDefaultDateInput")?.value || getMoscowNowParts().date).trim();
-  const m = d.slice(0, 7);
-  const rate = getRateForDate(d);
+  const m = getActiveFinanceRateMonthKey();
+  const rate = getRateForDate(`${m}-01`);
   const isCustom = financeMonthlyRates.has(m);
-  badge.innerHTML = `<span style="white-space:nowrap;">${escHtml(m)} 汇率：<b>1 ¥ = ${rate} ₽</b></span> ${isCustom ? '<span style="color:#15803D;font-weight:700;white-space:nowrap;">(本月专属)</span>' : '<span style="color:#64748b;white-space:nowrap;">(默认汇率)</span>'}`;
+  const curMonth = getMoscowNowParts().month;
+  const customLabel = m === curMonth ? "(本月专属)" : "(该月专属)";
+  badge.innerHTML = `<span style="white-space:nowrap;">${escHtml(m)} 汇率：<b>1 ¥ = ${rate} ₽</b></span> ${isCustom ? `<span style="color:#15803D;font-weight:700;white-space:nowrap;">${customLabel}</span>` : '<span style="color:#64748b;white-space:nowrap;">(默认汇率)</span>'}`;
+  const btn = document.getElementById("btnQuickSetMonthRate");
+  if (btn) {
+    btn.innerHTML = `${accIco("exchange", "ui-ico sm")} 设置 ${escHtml(m)} 汇率`;
+  }
 }
 
 async function quickSetMonthRateFromAiBar() {
   if (typeof requirePerm === "function" && !requirePerm("accounting_manage_rates")) return;
-  const d = (document.getElementById("accDefaultDateInput")?.value || getMoscowNowParts().date).trim();
-  const m = d.slice(0, 7);
-  const cur = getRateForDate(d);
+  const m = getActiveFinanceRateMonthKey();
+  const cur = getRateForDate(`${m}-01`);
   const valStr = prompt(`设置 ${m} 月人民币→卢布汇率（1 ¥ 兑换多少 ₽）：\n保存后会自动重算 ${m} 月所有未锁定的 CNY 账目。`, String(cur));
   if (valStr === null) return;
   const val = parseFloat(valStr);
@@ -2561,6 +2592,7 @@ async function loadAccountingLedger() {
   listEl.innerHTML = `<div style="padding:14px;color:#786452;font-size:13px;">正在加载收支流水...</div>`;
 
   const monthVal = (document.getElementById("ledgerMonthFilter")?.value || "").trim();
+  updateAiRateBadge();
   const typeVal = document.getElementById("ledgerTypeFilter")?.value || "all";
   const curVal = document.getElementById("ledgerCurrencyFilter")?.value || "all";
 
@@ -3385,6 +3417,7 @@ async function loadFinanceDailyIncome(monthOverride) {
     : String(picker ? picker.value : "").trim();
   const isMonthMode = /^\d{4}-\d{2}$/.test(monthVal);
   syncIncomeRangePills(isMonthMode ? monthVal : "");
+  updateAiRateBadge();
 
   tbody.innerHTML = "<tr><td colspan='11' style='color:#786452;text-align:center;padding:20px;'>正在加载每日收入数据...</td></tr>";
   if (tfoot) tfoot.innerHTML = "";
@@ -3870,6 +3903,7 @@ function hydrateLegacyFinanceSummary(data, includeTest) {
   if (s.addon_orders === undefined) s.addon_orders = 0;
   if (s.addon_orders_pct === undefined) s.addon_orders_pct = 0;
   if (s.merged_orders === undefined) s.merged_orders = 0;
+  if (s.recorded_diners_orders === undefined) s.recorded_diners_orders = 0;
   if (s.avg_diners_per_order === undefined) s.avg_diners_per_order = null;
   if (s.avg_daily_revenue === undefined) s.avg_daily_revenue = activeDays > 0 ? Math.round(totInc / activeDays) : 0;
   if (s.avg_daily_orders === undefined) s.avg_daily_orders = activeDays > 0 ? Number((sysOrd / activeDays).toFixed(1)) : 0;
@@ -3923,6 +3957,7 @@ async function loadFinanceProfitSummary(monthOverride) {
   const picker = document.getElementById("profitMonthPicker");
   if (!bodyEl) return;
   if (monthOverride && picker) picker.value = monthOverride;
+  updateAiRateBadge();
   const monthKey = (picker?.value || getMoscowNowParts().month).trim();
   const includeTest = isAccTestModeOn();
   bodyEl.innerHTML = `<div class="panel-card" style="color:#786452;">正在汇总 ${escHtml(monthKey)} 月经营利润、客单价与支出占比${includeTest ? "（调试模式·含调试数据）" : ""}...</div>`;
@@ -3965,11 +4000,7 @@ async function loadFinanceProfitSummary(monthOverride) {
 }
 
 async function applyProfitMonthRateFromBar() {
-  if (!latestFinanceSummary) return;
-  const m = latestFinanceSummary.month_key;
-  const val = parseFloat(document.getElementById("profitMonthRateInput")?.value || "0");
-  if (!val || val <= 0) { alert("请输入大于 0 的汇率"); return; }
-  await saveMonthlyAccountingRate(m, val, true);
+  return await quickSetMonthRateFromAiBar();
 }
 
 function renderExpenseBreakdownCard(rows, totalExpRub, totalIncRub, includeTest) {
@@ -4564,6 +4595,7 @@ function renderAovAnalysisCard(d) {
   const addonOrders = hasPerCapita ? Number(aov.addon_orders ?? s.addon_orders ?? 0) : 0;
   const addonOrdersPct = hasPerCapita ? Number(aov.addon_orders_pct ?? s.addon_orders_pct ?? 0) : 0;
   const mergedOrders = hasPerCapita ? Number(aov.merged_orders ?? s.merged_orders ?? 0) : 0;
+  const recordedDinersOrders = hasPerCapita ? Number(aov.recorded_diners_orders ?? s.recorded_diners_orders ?? 0) : 0;
   const avgDinersPerOrder = hasPerCapita ? Number(aov.avg_diners_per_order ?? s.avg_diners_per_order ?? 0) : 0;
   const multiDinerOrders = hasPerCapita ? Number(aov.multi_diner_orders || 0) : 0;
   const multiDinerPct = hasPerCapita ? Number(aov.multi_diner_pct || 0) : 0;
@@ -4692,7 +4724,7 @@ function renderAovAnalysisCard(d) {
         <div>
           <h3 style="margin:0;">${accIco("receipt")} AI 推算人均消费 & 客单价分析</h3>
           <div style="font-size:12px;color:#786452;margin-top:2px;">
-            有效单数 ${totalOrders} 单${hasPerCapita && estDinersMax > 0 ? ` · 推算就餐 <b>${dinersRangeLabel} 人次</b>（均 <b>${avgDinersPerOrder} 人/单</b>）` : ""}${addonOrders > 0 ? ` · 剔除加单 <b>${addonOrders} 笔</b>` : ""}${mergedOrders > 0 ? ` · 合并续单 <b>${mergedOrders} 笔</b>` : ""}${sampleOrders > 0 && sampleOrders < totalOrders ? ` · 明细样本 ${sampleOrders} 笔` : ""}
+            有效单数 ${totalOrders} 单${hasPerCapita && estDinersMax > 0 ? ` · 就餐 <b>${dinersRangeLabel} 人次</b>（均 <b>${avgDinersPerOrder} 人/单</b>）` : ""}${recordedDinersOrders > 0 ? ` · <span style="color:#0F766E;font-weight:700;">POS 实录 ${recordedDinersOrders} 单</span>` : ""}${addonOrders > 0 ? ` · 剔除加单 <b>${addonOrders} 笔</b>` : ""}${mergedOrders > 0 ? ` · 合并续单 <b>${mergedOrders} 笔</b>` : ""}${sampleOrders > 0 && sampleOrders < totalOrders ? ` · 明细样本 ${sampleOrders} 笔` : ""}
           </div>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">${pcMomBadge}${momBadge}${llmBtnHtml}</div>
@@ -4703,7 +4735,7 @@ function renderAovAnalysisCard(d) {
       <div class="ai-percapita-note">
         ${accIco("sparkles", "ui-ico sm")}
         <span>
-          <b>智能算法 3.0 推算口径：</b>① <b>自动剔除纯加单</b>——纯米饭、饮品、配菜加料以及 &lt;480₽ 无主菜小菜记 <b>0</b> 新增人次（消费额仍计入总 GMV）；② <b>仅同会员/同手机号合单</b>——60 分钟内续单自动合并，<b>绝不按桌号合并</b>（避免 POS 默认桌号误合）；③ <b>热炒与佐餐凉菜分层</b>——1 锅黄焖 + 1 份凉菜记 1 人，1 锅 + 2 米饭按金额区分大胃王与两人拼桌，也可点右上角调用最强 AI 模型深度复核。
+          <b>人均消费统计口径（POS 实录优先 + 3.0 算法补齐）：</b>① <b>POS 结账实录人数优先</b>——前台收银已强制录入就餐人数（含 0 人加单），系统直接采用实录人数计算，准确度最高；② <b>线上单与历史单自动补齐</b>——未录入人数的订单自动剔除纯米饭/饮品/加料及 &lt;480₽ 无主菜小菜，仅按 60 分钟同会员/同手机号合单（绝不按桌号合单），并按单价分层区分热炒大菜与佐餐凉菜；③ 亦可点右上角调用 AI 大模型深度复核。
         </span>
       </div>
 
@@ -4920,6 +4952,7 @@ function renderFinanceProfitSummary() {
   const estDinersMaxVal = hasPerCapita ? Number(s.est_diners_max ?? estDinersVal) : 0;
   const addonOrdersVal = hasPerCapita ? Number(s.addon_orders || 0) : 0;
   const mergedOrdersVal = hasPerCapita ? Number(s.merged_orders || 0) : 0;
+  const recordedDinersVal = hasPerCapita ? Number(s.recorded_diners_orders ?? d.aov_analysis?.recorded_diners_orders ?? 0) : 0;
   const prevPerCapitaVal = hasPerCapita ? Number(s.prev_month_per_capita || 0) : 0;
   const llmSavedTop = getSavedAiPerCapitaResult(d);
   const llmAnTop = llmSavedTop && llmSavedTop.analysis ? llmSavedTop.analysis : null;
@@ -4928,10 +4961,10 @@ function renderFinanceProfitSummary() {
     ? formatPerCapitaRange(llmAnTop.per_capita_low, llmAnTop.per_capita_high, llmAnTop.per_capita_mid, true)
     : (hasPerCapita ? (estDinersMaxVal > 0 ? formatPerCapitaRange(aiPerCapitaLowVal, aiPerCapitaHighVal, aiPerCapitaVal, true) : "-") : "待执行 v54");
   const topPcSubHtml = llmAnTop
-    ? `大模型推荐 <b>${fmtRub(llmAnTop.per_capita_mid)}/人</b> · 约 ${formatDinersRange(llmAnTop.est_diners_low, llmAnTop.est_diners_high, 0)} 人次 · 剔除约 ${Number(llmAnTop.addon_orders_est || 0)} 加单`
+    ? `大模型推荐 <b>${fmtRub(llmAnTop.per_capita_mid)}/人</b> · 约 ${formatDinersRange(llmAnTop.est_diners_low, llmAnTop.est_diners_high, 0)} 人次${recordedDinersVal > 0 ? ` · 含 POS 实录 ${recordedDinersVal} 单` : ""} · 剔除约 ${Number(llmAnTop.addon_orders_est || 0)} 加单`
     : (hasPerCapita
       ? (estDinersMaxVal > 0
-        ? `中值 <b>${fmtRub(aiPerCapitaVal)}</b> · 约 ${formatDinersRange(estDinersMinVal, estDinersMaxVal, estDinersVal)} 人次${addonOrdersVal > 0 ? ` · 剔除 ${addonOrdersVal} 加单` : ""}${mergedOrdersVal > 0 ? ` · 合 ${mergedOrdersVal} 续单` : ""}${prevPerCapitaVal > 0 ? ` · 上月 ${fmtRub(prevPerCapitaVal)}` : ""}`
+        ? `中值 <b>${fmtRub(aiPerCapitaVal)}</b> · ${formatDinersRange(estDinersMinVal, estDinersMaxVal, estDinersVal)} 人次${recordedDinersVal > 0 ? ` · POS实录 ${recordedDinersVal} 单` : ""}${addonOrdersVal > 0 ? ` · 剔除 ${addonOrdersVal} 加单` : ""}${mergedOrdersVal > 0 ? ` · 合 ${mergedOrdersVal} 续单` : ""}${prevPerCapitaVal > 0 ? ` · 上月 ${fmtRub(prevPerCapitaVal)}` : ""}`
         : "暂无有效订单样本")
       : "执行 v54 SQL 或点下方「调用 AI 大模型精算」");
 
@@ -5041,26 +5074,6 @@ function renderFinanceProfitSummary() {
 
     <!-- 0. 经营利润总表最上方：AI 经营参谋（手动点击，调用最强旗舰模型） -->
     ${renderBusinessAdvisorTopCard(d)}
-
-    <div class="panel-card" style="background:#FFFBF4;border:1.5px solid #E5C9A8;padding:12px 16px;">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-        <div>
-          <strong style="font-size:14.5px;color:#4A3525;">${accIco("exchange")} ${escHtml(d.month_key)} 月折算汇率</strong>
-          <div style="font-size:12px;color:#786452;margin-top:2px;">
-            ${escHtml(d.start_date)} ~ ${escHtml(d.end_date)} ·
-            <b>1 ¥ = ${d.month_rate} ₽</b>（${hasCustomRate ? "本月专属" : "默认汇率"}）
-          </div>
-        </div>
-        ${canRate ? `
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-            <span style="font-size:12.5px;font-weight:700;">1 ¥ =</span>
-            <input id="profitMonthRateInput" type="number" step="0.01" min="0.1" value="${Number(d.month_rate || 12)}" style="width:86px;padding:6px 8px;border:1px solid #DECBB4;border-radius:7px;font-weight:700;" />
-            <span style="font-size:12.5px;font-weight:700;">₽</span>
-            <button type="button" class="btn btn-amber" style="padding:6px 12px;font-size:12.5px;" onclick="applyProfitMonthRateFromBar()">保存并重算本月人民币账目</button>
-          </div>
-        ` : ""}
-      </div>
-    </div>
 
     <!-- 1. 核心经营 7 维 KPI（手机端首卡通栏 + 下方 3 组两列对称） -->
     <div class="profit-kpi-grid">

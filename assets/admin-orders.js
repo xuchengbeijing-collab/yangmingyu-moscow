@@ -401,6 +401,7 @@ function renderOrderCard(o, options = {}) {
       ` : ""}
       <div class="order-meta">
         <span>时间：${timeStr}</span>
+        ${o.diners_count !== null && o.diners_count !== undefined ? `<span class="tag" style="background:#F0FDFA;color:#0F766E;border:1px solid #99F6E4;">就餐：${Number(o.diners_count) === 0 ? "0人(加单)" : `${Number(o.diners_count)}人`}</span>` : ""}
         ${payCurrencyBadge}
         ${isDebugOrd ? `<span class="tag" style="background:#EDE9FE;color:#6D28D9;border:1px solid #C4B5FD;">${pencilIcon('shield', true)} ${typeof isAdminDebugMode === "function" && isAdminDebugMode() ? "调试单（调试视图已计入）" : "调试单（正式模式不计营业额）"}</span>` : ""}
         ${o.nickname ? `<span class="tag">昵称：${escHtml(o.nickname)}</span>` : ""}
@@ -933,6 +934,7 @@ function openEditOrderModal(orderId) {
   const phoneEl = document.getElementById("eoCustomerPhone");
   const spiceEl = document.getElementById("eoSpice");
   const arrivalEl = document.getElementById("eoArrivalTime");
+  const dinersEl = document.getElementById("eoDinersCount");
   const statusEl = document.getElementById("eoStatus");
   const noteEl = document.getElementById("eoNote");
   const paidEl = document.getElementById("eoIsPaid");
@@ -950,6 +952,11 @@ function openEditOrderModal(orderId) {
   if (phoneEl) phoneEl.value = (ord.customer_phone || "").trim() || (phoneMatch ? phoneMatch[1].trim() : "");
   if (spiceEl) spiceEl.value = ord.spice || "";
   if (arrivalEl) arrivalEl.value = ord.arrival_time || "";
+  if (dinersEl) {
+    dinersEl.value = (ord.diners_count !== null && ord.diners_count !== undefined && ord.diners_count !== "")
+      ? String(ord.diners_count)
+      : "";
+  }
   if (statusEl) statusEl.value = ord.status || "new";
   if (noteEl) noteEl.value = ord.note || "";
   if (paidEl) paidEl.value = ord.is_paid ? "true" : "false";
@@ -1098,8 +1105,23 @@ async function saveEditOrder() {
   const customerPhone = (document.getElementById("eoCustomerPhone")?.value || "").trim();
   const spice = (document.getElementById("eoSpice")?.value || "").trim();
   const arrivalTime = (document.getElementById("eoArrivalTime")?.value || "").trim();
+  const dinersRaw = (document.getElementById("eoDinersCount")?.value || "").trim();
   const status = (document.getElementById("eoStatus")?.value || "new").trim();
   const note = (document.getElementById("eoNote")?.value || "").trim();
+
+  let dinersCountVal = null;
+  if (dinersRaw !== "") {
+    if (!/^\d+$/.test(dinersRaw)) {
+      if (errEl) errEl.textContent = "就餐人数请填写 0~50 的整数（0 表示加单不计人数），或留空由系统自动推算";
+      return;
+    }
+    const dn = parseInt(dinersRaw, 10);
+    if (dn < 0 || dn > 50) {
+      if (errEl) errEl.textContent = "就餐人数需在 0~50 之间";
+      return;
+    }
+    dinersCountVal = dn;
+  }
 
   const patch = {
     dining_mode: mode,
@@ -1108,6 +1130,7 @@ async function saveEditOrder() {
     customer_phone: customerPhone,
     spice,
     arrival_time: arrivalTime,
+    diners_count: dinersCountVal,
     status,
     note
   };
