@@ -15,7 +15,11 @@ const ACC_SVG_PATHS = {
   calendar: '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
   card: '<rect x="1" y="4" width="22" height="16" rx="2" ry="2"/><line x1="1" y1="10" x2="23" y2="10"/>',
   download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
-  archive: '<polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/>'
+  archive: '<polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/>',
+  compass: '<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
+  bulb: '<path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>',
+  chevronDown: '<polyline points="6 9 12 15 18 9"/>',
+  chevronUp: '<polyline points="18 15 12 9 6 15"/>'
 };
 
 function accIco(name, cls = "ui-ico") {
@@ -65,6 +69,10 @@ let financeCrossMonthWeekdayCache = new Map();
 let financeAiPerCapitaCache = new Map();
 let financeAiPerCapitaLoadingKey = "";
 let financeAiPerCapitaErrorMap = new Map();
+let financeAiAdvisorCache = new Map();
+let financeAiAdvisorLoadingKey = "";
+let financeAiAdvisorErrorMap = new Map();
+let financeAiAdvisorCollapsed = false;
 let editingAccountingId = null;
 let accCollapsedDraftBatches = new Set();
 let accExpandedLedgerBatches = new Set();
@@ -4143,7 +4151,266 @@ function renderCategoryBreakdownCard(title, rows, totalRub, pctField, colorOffse
   `;
 }
 
-const AI_PER_CAPITA_STORAGE_KEY = "cod8_ai_per_capita_audit_v1";
+const AI_PER_CAPITA_STORAGE_KEY = "cod8_ai_per_capita_audit_v2";
+const AI_BUSINESS_ADVISOR_STORAGE_KEY = "cod8_ai_business_advisor_v1";
+
+function getAiBusinessAdvisorCacheKey(d) {
+  if (!d || typeof d !== "object") return "";
+  const s = d.summary || {};
+  const incTest = isAccTestModeOn() ? 1 : 0;
+  const inc = Math.round(Number(s.total_income_rub || 0));
+  const exp = Math.round(Number(s.total_expense_rub || 0));
+  const ord = Number(s.system_orders || 0);
+  return `${d.month_key || ""}|${inc}|${exp}|${ord}|${incTest}`;
+}
+
+function getSavedAiBusinessAdvisorResult(d) {
+  const key = getAiBusinessAdvisorCacheKey(d);
+  if (!key) return null;
+  if (financeAiAdvisorCache.has(key)) return financeAiAdvisorCache.get(key);
+  try {
+    const raw = localStorage.getItem(AI_BUSINESS_ADVISOR_STORAGE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw);
+    if (map && typeof map === "object" && map[key]) {
+      financeAiAdvisorCache.set(key, map[key]);
+      return map[key];
+    }
+  } catch (e) {
+    console.warn("读取 AI 经营参谋缓存失败:", e);
+  }
+  return null;
+}
+
+function saveAiBusinessAdvisorResult(key, payload) {
+  if (!key || !payload) return;
+  financeAiAdvisorCache.set(key, payload);
+  try {
+    let map = {};
+    const raw = localStorage.getItem(AI_BUSINESS_ADVISOR_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") map = parsed;
+    }
+    map[key] = payload;
+    const keys = Object.keys(map);
+    if (keys.length > 10) {
+      keys.sort((a, b) => Number(map[a]?.saved_at || 0) - Number(map[b]?.saved_at || 0));
+      keys.slice(0, keys.length - 10).forEach(k => { delete map[k]; });
+    }
+    localStorage.setItem(AI_BUSINESS_ADVISOR_STORAGE_KEY, JSON.stringify(map));
+  } catch (e) {
+    console.warn("保存 AI 经营参谋缓存失败:", e);
+  }
+}
+
+function toggleAiBusinessAdvisorCollapse() {
+  financeAiAdvisorCollapsed = !financeAiAdvisorCollapsed;
+  renderFinanceProfitSummary();
+}
+
+async function runAiBusinessAdvisor(forceRefresh = false) {
+  if (typeof requirePerm === "function" && !requirePerm("accounting_view_profit")) return;
+  if (!latestFinanceSummary) {
+    alert("请先加载经营利润总表数据");
+    return;
+  }
+  const d = latestFinanceSummary;
+  const cacheKey = getAiBusinessAdvisorCacheKey(d);
+  if (!forceRefresh && getSavedAiBusinessAdvisorResult(d)) {
+    financeAiAdvisorCollapsed = false;
+    renderFinanceProfitSummary();
+    return;
+  }
+  if (financeAiAdvisorLoadingKey === cacheKey) return;
+  financeAiAdvisorLoadingKey = cacheKey;
+  financeAiAdvisorCollapsed = false;
+  financeAiAdvisorErrorMap.delete(cacheKey);
+  renderFinanceProfitSummary();
+
+  try {
+    const res = await authFetch(`${SUPABASE_ORIGIN}/functions/v1/parse-accounting`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "business_advisor",
+        month_key: d.month_key,
+        start_date: d.start_date,
+        end_date: d.end_date,
+        include_test: isAccTestModeOn(),
+        finance_snapshot: {
+          month_key: d.month_key,
+          start_date: d.start_date,
+          end_date: d.end_date,
+          month_rate: d.month_rate,
+          summary: d.summary || {},
+          aov_analysis: d.aov_analysis || {},
+          expense_by_category: Array.isArray(d.expense_by_category) ? d.expense_by_category.slice(0, 12) : [],
+          income_by_category: Array.isArray(d.income_by_category) ? d.income_by_category.slice(0, 10) : [],
+          weekday_stats: Array.isArray(d.weekday_stats) ? d.weekday_stats : [],
+          monthly_history: Array.isArray(d.monthly_history) ? d.monthly_history : []
+        }
+      })
+    });
+    const out = await res.json().catch(() => null);
+    if (!res.ok || !out || out.ok === false || !out.advisor) {
+      const errMsg = (out && (out.error || out.message)) || `AI 经营建议生成失败（HTTP ${res.status}）`;
+      throw new Error(errMsg);
+    }
+    saveAiBusinessAdvisorResult(cacheKey, {
+      ...out,
+      saved_at: Date.now()
+    });
+  } catch (e) {
+    const msg = (e && e.message) || "AI 接口请求失败，请检查「门店与系统 → 系统与 AI」配置或确认已重新部署 parse-accounting 函数";
+    console.warn("AI 经营参谋分析失败:", e);
+    financeAiAdvisorErrorMap.set(cacheKey, msg);
+  } finally {
+    if (financeAiAdvisorLoadingKey === cacheKey) {
+      financeAiAdvisorLoadingKey = "";
+    }
+    renderFinanceProfitSummary();
+  }
+}
+
+function renderBusinessAdvisorTopCard(d) {
+  const s = d.summary || {};
+  const cacheKey = getAiBusinessAdvisorCacheKey(d);
+  const saved = getSavedAiBusinessAdvisorResult(d);
+  const isLoading = financeAiAdvisorLoadingKey === cacheKey;
+  const errMsg = financeAiAdvisorErrorMap.get(cacheKey) || "";
+  const adv = saved && saved.advisor ? saved.advisor : null;
+  const hasAnyData = Number(s.total_income_rub || 0) > 0 || Number(s.total_expense_rub || 0) > 0 || Number(s.system_orders || 0) > 0;
+
+  let scoreBadgeHtml = "";
+  if (adv) {
+    const sc = Number(adv.health_score || 0);
+    const cls = sc >= 80 ? "good" : (sc >= 65 ? "warn" : "high");
+    scoreBadgeHtml = `<span class="ratio-chip ${cls}" style="font-size:12px;">经营健康度 ${sc} 分 · ${escHtml(adv.health_label || "")}</span>`;
+  }
+
+  let bodyHtml = "";
+  if (isLoading) {
+    bodyHtml = `
+      <div class="ai-advisor-loading">
+        ${accIco("sparkles", "ui-ico sm")}
+        <span>正在调度已配置 API 中的最强旗舰模型，深度诊断 ${escHtml(d.month_key)} 月收支、成本、人均与菜品结构（预计 8~25 秒）...</span>
+      </div>
+    `;
+  } else if (errMsg) {
+    bodyHtml = `
+      <div class="ai-llm-audit-err" style="margin-top:10px;margin-bottom:0;">
+        ${accIco("alert", "ui-ico sm")} 经营建议生成失败：${escHtml(errMsg)}
+      </div>
+    `;
+  } else if (adv && !financeAiAdvisorCollapsed) {
+    const secStr = saved.timing_ms?.total ? ` · ${(Number(saved.timing_ms.total) / 1000).toFixed(1)}s` : "";
+    const savedTimeStr = saved.saved_at ? new Date(saved.saved_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) : "";
+    const strengths = Array.isArray(adv.strengths) ? adv.strengths : [];
+    const risks = Array.isArray(adv.risks) ? adv.risks : [];
+    const actions = Array.isArray(adv.actions) ? adv.actions : [];
+
+    const prioLabel = { high: "高优先", medium: "中优先", low: "常规" };
+    const prioCls = { high: "is-high", medium: "is-med", low: "is-low" };
+
+    bodyHtml = `
+      <div class="ai-advisor-body">
+        <div class="ai-advisor-meta-row">
+          <span>旗舰模型：<b>${escHtml(saved.provider || "AI 旗舰模型")}</b>${escHtml(secStr)}</span>
+          ${savedTimeStr ? `<span>· 生成于 ${escHtml(savedTimeStr)}</span>` : ""}
+        </div>
+
+        <div class="ai-advisor-headline">
+          ${accIco("bulb", "ui-ico sm")}
+          <span>${escHtml(adv.headline || "")}</span>
+        </div>
+
+        ${(adv.per_capita_verdict || adv.cost_verdict) ? `
+          <div class="ai-advisor-verdict-grid">
+            ${adv.per_capita_verdict ? `
+              <div class="ai-advisor-verdict-box is-pc">
+                <div class="ai-advisor-verdict-lbl">人均消费与客单价判断</div>
+                <div class="ai-advisor-verdict-txt">${escHtml(adv.per_capita_verdict)}</div>
+              </div>
+            ` : ""}
+            ${adv.cost_verdict ? `
+              <div class="ai-advisor-verdict-box is-cost">
+                <div class="ai-advisor-verdict-lbl">成本结构与利润率诊断</div>
+                <div class="ai-advisor-verdict-txt">${escHtml(adv.cost_verdict)}</div>
+              </div>
+            ` : ""}
+          </div>
+        ` : ""}
+
+        ${(strengths.length || risks.length) ? `
+          <div class="ai-advisor-sw-grid">
+            ${strengths.length ? `
+              <div class="ai-advisor-sw-col is-good">
+                <div class="ai-advisor-sw-title">经营亮点</div>
+                <ul>${strengths.map(x => `<li>${escHtml(x)}</li>`).join("")}</ul>
+              </div>
+            ` : ""}
+            ${risks.length ? `
+              <div class="ai-advisor-sw-col is-risk">
+                <div class="ai-advisor-sw-title">核心风险与短板</div>
+                <ul>${risks.map(x => `<li>${escHtml(x)}</li>`).join("")}</ul>
+              </div>
+            ` : ""}
+          </div>
+        ` : ""}
+
+        ${actions.length ? `
+          <div class="ai-advisor-actions-wrap">
+            <div class="ai-advisor-actions-title">优先落地优化动作（按收益排序）</div>
+            <div class="ai-advisor-actions-list">
+              ${actions.map((a, idx) => `
+                <div class="ai-advisor-action-item">
+                  <div class="ai-advisor-action-head">
+                    <span class="ai-advisor-prio ${prioCls[a.priority] || "is-med"}">${prioLabel[a.priority] || "中优先"}</span>
+                    <span class="ai-advisor-cat">${escHtml(a.category || "经营优化")}</span>
+                    <strong class="ai-advisor-action-name">${idx + 1}. ${escHtml(a.title || "")}</strong>
+                  </div>
+                  ${a.detail ? `<div class="ai-advisor-action-detail">${escHtml(a.detail)}</div>` : ""}
+                  ${a.expected_impact ? `<div class="ai-advisor-action-impact">预期收益：${escHtml(a.expected_impact)}</div>` : ""}
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        ` : ""}
+      </div>
+    `;
+  }
+
+  return `
+    <div class="panel-card ai-advisor-card">
+      <div class="ai-advisor-head">
+        <div class="ai-advisor-head-left">
+          <div class="ai-advisor-title-row">
+            <span class="ai-advisor-title">${accIco("compass", "ui-ico")} AI 经营参谋 · 旗舰模型诊断</span>
+            <span class="ai-advisor-mode-chip">手动触发 · 自动调用最强模型</span>
+            ${scoreBadgeHtml}
+          </div>
+          <div class="ai-advisor-sub">
+            基于 ${escHtml(d.month_key)} 月营收利润、成本占比、人均消费、渠道与菜品销量，研判该提人均、控成本还是拉客流（不自动运行，点击才调用 API）。
+          </div>
+        </div>
+        <div class="ai-advisor-head-actions">
+          ${adv ? `
+            <button type="button" class="btn btn-gray btn-sm" onclick="toggleAiBusinessAdvisorCollapse()">
+              ${accIco(financeAiAdvisorCollapsed ? "chevronDown" : "chevronUp", "ui-ico sm")}
+              <span>${financeAiAdvisorCollapsed ? "展开建议" : "收起"}</span>
+            </button>
+          ` : ""}
+          <button type="button" class="ai-advisor-run-btn" onclick="runAiBusinessAdvisor(true)" ${isLoading || !hasAnyData ? "disabled" : ""}>
+            ${accIco("sparkles", "ui-ico sm")}
+            <span>${isLoading ? "旗舰模型分析中..." : (adv ? "重新生成经营建议" : "点击生成 AI 经营建议")}</span>
+          </button>
+        </div>
+      </div>
+      ${bodyHtml}
+    </div>
+  `;
+}
 
 function formatPerCapitaRange(low, high, mid, withUnit = true) {
   const l = Math.round(Number(low || 0));
@@ -4436,7 +4703,7 @@ function renderAovAnalysisCard(d) {
       <div class="ai-percapita-note">
         ${accIco("sparkles", "ui-ico sm")}
         <span>
-          <b>智能算法 2.0 推算口径：</b>① <b>自动剔除纯加单</b>——仅点米饭、饮品或配菜加料的订单新增人次记 <b>0</b>（金额仍计入总消费额）；② <b>同餐次合单</b>——60 分钟内同会员/同手机号/同线上桌号续单自动合并估算；③ <b>双边界区间</b>——兼顾「1 锅+2 米饭可能是 1 位大胃王或 2 人拼桌」等模糊场景，给出保守~宽松人均区间，也可点右上角直接调用已配置的 AI 大模型复核全月点餐组合。
+          <b>智能算法 3.0 推算口径：</b>① <b>自动剔除纯加单</b>——纯米饭、饮品、配菜加料以及 &lt;480₽ 无主菜小菜记 <b>0</b> 新增人次（消费额仍计入总 GMV）；② <b>仅同会员/同手机号合单</b>——60 分钟内续单自动合并，<b>绝不按桌号合并</b>（避免 POS 默认桌号误合）；③ <b>热炒与佐餐凉菜分层</b>——1 锅黄焖 + 1 份凉菜记 1 人，1 锅 + 2 米饭按金额区分大胃王与两人拼桌，也可点右上角调用最强 AI 模型深度复核。
         </span>
       </div>
 
@@ -4633,13 +4900,14 @@ function renderFinanceProfitSummary() {
   const dbgIncCnt = Number(dbg.debug_income_count || 0);
   const dbgIncRub = Number(dbg.debug_income_rub || 0);
 
+  const needsV55Algo = !d._legacy_v14 && (d._needs_v53_per_capita || d._needs_v54_per_capita_range || String(d.aov_analysis?.per_capita_algo_version || "") !== "3.0");
   const legacyWarnHtml = d._legacy_v14 ? `
     <div class="panel-card" style="background:#FFFBEB;border-color:#F59E0B;color:#92400E;font-size:13px;padding:10px 14px;">
-      ${accIco("alert", "ui-ico sm")} 数据库仍为 v14 汇总函数，请执行 <code>supabase_upgrade_v54_ai_per_capita_range.sql</code>。
+      ${accIco("alert", "ui-ico sm")} 数据库仍为 v14 汇总函数，请执行 <code>supabase_upgrade_v55_ai_per_capita_v3.sql</code>。
     </div>
-  ` : ((d._needs_v53_per_capita || d._needs_v54_per_capita_range) ? `
+  ` : (needsV55Algo ? `
     <div class="panel-card" style="background:#F0FDFA;border-color:#5EEAD4;color:#115E59;font-size:12.5px;padding:9px 13px;">
-      ${accIco("sparkles", "ui-ico sm")} 提示：在 Supabase SQL Editor 执行 <code>supabase_upgrade_v54_ai_per_capita_range.sql</code> 后，将启用「自动剔除纯米饭/饮品加单 + 60 分钟同桌续单合并 + 人均消费区间」2.0 算法。
+      ${accIco("sparkles", "ui-ico sm")} 提示：在 Supabase SQL Editor 执行 <code>supabase_upgrade_v55_ai_per_capita_v3.sql</code> 后，将启用「移除同桌号误合单 + 凉菜/热炒单价分层校准」人均 3.0 算法。
     </div>
   ` : "");
 
@@ -4770,6 +5038,9 @@ function renderFinanceProfitSummary() {
   bodyEl.innerHTML = `
     ${legacyWarnHtml}
     ${debugNoticeHtml}
+
+    <!-- 0. 经营利润总表最上方：AI 经营参谋（手动点击，调用最强旗舰模型） -->
+    ${renderBusinessAdvisorTopCard(d)}
 
     <div class="panel-card" style="background:#FFFBF4;border:1.5px solid #E5C9A8;padding:12px 16px;">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
