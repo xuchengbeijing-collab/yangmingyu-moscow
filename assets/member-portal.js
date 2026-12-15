@@ -388,8 +388,8 @@ async function ackMemberRechargeNotice(txId, openLotteryAfter) {
       console.warn("member_ack_recharge failed:", errMsg);
       if (ackRes.status === 404) {
         alert(lang === "zh"
-          ? "数据库缺少 member_ack_recharge，请在 Supabase SQL Editor 执行 supabase_upgrade_v41_lottery_channels.sql"
-          : `member_ack_recharge: ${errMsg}`);
+          ? "操作暂不可用，请稍后重试"
+          : "Операция временно недоступна, попробуйте позже");
         return;
       }
     }
@@ -778,10 +778,8 @@ async function refreshMemberDashboard(opts = false) {
     const data = await res.json().catch(() => ({}));
     if (res.status === 404) {
       if (!silent) {
-        const msg = data?.code === "42883"
-          ? `数据库函数缺少 pgcrypto 路径（42883），请在 Supabase SQL Editor 执行 supabase_upgrade_v21_fix_member_pgcrypto_search_path.sql`
-          : mt("memSqlNotReady");
-        renderMemberPortal(msg);
+        console.warn("member portal error:", data);
+        renderMemberPortal(mt("memSqlNotReady"));
       }
       return;
     }
@@ -899,9 +897,8 @@ async function submitMemberLogin() {
     const data = await res.json().catch(() => ({}));
     if (res.status === 404) {
       if (errEl) {
-        errEl.textContent = data?.code === "42883"
-          ? `数据库缺少 pgcrypto 路径（42883：${data.message || "gen_random_bytes/crypt"}），请在 Supabase SQL Editor 执行 supabase_upgrade_v21_fix_member_pgcrypto_search_path.sql`
-          : mt("memSqlNotReady");
+        console.warn("member auth error:", data);
+        errEl.textContent = mt("memSqlNotReady");
       }
       return;
     }
@@ -969,8 +966,9 @@ async function submitMemberChangePassword(isForced) {
     });
     const data = await res.json().catch(() => ({}));
     if (res.status === 404 && data?.code === "42883") {
+      console.warn("member password error:", data);
       if (errEl) {
-        errEl.textContent = `数据库缺少 pgcrypto 路径（42883），请在 Supabase SQL Editor 执行 supabase_upgrade_v21_fix_member_pgcrypto_search_path.sql`;
+        errEl.textContent = mt("memSqlNotReady");
       }
       return;
     }

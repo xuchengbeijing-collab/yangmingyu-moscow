@@ -121,6 +121,8 @@ let posCategories = []; // [{ key, label }]
 let currentOrderDinersCount = null; // 本单强制确认的就餐人数（0=加单，1~30=真实人数，null=尚未确认）
 let posDinersModalDraft = null;
 let posDinersEditingFromCheckout = false;
+let posDinersFreshInput = true;
+let posDinersHintTimer = null;
 let isUnifiedPosSyncing = false;
 let posCategoryOrder = [];
 let posPackagingFee = 100;
@@ -1657,7 +1659,7 @@ async function syncPosDeviceWithCloud({
 
       if (res.status === 404) {
         posDeviceCloudRuntime.status = "unmigrated";
-        posDeviceCloudRuntime.errorMessage = "数据库尚未执行 v38 多设备防撞车升级脚本，目前仅在本机保存设备码";
+        posDeviceCloudRuntime.errorMessage = "云端设备同步暂不可用，当前仅在本机保存设备码";
         posDeviceCloudRuntime.lastCheckedAt = Date.now();
         return { ok: false, unmigrated: true };
       }
@@ -2107,7 +2109,7 @@ async function syncPendingOfflineMemberDeducts({ silent = true } = {}) {
       timeoutMs: 12000
     });
     if (res.status === 404) {
-      const errMsg = "数据库尚未执行 v52 离线会员补扣升级脚本，暂无法核销离线会员扣款";
+      const errMsg = "离线会员补扣服务暂不可用，请稍后重试";
       if (!silent) showPosToast(errMsg, "warn", 4600);
       return { ok: false, unmigrated: true, error: errMsg, syncedCount: 0, overdraftCount: 0, overdraftItems: [] };
     }
@@ -4208,7 +4210,7 @@ async function togglePosCategoryIndexVisibility(catKey, val) {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      alert(`批量设置失败：${err.message || "请确认已执行 supabase_upgrade_v44_menu_index_visibility.sql 且当前账号有编辑权限"}`);
+      alert(`批量设置失败：${err.message || "请检查当前账号编辑权限或稍后重试"}`);
       return;
     }
     await bumpPosMenuVersion();
@@ -5667,7 +5669,7 @@ async function posOpenMemberFirstLogin(memberId) {
       body: JSON.stringify({ p_member_id: memberId })
     });
     if (res.status === 404) {
-      return alert("请先在 Supabase SQL Editor 执行 supabase_upgrade_v17_member_accounts.sql");
+      return alert("会员服务暂不可用，请稍后重试");
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) {
@@ -5694,7 +5696,7 @@ async function posToggleMemberOnlinePay(memberId, enable) {
       body: JSON.stringify({ p_member_id: memberId, p_enabled: !!enable })
     });
     if (res.status === 404) {
-      return alert("请先在 Supabase SQL Editor 执行 supabase_upgrade_v17_member_accounts.sql");
+      return alert("会员服务暂不可用，请稍后重试");
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.ok) {
@@ -6443,7 +6445,40 @@ function computeRecheckoutItemDiff(origItems, newCart) {
 
 function formatPosDinersLabel(val) {
   if (!Number.isInteger(val) || val < 0) return "未选择";
-  return val === 0 ? "0 人 (加单/添饭)" : `${val} 人`;
+  return val === 0 ? "0 人（老桌加菜）" : `${val} 人`;
+}
+
+function clearPosDinersHint() {
+  if (posDinersHintTimer) {
+    clearTimeout(posDinersHintTimer);
+    posDinersHintTimer = null;
+  }
+  const hintEl = document.getElementById("posDinersInlineHint");
+  if (hintEl) {
+    hintEl.textContent = "";
+    hintEl.style.display = "none";
+  }
+}
+
+function flashPosDinersHint(msg) {
+  const hintEl = document.getElementById("posDinersInlineHint");
+  const displayEl = document.getElementById("posDinersDisplay");
+  if (posDinersHintTimer) {
+    clearTimeout(posDinersHintTimer);
+    posDinersHintTimer = null;
+  }
+  if (hintEl) {
+    hintEl.textContent = msg;
+    hintEl.style.display = "";
+  }
+  if (displayEl) {
+    displayEl.classList.remove("is-shake");
+    void displayEl.offsetWidth;
+    displayEl.classList.add("is-shake");
+  }
+  posDinersHintTimer = setTimeout(() => {
+    clearPosDinersHint();
+  }, 2200);
 }
 
 function openPosDinersModal(fromCheckout = false) {
@@ -6452,6 +6487,8 @@ function openPosDinersModal(fromCheckout = false) {
   posDinersModalDraft = Number.isInteger(currentOrderDinersCount) && currentOrderDinersCount >= 0
     ? currentOrderDinersCount
     : null;
+  posDinersFreshInput = true;
+  clearPosDinersHint();
 
   const table = getCurrentTableOrModeLabel();
   const modeLabel = currentDiningMode === "外卖" ? "外卖" : `堂食 · ${table}`;
@@ -6462,9 +6499,9 @@ function openPosDinersModal(fromCheckout = false) {
     ctxEl.innerHTML = `<span>${escHtml(modeLabel)}</span><span>·</span><span>共 ${totalQty} 件</span><span>·</span><span>应收 <b>${formatPosAmount(finalPayable)} ₽</b></span>`;
   }
 
-  const inputEl = document.getElementById("posDinersCustomInput");
-  if (inputEl) {
-    inputEl.value = posDinersModalDraft !== null ? String(posDinersModalDraft) : "";
+  const cancelBtn = document.getElementById("btnCancelDinersModal");
+  if (cancelBtn) {
+    cancelBtn.textContent = posDinersEditingFromCheckout ? "取消" : "返回改菜";
   }
 
   updatePosDinersModalUI();
@@ -6473,87 +6510,168 @@ function openPosDinersModal(fromCheckout = false) {
 }
 
 function closePosDinersModal() {
+  clearPosDinersHint();
   const modal = document.getElementById("posDinersModal");
   if (modal) modal.classList.remove("open");
   posDinersEditingFromCheckout = false;
+  posDinersFreshInput = true;
 }
 
 function selectPosDinersCount(val) {
   const n = Math.floor(Number(val));
   if (!Number.isFinite(n) || n < 0 || n > 30) return;
+  clearPosDinersHint();
   posDinersModalDraft = n;
-  const inputEl = document.getElementById("posDinersCustomInput");
-  if (inputEl) inputEl.value = String(n);
+  posDinersFreshInput = n === 0;
   updatePosDinersModalUI();
 }
 
-function stepPosDinersCount(delta) {
-  const cur = posDinersModalDraft === null ? (delta > 0 ? 0 : 2) : posDinersModalDraft;
-  const next = Math.max(0, Math.min(30, cur + delta));
-  selectPosDinersCount(next);
+function togglePosDinersAddon() {
+  clearPosDinersHint();
+  if (posDinersModalDraft === 0) {
+    posDinersModalDraft = null;
+    posDinersFreshInput = true;
+  } else {
+    posDinersModalDraft = 0;
+    posDinersFreshInput = true;
+  }
+  updatePosDinersModalUI();
 }
 
-function onPosDinersCustomInput(raw) {
-  const s = String(raw || "").trim();
-  if (s === "") {
-    posDinersModalDraft = null;
+function inputPosDinersDigit(rawDigit) {
+  const digit = Math.floor(Number(rawDigit));
+  if (!Number.isFinite(digit) || digit < 0 || digit > 9) return;
+  clearPosDinersHint();
+
+  if (digit === 0) {
+    if (!posDinersFreshInput && posDinersModalDraft !== null && posDinersModalDraft >= 1 && posDinersModalDraft <= 3) {
+      posDinersModalDraft = posDinersModalDraft * 10;
+    } else if (posDinersFreshInput || posDinersModalDraft === null || posDinersModalDraft === 0) {
+      posDinersModalDraft = 0;
+      posDinersFreshInput = true;
+    } else {
+      flashPosDinersHint("最多支持 30 人，如需重输请点清空");
+      return;
+    }
     updatePosDinersModalUI();
     return;
   }
-  const n = parseInt(s, 10);
-  if (!Number.isFinite(n) || n < 0) {
-    posDinersModalDraft = null;
+
+  if (posDinersFreshInput || posDinersModalDraft === null || posDinersModalDraft === 0) {
+    posDinersModalDraft = digit;
+    posDinersFreshInput = false;
   } else {
-    posDinersModalDraft = Math.min(30, n);
+    const candidate = posDinersModalDraft * 10 + digit;
+    if (candidate <= 30) {
+      posDinersModalDraft = candidate;
+    } else if (posDinersModalDraft >= 3 && posDinersModalDraft <= 9) {
+      // 单键快速改数：例如误按 4 想改 5，直接再按 5 即可切换为 5 人
+      posDinersModalDraft = digit;
+      posDinersFreshInput = false;
+    } else {
+      flashPosDinersHint("最多支持 30 人，按退格或清空可重输");
+      return;
+    }
   }
+  updatePosDinersModalUI();
+}
+
+function backspacePosDinersCount() {
+  clearPosDinersHint();
+  if (posDinersModalDraft === null || posDinersModalDraft === 0) {
+    posDinersModalDraft = null;
+    posDinersFreshInput = true;
+  } else if (posDinersModalDraft >= 10) {
+    posDinersModalDraft = Math.floor(posDinersModalDraft / 10);
+    posDinersFreshInput = false;
+  } else {
+    posDinersModalDraft = null;
+    posDinersFreshInput = true;
+  }
+  updatePosDinersModalUI();
+}
+
+function clearPosDinersCount() {
+  clearPosDinersHint();
+  posDinersModalDraft = null;
+  posDinersFreshInput = true;
   updatePosDinersModalUI();
 }
 
 function updatePosDinersModalUI() {
   const draft = posDinersModalDraft;
-  document.querySelectorAll("#posDinersQuickGrid .pos-diner-card").forEach(btn => {
-    const v = Number(btn.dataset.diners);
-    btn.classList.toggle("selected", draft !== null && draft === v);
-  });
+  const isAddon = draft === 0;
+  const displayEl = document.getElementById("posDinersDisplay");
+  const mainEl = document.getElementById("posDinersDisplayMain");
+  const metaEl = document.getElementById("posDinersDisplayMeta");
+  const keypadEl = document.getElementById("posDinersKeypad");
   const addonBtn = document.getElementById("btnPosDinersAddon");
-  if (addonBtn) {
-    addonBtn.classList.toggle("selected", draft === 0);
-  }
-
-  const previewEl = document.getElementById("posDinersPreviewBar");
+  const addonTagEl = document.getElementById("posDinersAddonTag");
+  const addonSubEl = document.getElementById("posDinersAddonSub");
   const confirmBtn = document.getElementById("btnConfirmDinersNext");
   const { finalPayable } = computeCartTotals();
 
-  if (previewEl) {
-    previewEl.classList.remove("is-ready", "is-addon");
+  if (keypadEl) {
+    keypadEl.classList.toggle("is-addon-active", isAddon);
+  }
+
+  document.querySelectorAll("#posDinersKeypad .pos-diner-key[data-digit]").forEach(btn => {
+    const d = Number(btn.dataset.digit);
+    const active = draft !== null && draft >= 1 && draft <= 9 && draft === d;
+    btn.classList.toggle("is-active", active);
+  });
+
+  if (addonBtn) {
+    addonBtn.classList.toggle("selected", isAddon);
+    addonBtn.setAttribute("aria-checked", isAddon ? "true" : "false");
+  }
+  if (addonTagEl) {
+    addonTagEl.textContent = isAddon ? "已开启 · 再点取消" : "0 人 · 不计人次";
+  }
+  if (addonSubEl) {
+    addonSubEl.textContent = isAddon
+      ? "本单不计新增人次，再次点击可取消，或直接按数字改人数"
+      : "加单 / 添饭 / 纯饮品 · 消费额照常计入人均";
+  }
+
+  if (displayEl && mainEl && metaEl) {
+    displayEl.classList.remove("is-empty", "is-filled", "is-addon");
     if (draft === null) {
-      previewEl.textContent = "请点选本单实际就餐人数，以便后台精准统计人均消费";
+      displayEl.classList.add("is-empty");
+      mainEl.innerHTML = `<span class="pos-diners-val is-empty">—</span><span class="pos-diners-unit">人就餐</span>`;
+      metaEl.textContent = "支持 1 ~ 30 人";
     } else if (draft === 0) {
-      previewEl.classList.add("is-addon");
-      previewEl.innerHTML = "已标记为 <b>0 人（加单/添饭）</b>：本单不增加新就餐人次，金额计入当日消费总额核算人均";
+      displayEl.classList.add("is-addon");
+      mainEl.innerHTML = `<span class="pos-diners-val is-addon">老桌加菜</span><span class="pos-diners-unit">0 人</span>`;
+      metaEl.textContent = "不计新增人次";
     } else {
+      displayEl.classList.add("is-filled");
+      mainEl.innerHTML = `<span class="pos-diners-val">${draft}</span><span class="pos-diners-unit">人就餐</span>`;
       const pc = finalPayable > 0 ? Math.round(finalPayable / draft) : 0;
-      previewEl.classList.add("is-ready");
-      previewEl.innerHTML = `已选 <b>${draft} 人就餐</b>${pc > 0 ? ` · 本单折合人均约 <b>${pc} ₽/人</b>` : ""}`;
+      metaEl.textContent = pc > 0 ? `折合人均约 ${pc} ₽` : "支持 1 ~ 30 人";
     }
   }
 
   if (confirmBtn) {
     const valid = Number.isInteger(draft) && draft >= 0 && draft <= 30;
     confirmBtn.disabled = !valid;
+    confirmBtn.classList.toggle("is-addon-confirm", valid && draft === 0);
+    const arrowSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`;
     if (!valid) {
-      confirmBtn.innerHTML = "<span>请先选择就餐人数</span>";
+      confirmBtn.innerHTML = "<span>请先输入人数</span>";
     } else if (posDinersEditingFromCheckout) {
-      confirmBtn.innerHTML = `<span>确认修改为 ${escHtml(formatPosDinersLabel(draft))}</span>`;
+      confirmBtn.innerHTML = `<span>保存为 ${draft === 0 ? "老桌加菜" : `${draft} 人`}</span>`;
+    } else if (draft === 0) {
+      confirmBtn.innerHTML = `<span>确认老桌加菜 · 去结账</span>${arrowSvg}`;
     } else {
-      confirmBtn.innerHTML = `<span>确认 ${draft === 0 ? "0人(加单)" : `${draft}人`}，去结账收款 →</span>`;
+      confirmBtn.innerHTML = `<span>确认 ${draft} 人 · 去结账</span>${arrowSvg}`;
     }
   }
 }
 
 function confirmPosDinersAndProceed() {
   if (!Number.isInteger(posDinersModalDraft) || posDinersModalDraft < 0 || posDinersModalDraft > 30) {
-    showPosToast("请先选择或输入本单就餐人数（加单可点 0 人）", "warn");
+    flashPosDinersHint("请先按数字键输入人数，或选择老桌中途加菜");
     return;
   }
   currentOrderDinersCount = posDinersModalDraft;
@@ -6571,6 +6689,31 @@ function confirmPosDinersAndProceed() {
 function editDinersFromCheckout() {
   openPosDinersModal(true);
 }
+
+// 实体键盘快捷支持（仅当就餐人数弹窗打开时生效）
+document.addEventListener("keydown", function (e) {
+  const modal = document.getElementById("posDinersModal");
+  if (!modal || !modal.classList.contains("open")) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  if (e.key >= "0" && e.key <= "9") {
+    e.preventDefault();
+    inputPosDinersDigit(Number(e.key));
+  } else if (e.key === "Backspace") {
+    e.preventDefault();
+    backspacePosDinersCount();
+  } else if (e.key === "Delete" || e.key === "c" || e.key === "C") {
+    e.preventDefault();
+    clearPosDinersCount();
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    confirmPosDinersAndProceed();
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    closePosDinersModal();
+  }
+});
 
 function openCheckoutModal(options = {}) {
   if (!currentCart.length) return showPosToast("请先点单再进行结账", "warn");
@@ -7470,7 +7613,7 @@ async function callMemberDeductRPC(memberId, amount, orderNo) {
         })
       });
       if (res.status === 404) {
-        alert("请先在 Supabase SQL Editor 执行 supabase_upgrade_v17_member_accounts.sql");
+        alert("会员服务暂不可用，请稍后重试");
         return false;
       }
       data = await res.json().catch(() => ({}));
@@ -8013,7 +8156,7 @@ async function executeCheckoutOrder() {
       const upData = await upRes.json().catch(() => ({}));
       if (!upRes.ok || (upData && upData.ok === false)) {
         const errMsg = (upData && (upData.message || upData.error)) || `HTTP ${upRes.status}`;
-        alert(`云端反结账原子更新失败（已回滚）：${errMsg}\n\n请检查网络或确认已执行最新 v45 SQL 升级脚本。`);
+        alert(`云端反结账更新失败（已回滚）：${errMsg}\n\n请检查网络连接后重试。`);
         return;
       }
       orderRecord.synced_at = new Date().toISOString();
@@ -8373,7 +8516,7 @@ async function syncPendingOrders({ isManual = true, triggerSource = "manual" } =
       const res = await authFetch(`${SUPABASE_URL}/rpc/pos_batch_upload_orders`, reqOpts);
 
       if (res.status === 404) {
-        throw new Error("请先在 Supabase SQL Editor 执行 supabase_upgrade_v12_pos.sql 后再上传订单");
+        throw new Error("云端订单上传服务暂不可用，请稍后重试");
       }
 
       const data = await res.json().catch(() => ({}));
@@ -10725,7 +10868,7 @@ function renderPosDeviceBindPanel() {
     statusText = "设备码冲突待处理";
   } else if (posDeviceCloudRuntime.status === "unmigrated") {
     statusClass = "is-warn";
-    statusText = "等待执行 v38 建表脚本";
+    statusText = "暂未云端绑定";
   } else if (meta.cloud_bound || posDeviceCloudRuntime.status === "bound") {
     statusClass = "is-ok";
     statusText = "已云端防撞车登记";
@@ -10756,11 +10899,11 @@ function renderPosDeviceBindPanel() {
         <input type="checkbox" id="posDeviceTakeoverChk" />
         <span>若编号已被停用旧设备占用，强制接管并解绑旧设备</span>
       </label>`
-    : `<div class="pos-device-hint">仅店主 (owner) 账号可修改或接管本机设备码；新设备上云时会自动查重并分配不撞车编号。</div>`;
+    : `<div class="pos-device-hint">仅店主账号可修改本机设备码。</div>`;
 
   const msgHtml = posDeviceCloudRuntime.errorMessage
     ? `<div class="pos-device-hint is-err">${escHtml(posDeviceCloudRuntime.errorMessage)}</div>`
-    : `<div class="pos-device-hint">单号规则：正式单 POS&lt;设备码&gt;-YYMMDD-4位流水（例：${escHtml(sampleOrderNo)}），调试单 DBG-POS&lt;设备码&gt;-YYMMDD-4位流水；已通过 IndexedDB + 本地存储双重记忆，断网重启不会丢失。</div>`;
+    : `<div class="pos-device-hint">当前单号示例：${escHtml(sampleOrderNo)}</div>`;
 
   panel.innerHTML = `
     <div class="pos-device-head">

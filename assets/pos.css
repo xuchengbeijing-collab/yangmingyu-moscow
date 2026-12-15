@@ -4956,24 +4956,38 @@ html, body {
   border: 1px solid #FCD34D;
 }
 
-/* ================= 结账前强制确认就餐人数弹窗 ================= */
+/* ================= 结账前强制确认就餐人数弹窗（触控小键盘 + 老桌中途加菜） ================= */
 #posDinersModal {
   z-index: 1200;
   background: rgba(24, 16, 10, 0.56);
-  backdrop-filter: blur(5px);
+  backdrop-filter: blur(6px);
+}
+@keyframes posDinersPop {
+  from { opacity: 0; transform: translateY(10px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes posDinersShake {
+  0%, 100% { transform: translateX(0); }
+  22% { transform: translateX(-5px); }
+  48% { transform: translateX(5px); }
+  74% { transform: translateX(-3px); }
 }
 .pos-diners-box {
-  width: min(468px, 94vw);
-  border-radius: 20px;
-  overflow: hidden;
+  width: min(396px, 94vw);
+  max-height: 94vh;
+  overflow-y: auto;
+  border-radius: 22px;
   background: #FFFDF9;
   border: 1px solid #E7D5BC;
-  box-shadow: 0 28px 72px rgba(44, 30, 20, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.6) inset;
+  box-shadow: 0 28px 72px rgba(44, 30, 20, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.65) inset;
+}
+#posDinersModal.open .pos-diners-box {
+  animation: posDinersPop 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .pos-diners-head {
-  padding: 16px 20px 14px;
-  background: linear-gradient(135deg, #FFF8EC 0%, #FBF0DC 100%);
-  border-bottom: 1px solid #EDD9BC;
+  padding: 15px 18px 13px;
+  background: linear-gradient(135deg, #FFF9EE 0%, #FAF0DD 100%);
+  border-bottom: 1px solid #EDE0CC;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -4982,12 +4996,12 @@ html, body {
 .pos-diners-title-wrap {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 11px;
   min-width: 0;
 }
 .pos-diners-icon {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   border-radius: 12px;
   background: linear-gradient(135deg, #D97706 0%, #B45309 100%);
   color: #FFFDF8;
@@ -4995,29 +5009,40 @@ html, body {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 6px 14px rgba(180, 83, 9, 0.26);
+  box-shadow: 0 5px 12px rgba(180, 83, 9, 0.24);
 }
 .pos-diners-icon svg {
-  width: 21px;
-  height: 21px;
+  width: 20px;
+  height: 20px;
 }
-.pos-diners-eyebrow {
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  color: #B45309;
-  margin-bottom: 2px;
+.pos-diners-title-text {
+  min-width: 0;
 }
 .pos-diners-head h3 {
   margin: 0;
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 900;
   color: #2C1E14;
   line-height: 1.25;
 }
+.pos-diners-context {
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  font-weight: 600;
+  color: #7D634C;
+  line-height: 1.3;
+}
+.pos-diners-context b {
+  color: #B45309;
+  font-weight: 800;
+}
 .pos-diners-close {
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -5031,8 +5056,8 @@ html, body {
   transition: background 0.15s ease, color 0.15s ease, transform 0.12s ease;
 }
 .pos-diners-close svg {
-  width: 20px;
-  height: 20px;
+  width: 19px;
+  height: 19px;
 }
 .pos-diners-close:hover {
   background: rgba(180, 83, 9, 0.1);
@@ -5040,218 +5065,343 @@ html, body {
   transform: scale(1.06);
 }
 .pos-diners-body {
-  padding: 16px 20px 20px;
+  padding: 15px 18px 18px;
   display: flex;
   flex-direction: column;
-  gap: 13px;
+  gap: 12px;
 }
-.pos-diners-context {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  padding: 9px 14px;
-  border-radius: 11px;
-  background: #FBF5EA;
-  border: 1px solid #EDE0CC;
-  font-size: 13px;
-  font-weight: 700;
-  color: #5C432D;
-}
-.pos-diners-context b {
-  color: #C86D14;
-  font-weight: 900;
-}
-.pos-diners-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-}
-.pos-diner-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-height: 76px;
-  padding: 10px 8px;
-  border-radius: 14px;
-  border: 2px solid #EAE0D2;
-  background: #FFFFFF;
-  color: #2C1E14;
-  cursor: pointer;
-  transition: border-color 0.14s ease, background 0.14s ease, transform 0.1s ease, box-shadow 0.14s ease;
-}
-.pos-diner-card:hover {
-  border-color: #DFB580;
-  background: #FFFBF4;
-  transform: translateY(-1px);
-}
-.pos-diner-card:active {
-  transform: scale(0.97);
-}
-.pos-diner-card.selected {
-  border-color: #C86D14;
-  background: linear-gradient(155deg, #FFF7E8 0%, #FDECD0 100%);
-  box-shadow: 0 8px 20px rgba(200, 109, 20, 0.2), 0 0 0 1px rgba(200, 109, 20, 0.25) inset;
-}
-.pos-diner-num {
-  font-size: 28px;
-  font-weight: 900;
-  line-height: 1.05;
-  font-variant-numeric: tabular-nums;
-  color: #2C1E14;
-}
-.pos-diner-card.selected .pos-diner-num {
-  color: #B45309;
-}
-.pos-diner-unit {
-  font-size: 12px;
-  font-weight: 700;
-  color: #8C735B;
-}
-.pos-diner-card.selected .pos-diner-unit {
-  color: #9A4A0B;
-}
-.pos-diners-stepper-row {
+
+/* 实时数字显示屏 */
+.pos-diners-display {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 14px;
-  border-radius: 13px;
-  background: #FAF6F0;
-  border: 1px solid #EAE0D2;
+  padding: 13px 16px;
+  min-height: 66px;
+  border-radius: 15px;
+  background: #FBF6EE;
+  border: 1.5px solid #E9DAC4;
+  box-shadow: 0 2px 6px rgba(74, 52, 37, 0.04) inset;
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
 }
-.pos-diners-stepper-lbl {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.pos-diners-display.is-filled {
+  background: linear-gradient(135deg, #FFFBF2 0%, #FEF3DE 100%);
+  border-color: #D97706;
+  box-shadow: 0 4px 14px rgba(217, 119, 6, 0.12);
 }
-.pos-diners-stepper-lbl span {
-  font-size: 13px;
-  font-weight: 800;
-  color: #3E2B1D;
+.pos-diners-display.is-addon {
+  background: linear-gradient(135deg, #F0FDFA 0%, #CCFBF1 100%);
+  border-color: #0F766E;
+  box-shadow: 0 4px 14px rgba(15, 118, 110, 0.12);
 }
-.pos-diners-stepper-lbl small {
-  font-size: 11px;
-  color: #8C735B;
+.pos-diners-display.is-shake {
+  animation: posDinersShake 0.28s ease;
 }
-.pos-diners-stepper {
+.pos-diners-display-main {
   display: inline-flex;
-  align-items: center;
-  gap: 8px;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
 }
-.pos-diner-step-btn {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  border: 1.5px solid #DFCBB0;
-  background: #FFFFFF;
-  color: #4A3425;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease, transform 0.08s ease;
-}
-.pos-diner-step-btn svg {
-  width: 17px;
-  height: 17px;
-}
-.pos-diner-step-btn:hover {
-  background: #FFF6E8;
-  border-color: #C86D14;
+.pos-diners-val {
+  font-size: 34px;
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
   color: #B45309;
 }
-.pos-diner-step-btn:active {
-  transform: scale(0.94);
+.pos-diners-val.is-empty {
+  color: #C4B29D;
+  font-weight: 700;
 }
-.pos-diner-num-input {
-  width: 68px;
-  height: 40px;
-  border-radius: 10px;
-  border: 1.5px solid #DFCBB0;
-  background: #FFFFFF;
-  text-align: center;
-  font-size: 20px;
-  font-weight: 900;
-  font-variant-numeric: tabular-nums;
-  color: #2C1E14;
-  outline: none;
-  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+.pos-diners-val.is-addon {
+  font-size: 21px;
+  letter-spacing: 0.01em;
+  color: #0F766E;
 }
-.pos-diner-num-input:focus {
-  border-color: #C86D14;
-  box-shadow: 0 0 0 3px rgba(200, 109, 20, 0.16);
+.pos-diners-unit {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #7D634C;
 }
-.pos-diner-addon-btn {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 11px 14px;
-  border-radius: 12px;
-  border: 1.5px dashed #D6C3A8;
-  background: #FCF9F4;
-  color: #5C432D;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.14s ease;
+.pos-diners-display.is-filled .pos-diners-unit {
+  color: #9A4A0B;
 }
-.pos-diner-addon-btn:hover {
-  border-color: #0F766E;
-  background: #F0FDFA;
+.pos-diners-display.is-addon .pos-diners-unit {
   color: #115E59;
 }
-.pos-diner-addon-btn.selected {
-  border-style: solid;
-  border-color: #0F766E;
-  background: #CCFBF1;
-  color: #0F766E;
-  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.16);
+.pos-diners-display-meta {
+  font-size: 12px;
+  font-weight: 700;
+  color: #8C735B;
+  text-align: right;
+  line-height: 1.35;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(217, 194, 165, 0.65);
+  white-space: nowrap;
 }
-.pos-diners-preview {
-  padding: 10px 14px;
-  border-radius: 11px;
-  background: #F8FAFC;
-  border: 1px solid #E2E8F0;
-  font-size: 12.5px;
-  color: #64748B;
-  text-align: center;
-  font-weight: 600;
-  line-height: 1.45;
+.pos-diners-display.is-filled .pos-diners-display-meta {
+  background: rgba(255, 255, 255, 0.88);
+  border-color: #F3CFA0;
+  color: #9A4A0B;
 }
-.pos-diners-preview.is-ready {
-  background: #F0FDFA;
+.pos-diners-display.is-addon .pos-diners-display-meta {
+  background: rgba(255, 255, 255, 0.85);
   border-color: #99F6E4;
   color: #0F766E;
 }
-.pos-diners-preview.is-addon {
-  background: #FFFBEB;
-  border-color: #FDE68A;
-  color: #92400E;
+.pos-diners-inline-hint {
+  margin-top: -6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #B45309;
+  text-align: center;
+  line-height: 1.3;
 }
+
+/* 3x4 触控数字小键盘 */
+.pos-diners-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 9px;
+  transition: opacity 0.18s ease, filter 0.18s ease;
+}
+.pos-diners-keypad.is-addon-active {
+  opacity: 0.56;
+}
+.pos-diners-keypad.is-addon-active:active {
+  opacity: 0.92;
+}
+.pos-diner-key {
+  height: 54px;
+  border-radius: 13px;
+  border: 1.5px solid #E9DDD0;
+  background: #FFFFFF;
+  color: #2C1E14;
+  font-size: 24px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 2px 0 #E5D7C3;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, border-color 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+.pos-diner-key:active {
+  transform: translateY(2px);
+  box-shadow: 0 0 0 #E5D7C3;
+  background: #FEF3DE;
+  border-color: #D97706;
+}
+.pos-diner-key.is-active {
+  border-color: #D97706;
+  background: linear-gradient(160deg, #FFF8EB 0%, #FDECD0 100%);
+  color: #B45309;
+  box-shadow: 0 2px 0 #DFB580;
+}
+.pos-diner-key-fn {
+  background: #FAF5EC;
+  border-color: #E7D9C6;
+  color: #6B523C;
+  font-size: 14.5px;
+  font-weight: 800;
+  box-shadow: 0 2px 0 #E2D3BE;
+}
+.pos-diner-key-fn svg {
+  width: 22px;
+  height: 22px;
+}
+.pos-diner-key-fn:active {
+  background: #EDE0CC;
+  border-color: #C7AD8B;
+}
+
+/* 专属：老桌中途加菜开关卡片（未选醒目独立、选中高对比深青实心，支持再点取消） */
+.pos-diner-addon-card {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 14px 13px 16px;
+  border-radius: 15px;
+  border: 1.5px solid #B7DDD6;
+  border-left: 5px solid #0D9488;
+  background: #FFFFFF;
+  color: #2C1E14;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 3px 10px rgba(15, 118, 110, 0.08);
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease, transform 0.1s ease, color 0.16s ease;
+}
+.pos-diner-addon-card:active {
+  transform: scale(0.985);
+}
+.pos-diner-addon-card.selected {
+  border-color: #0F766E;
+  border-left-color: #094D47;
+  background: linear-gradient(135deg, #0F766E 0%, #0D9488 100%);
+  color: #FFFFFF;
+  box-shadow: 0 10px 24px rgba(15, 118, 110, 0.30), 0 0 0 1px rgba(255, 255, 255, 0.16) inset;
+}
+.pos-diner-addon-ico {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #ECFDF9;
+  border: 1.5px solid #99F6E4;
+  color: #0F766E;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+.pos-diner-addon-ico svg {
+  width: 21px;
+  height: 21px;
+}
+.pos-diner-addon-card.selected .pos-diner-addon-ico {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #FFFFFF;
+}
+.pos-diner-addon-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pos-diner-addon-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.pos-diner-addon-title strong {
+  font-size: 15px;
+  font-weight: 900;
+  color: #134E4A;
+  line-height: 1.2;
+}
+.pos-diner-addon-card.selected .pos-diner-addon-title strong {
+  color: #FFFFFF;
+}
+.pos-diner-addon-tag {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #E6F8F5;
+  border: 1px solid #B5E8DF;
+  color: #0F766E;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.pos-diner-addon-card.selected .pos-diner-addon-tag {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.42);
+  color: #FFFFFF;
+}
+.pos-diner-addon-text small {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #6E5A47;
+  line-height: 1.3;
+}
+.pos-diner-addon-card.selected .pos-diner-addon-text small {
+  color: rgba(240, 253, 250, 0.92);
+}
+.pos-diner-addon-switch {
+  width: 48px;
+  height: 28px;
+  border-radius: 999px;
+  padding: 3px;
+  background: #E3DAD0;
+  border: 1.5px solid #D3C6B8;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+.pos-diner-addon-knob {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #FFFFFF;
+  color: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 5px rgba(44, 30, 20, 0.18);
+  transform: translateX(0);
+  transition: transform 0.18s cubic-bezier(0.34, 1.4, 0.64, 1), color 0.15s ease;
+}
+.pos-diner-addon-knob svg {
+  width: 12px;
+  height: 12px;
+}
+.pos-diner-addon-card.selected .pos-diner-addon-switch {
+  background: rgba(255, 255, 255, 0.28);
+  border-color: rgba(255, 255, 255, 0.65);
+}
+.pos-diner-addon-card.selected .pos-diner-addon-knob {
+  transform: translateX(20px);
+  color: #0F766E;
+}
+
+/* 仅带精细指针且支持悬停的设备启用 hover，避免触屏 POS 残留粘滞高亮 */
+@media (hover: hover) and (pointer: fine) {
+  .pos-diners-keypad.is-addon-active:hover {
+    opacity: 0.92;
+  }
+  .pos-diner-key:hover {
+    border-color: #DDB98C;
+    background: #FFFBF4;
+  }
+  .pos-diner-key-fn:hover {
+    background: #F4EBDD;
+    border-color: #D5C0A5;
+    color: #3E2B1D;
+  }
+  .pos-diner-addon-card:hover:not(.selected) {
+    border-color: #5EEAD4;
+    border-left-color: #0F766E;
+    background: #F9FFFE;
+    box-shadow: 0 5px 14px rgba(15, 118, 110, 0.12);
+  }
+  .pos-diner-addon-card.selected:hover {
+    filter: brightness(1.04);
+  }
+}
+
+/* 底部操作栏 */
 .pos-diners-footer {
   display: grid;
-  grid-template-columns: 110px 1fr;
+  grid-template-columns: 102px 1fr;
   gap: 10px;
   padding-top: 2px;
 }
 .pos-diners-cancel {
   height: 48px;
-  border-radius: 12px;
+  border-radius: 13px;
   font-size: 14px;
   font-weight: 700;
 }
 .pos-diners-confirm-btn {
   height: 48px;
   border: none;
-  border-radius: 12px;
+  border-radius: 13px;
   background: linear-gradient(135deg, #16A34A 0%, #15803D 100%);
   color: #FFFFFF;
   font-size: 15.5px;
@@ -5262,21 +5412,47 @@ html, body {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  box-shadow: 0 8px 20px rgba(22, 163, 74, 0.28);
-  transition: transform 0.1s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+  box-shadow: 0 8px 20px rgba(22, 163, 74, 0.26);
+  transition: transform 0.1s ease, box-shadow 0.14s ease, background 0.14s ease, opacity 0.14s ease;
+}
+.pos-diners-confirm-btn svg {
+  width: 17px;
+  height: 17px;
+}
+.pos-diners-confirm-btn.is-addon-confirm {
+  background: linear-gradient(135deg, #0D9488 0%, #0F766E 100%);
+  box-shadow: 0 8px 20px rgba(15, 118, 110, 0.26);
 }
 .pos-diners-confirm-btn:hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow: 0 10px 24px rgba(22, 163, 74, 0.34);
 }
+.pos-diners-confirm-btn.is-addon-confirm:hover:not(:disabled) {
+  box-shadow: 0 10px 24px rgba(15, 118, 110, 0.34);
+}
 .pos-diners-confirm-btn:active:not(:disabled) {
   transform: scale(0.98);
 }
 .pos-diners-confirm-btn:disabled {
-  background: #D6CEC4;
-  color: #786C61;
+  background: #DED6CC;
+  color: #84776B;
   box-shadow: none;
   cursor: not-allowed;
+}
+
+@media (max-height: 740px) {
+  .pos-diners-head { padding: 12px 16px 10px; }
+  .pos-diners-body { padding: 12px 16px 14px; gap: 10px; }
+  .pos-diners-display { min-height: 58px; padding: 10px 14px; }
+  .pos-diners-val { font-size: 30px; }
+  .pos-diner-key { height: 48px; font-size: 22px; }
+  .pos-diner-addon-card { padding: 10px 12px; }
+  .pos-diners-cancel,
+  .pos-diners-confirm-btn { height: 44px; }
+}
+@media (max-width: 420px) {
+  .pos-diners-display { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .pos-diners-display-meta { align-self: flex-start; }
 }
 
 
