@@ -52,6 +52,7 @@ let editingOrderId = null;
 let editingOrderSnapshot = null;
 const latestOrdersById = new Map();
 const expandedHistoryDates = new Set();
+const knownListenerMatchIds = new Set();
 let lastOrdersProbeSig = "";
 let lastArchiveRunDate = "";
 
@@ -388,6 +389,47 @@ function renderOrderCard(o, options = {}) {
     ? `<span class="tag" style="background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;">${escHtml(rawPayMethod || "人民币")} · 汇率 1¥=${fxRateNum || "-"}₽（原价 ${o.total_price}₽）</span>`
     : (rawPayMethod ? `<span class="tag" style="background:#F8FAFC;color:#334155;border:1px solid #E2E8F0;">支付：${escHtml(rawPayMethod)}</span>` : "");
 
+  const fmtShortAmt = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? String(Math.round(n * 100) / 100) : "";
+  };
+  const promoCnyNum = Math.max(0, Number(o.pay_promo_cny || 0));
+  const payableCnyNum = Number(o.pay_payable_cny || 0);
+  const promoRubNum = Math.max(0, Number(o.pay_promo_rub || 0));
+  const payableRubNum = Number(o.pay_payable_rub || 0);
+  const promoParts = [];
+  if (promoCnyNum > 0 && payableCnyNum > 0) {
+    promoParts.push(`人民币 ¥${fmtShortAmt(payableCnyNum)}(减¥${fmtShortAmt(promoCnyNum)})`);
+  }
+  if (promoRubNum > 0 && payableRubNum > 0) {
+    promoParts.push(`俄卡 ${fmtShortAmt(payableRubNum)}₽(减${fmtShortAmt(promoRubNum)}₽)`);
+  }
+  const onlinePromoBadge = (!isPosOrderRecord(o) && promoParts.length > 0)
+    ? `<span class="tag tag-online-promo">${pencilIcon('ticket', true)} 线上立减应付：${escHtml(promoParts.join(" / "))}</span>`
+    : "";
+
+  const listenerSt = String(o.pay_match_status || "").trim();
+  const listenerSum = String(o.pay_matched_summary || "").trim();
+  let listenerMatchBoxHtml = "";
+  if (listenerSt === "matched") {
+    const subHint = o.is_paid
+      ? "已完成收款确认"
+      : "半自动模式：请点击下方「确认收款」正式入账并出餐";
+    listenerMatchBoxHtml = `
+      <div class="listener-match-box matched">
+        <div class="listener-match-head">${pencilIcon('check-circle', true)} <span>收款机已实收核验通过</span></div>
+        <div class="listener-match-body">${escHtml(listenerSum || `${o.pay_matched_channel || "收款机"}实收核验通过`)} · <span class="listener-match-sub">${subHint}</span></div>
+      </div>
+    `;
+  } else if (listenerSt === "ambiguous") {
+    listenerMatchBoxHtml = `
+      <div class="listener-match-box ambiguous">
+        <div class="listener-match-head">${pencilIcon('alert', true)} <span>收款机收到同金额入账（命中多单）</span></div>
+        <div class="listener-match-body">${escHtml(listenerSum || "存在多笔同金额未付订单，请人工核对后确认收款")}</div>
+      </div>
+    `;
+  }
+
   return `
     <div class="order-card ${o.status}${isDebugOrd ? ' debug-order' : ''}">
       <div class="order-head">
@@ -403,6 +445,7 @@ function renderOrderCard(o, options = {}) {
         <span>时间：${timeStr}</span>
         ${o.diners_count !== null && o.diners_count !== undefined ? `<span class="tag" style="background:#F0FDFA;color:#0F766E;border:1px solid #99F6E4;">就餐：${Number(o.diners_count) === 0 ? "0人(加单)" : `${Number(o.diners_count)}人`}</span>` : ""}
         ${payCurrencyBadge}
+        ${onlinePromoBadge}
         ${isDebugOrd ? `<span class="tag" style="background:#EDE9FE;color:#6D28D9;border:1px solid #C4B5FD;">${pencilIcon('shield', true)} ${typeof isAdminDebugMode === "function" && isAdminDebugMode() ? "调试单（调试视图已计入）" : "调试单（正式模式不计营业额）"}</span>` : ""}
         ${o.nickname ? `<span class="tag">昵称：${escHtml(o.nickname)}</span>` : ""}
         ${customerPhone ? `<a href="tel:${customerTelHref}" class="tag" style="background:#dcfce7;color:#15803d;text-decoration:none;">${pencilIcon('phone', true)} ${escHtml(customerPhone)}</a>` : ""}
@@ -418,6 +461,7 @@ function renderOrderCard(o, options = {}) {
         ${getAdminExpandedOrderItems(o.items).map(i => `<div><b>${escHtml(i.name_zh || i.name)}</b>${i.name_zh ? ` / ${escHtml(i.name)}` : ''}${i.spice ? ` <span class="tag" style="background:#fef2f2;color:#b91c1c;">${escHtml(i.spice)}</span>` : ''} × ${i.qty} (${i.price * i.qty} ₽)</div>`).join("")}
       </div>
       ${cleanNote ? `<div class="order-note">备注: ${escHtml(cleanNote)}</div>` : ""}
+      ${listenerMatchBoxHtml}
       ${proofUrl ? (() => {
         const aiSt = o.proof_ai_status || "";
         const aiSum = o.proof_ai_summary || "";
@@ -478,7 +522,7 @@ function triggerCustomOrderUpdateAlert(voiceText, notifTitle, notifBody) {
 function buildOrdersProbeSig(rows) {
   if (!Array.isArray(rows) || !rows.length) return "empty";
   return `${rows.length}:` + rows.slice(0, 30).map(r =>
-    `${r.id}:${r.status || ""}:${r.is_paid ? 1 : 0}:${r.dining_mode || ""}:${r.table_num || ""}:${r.payment_method || ""}:${r.pay_currency || ""}:${r.paid_amount_cny || ""}:${r.payment_proof_url ? 1 : 0}:${r.proof_ai_status || ""}:${r.courier_arriving_at || ""}`
+    `${r.id}:${r.status || ""}:${r.is_paid ? 1 : 0}:${r.dining_mode || ""}:${r.table_num || ""}:${r.payment_method || ""}:${r.pay_currency || ""}:${r.paid_amount_cny || ""}:${r.payment_proof_url ? 1 : 0}:${r.proof_ai_status || ""}:${r.pay_match_status || ""}:${r.pay_matched_log_id || ""}:${r.courier_arriving_at || ""}`
   ).join("|");
 }
 
@@ -515,7 +559,7 @@ async function fetchOrders(forceFull = true) {
       }
       if (!ordersHeartbeatSupported) {
         const probeRes = await authFetch(
-          `${SUPABASE_URL}/orders?select=id,status,is_paid,dining_mode,table_num,payment_method,pay_currency,paid_amount_cny,payment_proof_url,proof_ai_status,courier_arriving_at&order=id.desc&limit=30`,
+          `${SUPABASE_URL}/orders?select=id,status,is_paid,dining_mode,table_num,payment_method,pay_currency,paid_amount_cny,payment_proof_url,proof_ai_status,pay_match_status,pay_matched_log_id,courier_arriving_at&order=id.desc&limit=30`,
           { headers: HEADERS }
         );
         if (probeRes.ok) {
@@ -546,6 +590,7 @@ async function fetchOrders(forceFull = true) {
         if (o.courier_arriving_at) knownArrivingIds.add(`${o.id}_${o.courier_arriving_at}`);
         if (o.payment_proof_url) knownProofIds.add(o.id);
         if (o.proof_ai_status === "mismatch") knownMismatchIds.add(o.id);
+        if (o.pay_match_status === "matched") knownListenerMatchIds.add(o.id);
       });
     } else {
       const dbgAlertOn = typeof isAdminDebugMode === "function" && isAdminDebugMode();
@@ -592,6 +637,17 @@ async function fetchOrders(forceFull = true) {
               "注意，有一笔付款截图核验异常，请仔细核对",
               `⚠️ 付款截图异常告警 #${o.order_no || o.id}`,
               o.proof_ai_summary || "金额或收款方可能不匹配，请人工核查"
+            );
+            alertedNewOrder = true;
+          }
+        }
+        if (o.pay_match_status === "matched" && !o.is_paid && !knownListenerMatchIds.has(o.id)) {
+          knownListenerMatchIds.add(o.id);
+          if (!alertedNewOrder) {
+            triggerCustomOrderUpdateAlert(
+              "收款机已核验到账，请在后台确认收款",
+              `收款机已实收 #${o.order_no || o.id}`,
+              o.pay_matched_summary || "实收金额精准命中，请一键确认收款"
             );
             alertedNewOrder = true;
           }
@@ -1508,17 +1564,36 @@ async function autoPrintAdminOnlineOrder(orderRecord, paidAtIso) {
 async function confirmOrderPaid(id) {
   const paidAtIso = new Date().toISOString();
   const target = latestOrdersById.get(Number(id)) || null;
+  const patchBody = { is_paid: true, paid_at: paidAtIso };
+  // 半自动模式下，若收款机已精准核验到账且尚未填写支付方式，点击确认收款时顺带自动补全渠道与实收人民币明细
+  if (target && target.pay_match_status === "matched" && !String(target.payment_method || "").trim()) {
+    const ch = String(target.pay_matched_channel || "").trim();
+    const cur = String(target.pay_matched_currency || "").toUpperCase();
+    const amt = Number(target.pay_matched_amount || 0);
+    if (cur === "CNY" && amt > 0) {
+      patchBody.payment_method = ch === "微信" ? "微信" : "支付宝";
+      patchBody.pay_currency = "CNY";
+      patchBody.paid_amount_cny = amt;
+      if (Number(target.pay_promo_fx_rate || 0) > 0) {
+        patchBody.fx_rate = Number(target.pay_promo_fx_rate);
+      }
+    } else if (cur === "RUB") {
+      patchBody.payment_method = "卢布转账";
+      patchBody.pay_currency = "RUB";
+    }
+  }
   const res = await authFetch(`${SUPABASE_URL}/orders?id=eq.${id}`, {
     method: "PATCH",
     headers: HEADERS,
-    body: JSON.stringify({ is_paid: true, paid_at: paidAtIso })
+    body: JSON.stringify(patchBody)
   });
   if (!res.ok) {
-    alert("操作失败，请刷新页面后重试");
+    const errData = await res.json().catch(() => ({}));
+    alert(`操作失败：${errData.message || errData.error || `HTTP ${res.status}`}`);
     return;
   }
   if (target) {
-    autoPrintAdminOnlineOrder(target, paidAtIso);
+    autoPrintAdminOnlineOrder({ ...target, ...patchBody }, paidAtIso);
   }
   fetchOrders();
 }

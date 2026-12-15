@@ -3190,3 +3190,43 @@ body.admin-debug-mode .tabs {
     gap: 8px;
   }
 }
+
+/* 线上支付立减应付标签 & 半自动收款监听核验卡片 */
+.tag-online-promo {
+  background: #FFFBEB;
+  color: #9A3412;
+  border: 1px solid #FCD34D;
+  font-weight: 700;
+}
+.listener-match-box {
+  border-radius: 9px;
+  padding: 8px 11px;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.listener-match-box.matched {
+  background: #ECFDF5;
+  border: 1.5px solid #34D399;
+  color: #065F46;
+}
+.listener-match-box.ambiguous {
+  background: #FFFBEB;
+  border: 1.5px solid #F59E0B;
+  color: #92400E;
+}
+.listener-match-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 800;
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+.listener-match-body {
+  font-weight: 600;
+}
+.listener-match-sub {
+  font-weight: 700;
+  opacity: 0.9;
+}

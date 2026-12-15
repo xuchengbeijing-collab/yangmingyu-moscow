@@ -146,12 +146,50 @@ function setPaymentMethodTab(tab) {
   renderPaymentMethodBox(total);
 }
 
+function fmtPayMoneyShort(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return "0";
+  const r = Math.round(n * 100) / 100;
+  return String(r);
+}
+
+function resolveOnlinePayPromoAmounts(totalPrice) {
+  const total = Math.max(0, Number(totalPrice || 0));
+  const ord = activeSuccessOrder || null;
+  const lockedFx = ord && Number(ord.pay_promo_fx_rate || 0) > 0 ? Number(ord.pay_promo_fx_rate) : 0;
+  const fx = lockedFx > 0 ? lockedFx : (cnyToRubRate > 0 ? cnyToRubRate : 13.5);
+  const origCnyNum = fx > 0 ? Math.round((total / fx) * 100) / 100 : 0;
+
+  const promoRub = ord ? Math.max(0, Number(ord.pay_promo_rub || 0)) : 0;
+  const rawPayableRub = ord ? Number(ord.pay_payable_rub || 0) : 0;
+  const payableRub = (promoRub > 0 && rawPayableRub > 0) ? Math.round(rawPayableRub * 100) / 100 : total;
+
+  const promoCny = ord ? Math.max(0, Number(ord.pay_promo_cny || 0)) : 0;
+  const rawPayableCny = ord ? Number(ord.pay_payable_cny || 0) : 0;
+  const payableCny = (promoCny > 0 && rawPayableCny > 0) ? Math.round(rawPayableCny * 100) / 100 : origCnyNum;
+
+  return {
+    origRub: total,
+    promoRub,
+    payableRub,
+    origCny: origCnyNum,
+    promoCny,
+    payableCny,
+    origCnyStr: origCnyNum.toFixed(2),
+    payableCnyStr: promoCny > 0 ? fmtPayMoneyShort(payableCny) : origCnyNum.toFixed(2),
+    promoCnyStr: fmtPayMoneyShort(promoCny),
+    promoRubStr: fmtPayMoneyShort(promoRub),
+    payableRubStr: fmtPayMoneyShort(payableRub)
+  };
+}
+
 function renderPaymentMethodBox(totalPrice) {
   const tabsEl = document.getElementById("payMethodTabs");
   const bodyEl = document.getElementById("payMethodBody");
   if (!tabsEl || !bodyEl) return;
   const t = I18N[lang];
   const total = Math.max(0, Number(totalPrice || 0));
+  const promo = resolveOnlinePayPromoAmounts(total);
   const memState = getMemberPayTabState(total);
   if (activePayTab === "member" && !memState.eligible) {
     activePayTab = lang === "ru" ? "bank" : "wechat";
@@ -170,18 +208,20 @@ function renderPaymentMethodBox(totalPrice) {
       </div>
     `;
   };
-  const rmbVal = toRmb(total);
+  const cnyPromoTabSub = promo.promoCny > 0 ? t.payPromoTabTagCny(promo.promoCnyStr) : "";
+  const rubPromoTabSub = promo.promoRub > 0 ? t.payPromoTabTagRub(promo.promoRubStr) : "";
   const tabs = [
-    { id: "wechat", icon: UI_ICO.wechat, cls: "wechat", label: t.payTabWechat, disabled: false, sub: "" },
-    { id: "alipay", icon: "支", cls: "alipay", label: t.payTabAlipay, disabled: false, sub: "" },
-    { id: "bank", icon: UI_ICO.bank, cls: "bank", label: t.payTabBank, disabled: false, sub: "" },
+    { id: "wechat", icon: UI_ICO.wechat, cls: "wechat", label: t.payTabWechat, disabled: false, sub: cnyPromoTabSub, promoSub: !!cnyPromoTabSub },
+    { id: "alipay", icon: "支", cls: "alipay", label: t.payTabAlipay, disabled: false, sub: cnyPromoTabSub, promoSub: !!cnyPromoTabSub },
+    { id: "bank", icon: UI_ICO.bank, cls: "bank", label: t.payTabBank, disabled: false, sub: rubPromoTabSub, promoSub: !!rubPromoTabSub },
     {
       id: "member",
       icon: UI_ICO.wallet,
       cls: memState.eligible ? "member" : "member disabled",
       label: t.payTabMember,
       disabled: !memState.eligible,
-      sub: memState.subLabel
+      sub: memState.subLabel,
+      promoSub: false
     }
   ];
   tabsEl.className = "pay-method-tabs";
@@ -190,7 +230,7 @@ function renderPaymentMethodBox(totalPrice) {
       <span class="pay-method-icon ${tb.cls}">${tb.icon}</span>
       <span class="pay-method-tab-text">
         <span class="pay-method-name">${tb.label}</span>
-        ${tb.sub ? `<span class="pay-method-tab-sub ${tb.disabled ? 'muted' : 'ok'}">${escHtml(tb.sub)}</span>` : ""}
+        ${tb.sub ? `<span class="pay-method-tab-sub ${tb.disabled ? 'muted' : (tb.promoSub ? 'promo' : 'ok')}">${escHtml(tb.sub)}</span>` : ""}
       </span>
     </button>
   `).join("");
@@ -200,17 +240,62 @@ function renderPaymentMethodBox(totalPrice) {
     proofSlotEl.style.display = activePayTab === "member" ? "none" : "";
   }
 
-  const buildAmtBarHtml = (displayAmt, copyVal, sideMode) => `
+  const listenerMatchedBannerHtml = (activeSuccessOrder && !activeSuccessOrder.is_paid && activeSuccessOrder.pay_match_status === "matched")
+    ? `<div class="pay-listener-matched-banner">${t.payListenerMatchedHint}</div>`
+    : "";
+
+  const buildPromoLedgerHtml = (currencyKind) => {
+    const isCny = currencyKind === "CNY";
+    const hasPromo = isCny ? promo.promoCny > 0 : promo.promoRub > 0;
+    if (!hasPromo) return "";
+    const origDisplay = isCny ? `¥${promo.origCnyStr}` : `${promo.origRub} ₽`;
+    const discDisplay = isCny ? `-¥${promo.promoCnyStr}` : `-${promo.promoRubStr} ₽`;
+    const finalDisplay = isCny ? `¥${promo.payableCnyStr}` : `${promo.payableRubStr} ₽`;
+    const copyVal = isCny ? promo.payableCnyStr : promo.payableRubStr;
+    const savedPill = isCny ? t.payPromoSavedPillCny(promo.promoCnyStr) : t.payPromoSavedPillRub(promo.promoRubStr);
+    const exactHint = isCny ? t.payPromoExactHintCny(promo.payableCnyStr) : t.payPromoExactHintRub(promo.payableRubStr);
+    return `
+      <div class="pay-promo-ledger">
+        <div class="pay-promo-ledger-head">
+          <span class="pay-promo-ledger-title">${t.payPromoHeader}</span>
+          <span class="pay-promo-saved-pill">${escHtml(savedPill)}</span>
+        </div>
+        <div class="pay-promo-ledger-rows">
+          <div class="pay-promo-row orig">
+            <span>${t.payPromoOrigLabel}</span>
+            <span class="pay-promo-orig-val">${escHtml(origDisplay)}</span>
+          </div>
+          <div class="pay-promo-row disc">
+            <span>${t.payPromoDiscLabel}</span>
+            <span class="pay-promo-disc-val">${escHtml(discDisplay)}</span>
+          </div>
+          <div class="pay-promo-row final">
+            <span>${t.payPromoFinalLabel}</span>
+            <span class="pay-promo-final-right">
+              <b class="pay-promo-final-val">${escHtml(finalDisplay)}</b>
+              <button type="button" class="pay-copy-btn pay-copy-btn-accent" onclick="copyPayText(this, '${escHtml(String(copyVal))}', '${escHtml(t.payCopyPayableAmt)}')">${t.payCopyPayableAmt}</button>
+            </span>
+          </div>
+        </div>
+        <div class="pay-promo-exact-hint">${escHtml(exactHint)}</div>
+      </div>
+    `;
+  };
+
+  const buildAmtBarHtml = (displayAmt, copyVal, sideMode, origStrikeAmt = "") => `
     <div class="pay-amt-bar ${sideMode ? "side" : ""}">
-      <span>${displayAmt}</span>
+      <span class="pay-amt-val-group">
+        <span>${displayAmt}</span>
+        ${origStrikeAmt ? `<del class="pay-amt-orig">${escHtml(origStrikeAmt)}</del>` : ""}
+      </span>
       <button type="button" class="pay-copy-btn" onclick="copyPayText(this, '${escHtml(String(copyVal))}', '${escHtml(t.payCopyAmt)}')">${t.payCopyAmt}</button>
     </div>
   `;
-  const buildQrWithSideHtml = (qrInnerHtml, displayAmt, copyVal) => `
+  const buildQrWithSideHtml = (qrInnerHtml, displayAmt, copyVal, origStrikeAmt = "") => `
     <div class="pay-qr-row">
       <div class="pay-qr">${qrInnerHtml}</div>
       <div class="pay-qr-side">
-        ${buildAmtBarHtml(displayAmt, copyVal, true)}
+        ${buildAmtBarHtml(displayAmt, copyVal, true, origStrikeAmt)}
         ${buildPayOrderNoteHtml(true)}
       </div>
     </div>
@@ -245,10 +330,13 @@ function renderPaymentMethodBox(totalPrice) {
     const safeWQr = safeHttpUrl(rawWQr) || (/^[a-z0-9_.\-/]+\.(?:png|jpe?g|webp|gif)$/i.test(rawWQr) ? rawWQr : "") || "pay_qr.png";
     const qrSrc = escHtml(safeWQr);
     bodyEl.innerHTML = `
+      ${listenerMatchedBannerHtml}
+      ${buildPromoLedgerHtml("CNY")}
       ${buildQrWithSideHtml(
         `<img src="${qrSrc}" alt="微信收款码" onerror="this.style.display='none'; this.parentNode.innerHTML='<span style=font-size:11.5px;color:#92400e;padding:8px;>${escHtml(t.payQrPlaceholder)}</span>';" />`,
-        `¥${rmbVal}`,
-        rmbVal
+        `¥${promo.payableCnyStr}`,
+        promo.payableCnyStr,
+        promo.promoCny > 0 ? `¥${promo.origCnyStr}` : ""
       )}
       <div class="pay-hint-line">${t.payWechatHint}</div>
     `;
@@ -258,13 +346,16 @@ function renderPaymentMethodBox(totalPrice) {
     const hasQr = !!safeAlipayQr;
     const hasJump = !!safeAlipayJump;
     bodyEl.innerHTML = `
+      ${listenerMatchedBannerHtml}
+      ${buildPromoLedgerHtml("CNY")}
       ${hasJump ? `<a href="${escHtml(safeAlipayJump)}" target="_blank" rel="noopener" class="pay-alipay-jump">${t.payAlipayJumpBtn}</a>` : ""}
       ${hasQr ? buildQrWithSideHtml(
         `<img src="${escHtml(safeAlipayQr)}" alt="支付宝收款码" onerror="this.style.display='none';" />`,
-        `¥${rmbVal}`,
-        rmbVal
+        `¥${promo.payableCnyStr}`,
+        promo.payableCnyStr,
+        promo.promoCny > 0 ? `¥${promo.origCnyStr}` : ""
       ) : (hasJump ? `
-        ${buildAmtBarHtml(`¥${rmbVal}`, rmbVal, false)}
+        ${buildAmtBarHtml(`¥${promo.payableCnyStr}`, promo.payableCnyStr, false, promo.promoCny > 0 ? `¥${promo.origCnyStr}` : "")}
         ${buildPayOrderNoteHtml(false)}
       ` : `<div style="font-size:12.5px;color:#64748b;padding:12px 8px;">${t.payAlipayMissing}</div>`)}
       ${(hasQr || hasJump) ? `<div class="pay-hint-line">${t.payAlipayHint}</div>` : ""}
@@ -282,11 +373,14 @@ function renderPaymentMethodBox(totalPrice) {
       </div>
     `;
     bodyEl.innerHTML = `
+      ${listenerMatchedBannerHtml}
+      ${buildPromoLedgerHtml("RUB")}
       ${safeBankQr ? `
         ${buildQrWithSideHtml(
           `<img src="${escHtml(safeBankQr)}" alt="银行转账二维码" onerror="this.style.display='none';" />`,
-          `${total} ₽`,
-          total
+          `${promo.payableRubStr} ₽`,
+          promo.payableRubStr,
+          promo.promoRub > 0 ? `${promo.origRub} ₽` : ""
         )}
         <div class="pay-bank-inline-strip">
           <span>${UI_ICO.phone} <b>${escHtml(phoneStr)}</b></span>
@@ -297,7 +391,7 @@ function renderPaymentMethodBox(totalPrice) {
         <div class="pay-qr-row">
           ${bankLeftHtml}
           <div class="pay-qr-side">
-            ${buildAmtBarHtml(`${total} ₽`, total, true)}
+            ${buildAmtBarHtml(`${promo.payableRubStr} ₽`, promo.payableRubStr, true, promo.promoRub > 0 ? `${promo.origRub} ₽` : "")}
             ${buildPayOrderNoteHtml(true)}
           </div>
         </div>

@@ -103,10 +103,9 @@ async function loadAiProvidersAdmin() {
     if (res.status === 404) {
       container.innerHTML = `
         <div class="ai-sketch-card" style="background:#FFFBEB;border-style:dashed;">
-          <div style="font-weight:800;color:#92400E;margin-bottom:6px;">${pencilIcon("alert", true)} 尚未初始化 <code>ai_providers</code> 配置表</div>
+          <div style="font-weight:800;color:#92400E;margin-bottom:6px;">${pencilIcon("alert", true)} AI 模型配置服务暂不可用</div>
           <div style="font-size:12.5px;color:#78350F;line-height:1.6;">
-            请在 Supabase Dashboard → <b>SQL Editor</b> 执行一次项目里的 <code>supabase_upgrade_v13_ai_config.sql</code>，即可在后台自由增删 AI 接口、调整顺延顺序与在线测通。<br/>
-            （未执行前，系统仍会自动读取 Edge Function Secrets，并按最新可用模型运行。）
+            请刷新页面重试，如持续异常请联系系统管理员检查。
           </div>
         </div>
       `;

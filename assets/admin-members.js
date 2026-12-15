@@ -101,8 +101,8 @@ async function loadMembersAdmin(forceRefresh = true) {
     if (res.status === 404 || res.status === 400) {
       listEl.innerHTML = `
         <div class="panel-card" style="border-color:#F59E0B;background:#FFFBEB;">
-          <h3>${pencilIcon("alert")} 尚未开启会员管理数据表</h3>
-          <p style="font-size:13px;color:#78350F;line-height:1.6;">请在 Supabase Dashboard → <b>SQL Editor</b> 执行新增脚本 <code>supabase_upgrade_v9_members.sql</code>，即可启用会员储值余额、充值/消费流水与折扣管理。</p>
+          <h3>${pencilIcon("alert")} 会员数据服务暂不可用</h3>
+          <p style="font-size:13px;color:#78350F;line-height:1.6;">请刷新页面重试，如持续异常请联系系统管理员。</p>
         </div>
       `;
       return;
@@ -733,7 +733,7 @@ async function startMemberDeductFlow(memberId, amount, orderNo, note) {
     })
   });
   if (res.status === 404) {
-    alert("请先在 Supabase SQL Editor 执行 supabase_upgrade_v17_member_accounts.sql");
+    alert("当前暂不支持该会员操作，请联系系统管理员处理");
     return false;
   }
   const data = await res.json().catch(() => ({}));
@@ -791,7 +791,7 @@ async function openMemberFirstLoginWindow(memberId) {
     body: JSON.stringify({ p_member_id: memberId })
   });
   if (res.status === 404) {
-    return alert("请先在 Supabase SQL Editor 执行 supabase_upgrade_v17_member_accounts.sql");
+    return alert("当前暂不支持该会员操作，请联系系统管理员处理");
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) {
@@ -815,7 +815,7 @@ async function toggleMemberOnlinePay(memberId, enable) {
     body: JSON.stringify({ p_member_id: memberId, p_enabled: !!enable })
   });
   if (res.status === 404) {
-    return alert("请先在 Supabase SQL Editor 执行 supabase_upgrade_v17_member_accounts.sql");
+    return alert("当前暂不支持该会员操作，请联系系统管理员处理");
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) {
@@ -1273,7 +1273,7 @@ async function grantCouponToMember(prizeId) {
       });
     }
     if (res.status === 404) {
-      alert("请先在 Supabase SQL Editor 执行 supabase_upgrade_v30_member_coupon_gift_qr.sql");
+      alert("当前暂不支持赠送优惠券，请联系系统管理员处理");
       return;
     }
     const data = await res.json().catch(() => ({}));

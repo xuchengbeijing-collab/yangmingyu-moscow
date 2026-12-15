@@ -564,6 +564,22 @@ async function refreshSuccessLotteryBox() {
     });
     if (!res || !res.ok) return;
     const ord = res.order;
+    let shouldReRenderPayBox = false;
+    if (ord.pay_payable_cny !== undefined && ord.pay_payable_cny !== null && activeSuccessOrder.pay_payable_cny == null) {
+      activeSuccessOrder.pay_promo_cny = Number(ord.pay_promo_cny || 0);
+      activeSuccessOrder.pay_payable_cny = Number(ord.pay_payable_cny);
+      activeSuccessOrder.pay_promo_fx_rate = ord.pay_promo_fx_rate ? Number(ord.pay_promo_fx_rate) : activeSuccessOrder.pay_promo_fx_rate;
+      shouldReRenderPayBox = true;
+    }
+    if (ord.pay_payable_rub !== undefined && ord.pay_payable_rub !== null && activeSuccessOrder.pay_payable_rub == null) {
+      activeSuccessOrder.pay_promo_rub = Number(ord.pay_promo_rub || 0);
+      activeSuccessOrder.pay_payable_rub = Number(ord.pay_payable_rub);
+      shouldReRenderPayBox = true;
+    }
+    if ((ord.pay_match_status || "") !== (activeSuccessOrder.pay_match_status || "")) {
+      activeSuccessOrder.pay_match_status = ord.pay_match_status || "";
+      shouldReRenderPayBox = true;
+    }
     if (ord.payment_proof_url && !activeSuccessOrder.payment_proof_url) {
       activeSuccessOrder.payment_proof_url = ord.payment_proof_url;
     }
@@ -571,6 +587,8 @@ async function refreshSuccessLotteryBox() {
       activeSuccessOrder.is_paid = true;
       if (typeof syncOrderDetailPayStepUi === "function") syncOrderDetailPayStepUi();
       syncMyOrders();
+    } else if (shouldReRenderPayBox && !activeSuccessOrder.is_paid && typeof renderPaymentMethodBox === "function") {
+      renderPaymentMethodBox(activeSuccessOrder.total_price || 0);
     }
     const minAmt = (res.lottery_min_amount !== undefined && res.lottery_min_amount !== null)
       ? Number(res.lottery_min_amount)
@@ -1577,6 +1595,11 @@ async function recoverOrderByInputs(orderInputId, pinInputId, msgElId) {
       claim_pin: pin,
       nickname: res.order.nickname,
       total_price: res.order.total_price,
+      pay_promo_rub: Number(res.order.pay_promo_rub || 0),
+      pay_payable_rub: res.order.pay_payable_rub ?? null,
+      pay_promo_cny: Number(res.order.pay_promo_cny || 0),
+      pay_payable_cny: res.order.pay_payable_cny ?? null,
+      pay_promo_fx_rate: res.order.pay_promo_fx_rate ?? null,
       created_at: res.order.created_at
     });
     document.getElementById(orderInputId).value = "";

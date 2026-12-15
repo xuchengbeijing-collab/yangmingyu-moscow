@@ -586,10 +586,9 @@ async function loadOperatorsAdmin() {
     if (res.status === 404 || res.status === 400) {
       listEl.innerHTML = `
         <div class="panel-card" style="border-color:#F59E0B;background:#FFFBEB;">
-          <h3>${pencilIcon("alert")} 尚未开启运营账户权限管理</h3>
+          <h3>${pencilIcon("alert")} 运营账户管理暂不可用</h3>
           <p style="font-size:13px;color:#78350F;line-height:1.7;">
-            1. 在 Supabase Dashboard → <b>SQL Editor</b> 依次执行 <code>supabase_upgrade_v10_rbac.sql</code> 与 <code>supabase_upgrade_v11_rbac_hardening.sql</code>（v11 里先把 <code>v_owner_emails</code> 改成店主邮箱列表）；<br/>
-            2. 在 Supabase Dashboard → <b>Edge Functions</b> 部署 <code>manage-operators</code>（代码位于 <code>supabase/functions/manage-operators/index.ts</code>），即可在后台直接新增 / 删除运营账号。
+            请刷新页面重试，如持续异常请联系系统管理员处理。
           </p>
         </div>
       `;
@@ -936,7 +935,7 @@ async function callManageOperatorsEdge(payload) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.ok) {
-    throw new Error(data.error || `请求失败（HTTP ${res.status}），请确认已部署 manage-operators Edge Function`);
+    throw new Error(data.error || `请求失败（HTTP ${res.status}），请稍后重试`);
   }
   return data;
 }
@@ -1254,7 +1253,7 @@ async function changeMyPassword() {
       } else if (/reauthentication|nonce/i.test(raw)) {
         errText = "当前登录会话需要重新验证，请退出后重新登录再修改密码";
       } else if (/weak_password|at least|length/i.test(raw)) {
-        errText = "密码长度或复杂度不符合 Supabase 安全要求，请至少输入 6~8 位密码";
+        errText = "密码长度或复杂度不足，请至少输入 6~8 位密码";
       }
       msgEl.style.color = "#dc2626";
       msgEl.textContent = errText;

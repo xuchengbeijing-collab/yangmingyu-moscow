@@ -62,6 +62,10 @@ function updateAdminDebugUI() {
   if (accPill) {
     accPill.style.display = on ? "inline-flex" : "none";
   }
+  const accTestBtn = document.getElementById("btnAccTestWecomMsg");
+  if (accTestBtn) {
+    accTestBtn.style.display = on ? "inline-flex" : "none";
+  }
   const pushBtn = document.getElementById("btnPushFinanceReport");
   if (pushBtn) {
     pushBtn.innerHTML = on
@@ -354,14 +358,14 @@ async function doLogin() {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.access_token) {
-      errEl.textContent = data.error_description || data.msg || "账号或密码错误，请检查 Supabase 用户设置";
+      errEl.textContent = data.error_description || data.msg || "账号或密码错误，请检查后重试";
       return;
     }
     saveAuthSession(data, email);
     document.getElementById("loginPwd").value = "";
     await init();
   } catch (e) {
-    errEl.textContent = "网络错误，无法连接 Supabase 登录服务";
+    errEl.textContent = "网络连接异常，无法连接登录服务，请稍后重试";
   } finally {
     btn.disabled = false;
     btn.textContent = "Войти / 登录";
@@ -705,7 +709,7 @@ async function uploadImageToSupabase(file, folder, prefix = "img", preservePng =
       const err = await res.json();
       detail = err.message || err.error || detail;
     } catch (e) {}
-    throw new Error(`上传失败（${detail}），请先在 Supabase SQL Editor 执行最新 supabase_upgrade_v2.sql 创建 shop-assets 存储桶与权限`);
+    throw new Error(`上传失败（${detail}）`);
   }
   return `${SUPABASE_ORIGIN}/storage/v1/object/public/${SUPABASE_STORAGE_BUCKET}/${objectPath}`;
 }
@@ -719,7 +723,7 @@ async function handleDishFileUpload(inputEl, urlInputId, previewId, statusId) {
     const publicUrl = await uploadImageToSupabase(file, "dishes", "dish", false);
     document.getElementById(urlInputId).value = publicUrl;
     syncImgPreview(urlInputId, previewId);
-    if (stEl) { stEl.style.color = "#16a34a"; stEl.textContent = "已上传至 Supabase ✓（记得点添加/保存）"; }
+    if (stEl) { stEl.style.color = "#16a34a"; stEl.textContent = "图片上传成功 ✓（请点击保存）"; }
   } catch (e) {
     if (stEl) { stEl.style.color = "#dc2626"; stEl.textContent = e.message || "上传失败"; }
     alert(e.message || "上传失败");
@@ -743,7 +747,7 @@ function applyPreviewAsset(previewId, statusId, urlVal, defaultLocal, emptyHint)
   }
   if (urlVal) {
     st.style.color = "#16a34a";
-    st.textContent = "已使用 Supabase 云端图片 ✓";
+    st.textContent = "已使用云端图片 ✓";
   } else {
     st.style.color = "#64748b";
     st.textContent = emptyHint;
@@ -758,11 +762,11 @@ async function loadAssetsAdmin() {
     const map = {};
     rows.forEach(r => map[r.key] = r.value || "");
 
-    applyPreviewAsset("previewWechatQr", "statusWechatQr", map.wechat_pay_qr_url, "pay_qr.png", "当前默认使用同目录 pay_qr.png，建议上传至 Supabase");
+    applyPreviewAsset("previewWechatQr", "statusWechatQr", map.wechat_pay_qr_url, "pay_qr.png", "当前使用默认收款码");
     applyPreviewAsset("previewAlipayQr", "statusAlipayQr", map.alipay_qr_url, "", "尚未上传支付宝收款码");
     applyPreviewAsset("previewBankQr", "statusBankQr", map.bank_qr_url, "", "可选：不传时默认显示大号手机号复制卡片");
-    applyPreviewAsset("previewHostQr", "statusHostQr", map.host_qr_url, "host.png", "当前默认使用同目录 host.png，建议上传至 Supabase");
-    applyPreviewAsset("previewMascot", "statusMascot", map.mascot_url, "mascot.png", "当前默认使用同目录 mascot.png，建议上传至 Supabase");
+    applyPreviewAsset("previewHostQr", "statusHostQr", map.host_qr_url, "host.png", "当前使用默认群二维码");
+    applyPreviewAsset("previewMascot", "statusMascot", map.mascot_url, "mascot.png", "当前使用默认门店头像");
 
     document.getElementById("shopAddressInput").value = map.shop_address || "Москва, проспект Вернадского, 105, корп. 4（张亮麻辣烫旁）";
     document.getElementById("shopPhoneInput").value = map.shop_phone || "+79111341696";
@@ -810,7 +814,7 @@ async function checkDebugPasswordStatus() {
     if (!res.ok) {
       stEl.style.display = "block";
       stEl.style.color = "#b45309";
-      stEl.textContent = "⚠️ 请先在 Supabase SQL Editor 执行 supabase_upgrade_v6_debug_auth.sql";
+      stEl.textContent = "调试密码服务暂不可用";
       return;
     }
     const configured = await res.json();
@@ -825,7 +829,7 @@ async function checkDebugPasswordStatus() {
   } catch (e) {
     stEl.style.display = "block";
     stEl.style.color = "#64748b";
-    stEl.textContent = "状态检查失败，请确认已执行 supabase_upgrade_v6_debug_auth.sql";
+    stEl.textContent = "状态检查失败，请稍后重试";
   }
 }
 
@@ -846,7 +850,7 @@ async function saveDebugPassword() {
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data || data.ok !== true) {
       alert(res.status === 404
-        ? "请先在 Supabase SQL Editor 执行 supabase_upgrade_v6_debug_auth.sql"
+        ? "当前暂不支持修改调试密码，请联系系统管理员"
         : ("保存失败：" + ((data && data.error) || `HTTP ${res.status}`)));
       return;
     }
@@ -924,7 +928,7 @@ async function uploadStaticSettingImage(inputEl, settingKey, prefix, previewId, 
   const file = inputEl.files && inputEl.files[0];
   if (!file) return;
   const st = document.getElementById(statusId);
-  if (st) { st.style.color = "#2563eb"; st.textContent = "正在上传至 Supabase..."; }
+  if (st) { st.style.color = "#2563eb"; st.textContent = "正在上传图片..."; }
   try {
     const publicUrl = await uploadImageToSupabase(file, "brand", prefix, preservePng);
     await saveSingleSetting(settingKey, publicUrl);

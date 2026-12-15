@@ -124,7 +124,7 @@ async function bumpAdminMenuVersion(isManual = false) {
       }
       return true;
     } else if (isManual) {
-      alert("推送菜单版本失败：请确认已执行 supabase_upgrade_v12_pos.sql");
+      alert("推送菜单同步失败，请稍后重试");
     }
   } catch (e) {
     if (isManual) alert("网络异常，无法更新菜单版本号");
@@ -177,13 +177,13 @@ async function saveDishOrderFromBody(bodyEl) {
       })
     ));
     if (results.some(r => !r.ok)) {
-      throw new Error("请先在 Supabase SQL Editor 执行 supabase_upgrade_v5_menu_sort.sql");
+      throw new Error("保存菜品顺序失败，请稍后重试");
     }
     await bumpAdminMenuVersion(false);
     setMenuSortStatus("✅ 菜品顺序已保存并同步 POS");
   } catch (e) {
     setMenuSortStatus(e.message || "保存失败", true);
-    alert(e.message || "保存菜品顺序失败，请先执行 supabase_upgrade_v5_menu_sort.sql");
+    alert(e.message || "保存菜品顺序失败，请稍后重试");
   }
 }
 
@@ -561,7 +561,7 @@ async function batchGenerateMissingDescriptions() {
     const msg = (e && e.message) ? e.message : "批量生成失败";
     setMenuSortStatus(msg, true);
     if (msg.includes("EMPTY_INPUT")) {
-      alert("请先将最新版 supabase/functions/translate-menu-ru/index.ts 部署到 Supabase Edge Functions 后再点批量补全！");
+      alert("批量补全服务暂不可用，请稍后重试。");
     } else {
       alert(`批量补全中断（已完成 ${updatedCount} 道）：${msg}`);
     }
@@ -578,13 +578,7 @@ async function toggleMenuField(id, field, val) {
     body: JSON.stringify({ [field]: val })
   });
   if (!res.ok) {
-    if (field === "visible_on_index") {
-      alert("操作失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v44_menu_index_visibility.sql 新增 visible_on_index 字段。");
-    } else if (field === "include_in_stats") {
-      alert("操作失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v8_analytics.sql 新增 include_in_stats 字段。");
-    } else {
-      alert("操作失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v2.sql。");
-    }
+    alert("操作失败，请刷新页面后重试。");
     return;
   }
   await bumpAdminMenuVersion(false);
@@ -628,7 +622,7 @@ async function toggleCategoryIndexVisibility(catKey, visibleVal) {
     body: JSON.stringify({ visible_on_index: !!visibleVal })
   });
   if (!res.ok) {
-    alert("操作失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v44_menu_index_visibility.sql 新增 visible_on_index 字段。");
+    alert("操作失败，请刷新页面后重试。");
     return;
   }
   await bumpAdminMenuVersion(false);
@@ -646,7 +640,7 @@ async function toggleCategoryStats(catKey, includeVal) {
     body: JSON.stringify({ include_in_stats: !!includeVal })
   });
   if (!res.ok) {
-    alert("操作失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v8_analytics.sql 新增 include_in_stats 字段。");
+    alert("操作失败，请刷新页面后重试。");
     return;
   }
   await bumpAdminMenuVersion(false);
@@ -665,7 +659,7 @@ function copyMenuToForm(id) {
   document.getElementById("mDescZh").value = item.description_zh || "";
   document.getElementById("mImgUrl").value = item.image_url || "";
   syncImgPreview("mImgUrl", "mImgPreview");
-  document.getElementById("mUploadStatus").textContent = item.image_url ? "已带入原菜品图片" : "选图后自动压缩上传至 Supabase";
+  document.getElementById("mUploadStatus").textContent = item.image_url ? "已带入原菜品图片" : "选择图片后自动上传";
   document.getElementById("mIsHot").checked = !!item.is_hot;
   document.getElementById("mIsAddon").checked = !!item.is_addon;
   document.getElementById("mHasSpice").checked = !!item.has_spice;
@@ -701,11 +695,11 @@ async function requestMenuTranslation(payload) {
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 404) {
-    throw new Error("请先在 Supabase Edge Functions 部署 translate-menu-ru 函数（或手动填写俄文）");
+    throw new Error("AI 翻译服务暂不可用，请手动填写俄文");
   }
   if (!res.ok || !data || !data.ok) {
     const code = data && data.error ? data.error : `HTTP ${res.status}`;
-    if (code === "NO_AI_KEYS") throw new Error("尚未在 Supabase Edge Functions Secrets 配置 AI API Key");
+    if (code === "NO_AI_KEYS") throw new Error("尚未配置 AI 模型，请先在「门店与系统 → 系统与 AI」中添加");
     throw new Error(data && data.detail ? `AI 翻译失败：${data.detail}` : `AI 翻译失败（${code}）`);
   }
   return data;
@@ -891,7 +885,7 @@ async function saveEditMenu() {
     });
   }
   if (!res.ok) {
-    alert("保存失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v2.sql 新增菜品字段。");
+    alert("保存失败，请检查网络连接后重试。");
     return;
   }
   closeEditMenu();
@@ -1417,14 +1411,14 @@ async function startVoiceAudioRecorder() {
         if (msg.includes("NO_GEMINI_KEY_FOR_AUDIO")) {
           setVoiceDishUiState(
             false,
-            "录音已获取，但云端未配置 GEMINI_API_KEY（音频直传需 Gemini）；请点击上方输入框用手机键盘语音听写转文字，再点「✨ AI 解析填表」",
+            "当前未开启语音直传，请点击上方输入框使用手机键盘语音输入文字，再点「AI 解析填表」",
             "#d97706"
           );
           document.getElementById("voiceDishTranscript")?.focus();
         } else if (msg.includes("EMPTY_INPUT")) {
           setVoiceDishUiState(
             false,
-            "云端 translate-menu-ru 函数尚为旧版（未开启音频直传）；请点输入框用手机键盘语音输入文字后点「✨ AI 解析填表」，或部署新版 Edge Function",
+            "当前暂不支持语音直传，请点击上方输入框使用手机键盘语音输入文字，再点「AI 解析填表」",
             "#d97706"
           );
           document.getElementById("voiceDishTranscript")?.focus();
@@ -1682,7 +1676,7 @@ async function addMenuItem() {
     });
   }
   if (!res.ok) {
-    alert("添加失败！请先在 Supabase SQL Editor 执行 supabase_upgrade_v2.sql 新增菜品字段。");
+    alert("添加失败，请检查网络连接后重试。");
     return;
   }
   ["mName", "mNameZh", "mPrice", "mDesc", "mDescZh", "mImgUrl", "voiceDishTranscript"].forEach(id => {
@@ -1693,7 +1687,7 @@ async function addMenuItem() {
   const vSt = document.getElementById("voiceDishStatus");
   if (vSt) vSt.textContent = "";
   syncImgPreview("mImgUrl", "mImgPreview");
-  document.getElementById("mUploadStatus").textContent = "选图后自动压缩上传至 Supabase";
+  document.getElementById("mUploadStatus").textContent = "选择图片后自动上传";
   if (stEl) {
     stEl.style.color = "#15803d";
     stEl.textContent = "✅ 已添加菜品并同步版本心跳！可继续新增，或切到「📋 已有菜品」查看";
@@ -2455,7 +2449,7 @@ async function addPrizeTier(chKey) {
     body: JSON.stringify({ lottery_type: channel, name_zh, name_ru, prize_type, prize_value, probability, active: true })
   });
   if (!res.ok) {
-    alert("添加奖项失败，请确认已执行 v41 升级脚本");
+    alert("添加奖项失败，请稍后重试");
     return;
   }
   await loadLotteryAdmin();
@@ -2521,7 +2515,7 @@ async function generateCouponBatch(chKey) {
   if (!res.ok) {
     if (msgEl) {
       msgEl.style.color = "#dc2626";
-      msgEl.textContent = "生成失败，请检查数据库是否已执行 v41 升级脚本";
+      msgEl.textContent = "生成失败，请稍后重试";
     }
     return;
   }

@@ -849,7 +849,7 @@ async function loadMenu() {
     console.error("loadMenu error:", e);
     if (!hasCachedMenu) {
       document.getElementById("menuList").textContent =
-        `Ошибка загрузки меню / 菜单加载失败（${e.message || "请检查网络或 Supabase 配置"}）`;
+        `Ошибка загрузки меню / 菜单加载失败（${e.message || "请检查网络连接后重试"}）`;
     }
   }
 }
@@ -937,8 +937,8 @@ function renderMenu() {
   if (list.length === 0) {
     el.innerHTML = `<div style="padding:20px;text-align:center;color:#64748b;font-size:14px;">
       ${lang === "zh"
-        ? "暂无菜品数据（若 Supabase 中已有菜品，请确认 menu 表已关闭 RLS 并执行了 supabase_lottery.sql）"
-        : "Меню пока пусто (проверьте таблицу menu и настройки RLS в Supabase)"}
+        ? "暂无菜品数据"
+        : "Меню пока пусто"}
     </div>`;
     return;
   }
@@ -1900,6 +1900,11 @@ async function submitOrder() {
       claim_pin: claimPin,
       nickname: nickname,
       total_price: totalPrice,
+      pay_promo_rub: Number(data.pay_promo_rub || 0),
+      pay_payable_rub: data.pay_payable_rub !== undefined && data.pay_payable_rub !== null ? Number(data.pay_payable_rub) : null,
+      pay_promo_cny: Number(data.pay_promo_cny || 0),
+      pay_payable_cny: data.pay_payable_cny !== undefined && data.pay_payable_cny !== null ? Number(data.pay_payable_cny) : null,
+      pay_promo_fx_rate: data.pay_promo_fx_rate !== undefined && data.pay_promo_fx_rate !== null ? Number(data.pay_promo_fx_rate) : null,
       dining_mode: data.dining_mode || diningMode,
       table_num: tableNum,
       arrival_time: data.arrival_time || "",
@@ -1934,6 +1939,12 @@ async function submitOrder() {
       nickname: nickname,
       customer_phone: rawPhone,
       total_price: totalPrice,
+      pay_promo_rub: Number(data.pay_promo_rub || 0),
+      pay_payable_rub: data.pay_payable_rub !== undefined && data.pay_payable_rub !== null ? Number(data.pay_payable_rub) : null,
+      pay_promo_cny: Number(data.pay_promo_cny || 0),
+      pay_payable_cny: data.pay_payable_cny !== undefined && data.pay_payable_cny !== null ? Number(data.pay_payable_cny) : null,
+      pay_promo_fx_rate: data.pay_promo_fx_rate !== undefined && data.pay_promo_fx_rate !== null ? Number(data.pay_promo_fx_rate) : null,
+      pay_match_status: "",
       table_num: tableNum,
       dining_mode: data.dining_mode || diningMode,
       is_courier: isCourier,
@@ -1981,6 +1992,12 @@ function openOrderDetailModal(orderView) {
     order_no: orderNo,
     claim_pin: claimPin,
     total_price: totalPrice,
+    pay_promo_rub: Number(orderView.pay_promo_rub || 0),
+    pay_payable_rub: orderView.pay_payable_rub !== undefined && orderView.pay_payable_rub !== null ? Number(orderView.pay_payable_rub) : null,
+    pay_promo_cny: Number(orderView.pay_promo_cny || 0),
+    pay_payable_cny: orderView.pay_payable_cny !== undefined && orderView.pay_payable_cny !== null ? Number(orderView.pay_payable_cny) : null,
+    pay_promo_fx_rate: orderView.pay_promo_fx_rate !== undefined && orderView.pay_promo_fx_rate !== null ? Number(orderView.pay_promo_fx_rate) : null,
+    pay_match_status: orderView.pay_match_status || "",
     is_courier: isCourier,
     is_paid: isPaid,
     is_reopen: isReopen,
@@ -2146,6 +2163,12 @@ function reopenOrderByNo(orderNo) {
     nickname: ord.nickname,
     customer_phone: "",
     total_price: ord.total_price,
+    pay_promo_rub: Number(ord.pay_promo_rub ?? item.pay_promo_rub ?? 0),
+    pay_payable_rub: ord.pay_payable_rub ?? item.pay_payable_rub ?? null,
+    pay_promo_cny: Number(ord.pay_promo_cny ?? item.pay_promo_cny ?? 0),
+    pay_payable_cny: ord.pay_payable_cny ?? item.pay_payable_cny ?? null,
+    pay_promo_fx_rate: ord.pay_promo_fx_rate ?? item.pay_promo_fx_rate ?? null,
+    pay_match_status: ord.pay_match_status || "",
     table_num: ord.table_num,
     dining_mode: ord.dining_mode,
     is_courier: ord.dining_mode === "courier" || ord.table_num === "速递",
