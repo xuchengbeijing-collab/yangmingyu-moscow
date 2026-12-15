@@ -828,7 +828,7 @@
             <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="color:#C86D14;flex-shrink:0;"><path d="M7 16V4m0 0L3 8m4-4l4 4"/><path d="M17 8v12m0 0l4-4m-4 4l-4-4"/></svg>
             <span id="accAiRateBadge">汇率加载中...</span>
           </div>
-          <button type="button" class="btn btn-gray btn-sm" id="btnQuickSetMonthRate" onclick="quickSetMonthRateFromAiBar()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4m0 0L3 8m4-4l4 4"/><path d="M17 8v12m0 0l4-4m-4 4l-4-4"/></svg> 设本月记账汇率</button>
+          <button type="button" class="btn btn-gray btn-sm" id="btnQuickSetMonthRate" onclick="quickSetMonthRateFromAiBar()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V4m0 0L3 8m4-4l4 4"/><path d="M17 8v12m0 0l4-4m-4 4l-4-4"/></svg> 设置该月汇率</button>
         </div>
 
         <!-- 支出明细 3 个整月保留策略提醒条（有超期明细时自动展示） -->
@@ -1695,13 +1695,19 @@
             <input id="eoArrivalTime" maxlength="40" placeholder="选填，如：18:30" />
           </div>
         </div>
-        <div class="edit-field">
-          <label for="eoStatus">订单状态</label>
-          <select id="eoStatus">
-            <option value="new">待处理 (new)</option>
-            <option value="done">已完成 (done)</option>
-            <option value="cancelled">已取消 (cancelled)</option>
-          </select>
+        <div class="resp-grid-2">
+          <div class="edit-field">
+            <label for="eoDinersCount">就餐人数（0=加单，留空自动推算）</label>
+            <input id="eoDinersCount" type="number" min="0" max="50" step="1" placeholder="如：2（0 表示加单）" />
+          </div>
+          <div class="edit-field">
+            <label for="eoStatus">订单状态</label>
+            <select id="eoStatus">
+              <option value="new">待处理 (new)</option>
+              <option value="done">已完成 (done)</option>
+              <option value="cancelled">已取消 (cancelled)</option>
+            </select>
+          </div>
         </div>
         <div class="edit-field" style="margin-bottom:0;">
           <label for="eoNote">订单备注</label>
@@ -1779,11 +1785,11 @@
   <script src="assets/receipt-template.js?v=20261213_10"></script>
   <script src="assets/feie-wifi-guide.js?v=20261213_07"></script>
   <script src="assets/admin-audio.js?v=20261211_03"></script>
-  <script src="assets/admin-orders.js?v=20261215_01"></script>
+  <script src="assets/admin-orders.js?v=20261215_02"></script>
   <script src="assets/admin-menu-lottery.js?v=20261215_01"></script>
   <script src="assets/admin-members.js?v=20261215_01"></script>
   <script src="assets/admin-xlsx.js?v=20261212_04"></script>
-  <script src="assets/admin-accounting.js?v=20261215_04"></script>
+  <script src="assets/admin-accounting.js?v=20261215_05"></script>
   <script src="assets/admin-operators.js?v=20261212_25"></script>
   <script src="assets/admin-ai.js?v=20261211_04"></script>
   <script src="assets/admin-app.js?v=20261215_01"></script>
