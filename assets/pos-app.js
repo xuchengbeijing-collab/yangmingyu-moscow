@@ -2268,6 +2268,27 @@ function refreshPosCloudSyncCompositeUI() {
   }
 }
 
+function positionPosCloudSyncPopover() {
+  const wrap = document.getElementById("posCloudSyncWrap");
+  const pop = document.getElementById("posCloudSyncPopover");
+  if (!wrap || !pop || !wrap.classList.contains("open")) return;
+  pop.style.left = "50%";
+  pop.style.right = "auto";
+  pop.style.transform = "translateX(-50%)";
+  const rect = pop.getBoundingClientRect();
+  const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+  const margin = 12;
+  let shift = 0;
+  if (rect.left < margin) {
+    shift = margin - rect.left;
+  } else if (rect.right > vw - margin) {
+    shift = (vw - margin) - rect.right;
+  }
+  if (shift !== 0) {
+    pop.style.transform = `translateX(calc(-50% + ${Math.round(shift)}px))`;
+  }
+}
+
 function togglePosCloudSyncMenu(ev) {
   if (ev) ev.stopPropagation();
   const wrap = document.getElementById("posCloudSyncWrap");
@@ -2280,6 +2301,9 @@ function togglePosCloudSyncMenu(ev) {
   }
   wrap.classList.toggle("open", willOpen);
   if (btn) btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+  if (willOpen) {
+    requestAnimationFrame(positionPosCloudSyncPopover);
+  }
 }
 
 function closePosCloudSyncMenu() {
@@ -2288,6 +2312,10 @@ function closePosCloudSyncMenu() {
   if (wrap) wrap.classList.remove("open");
   if (btn) btn.setAttribute("aria-expanded", "false");
 }
+
+window.addEventListener("resize", () => {
+  positionPosCloudSyncPopover();
+});
 
 document.addEventListener("click", (e) => {
   const wrap = document.getElementById("posCloudSyncWrap");
