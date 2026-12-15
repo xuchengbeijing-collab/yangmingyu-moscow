@@ -9210,13 +9210,20 @@ async function fetchOnlineIncomingOrders(isManual = false) {
     if (isPosStaffLoggedIn()) {
       // 已登录员工直接查今日非 POS 订单（含 source IS NULL 兼容，以及电话、会员、金额明细字段，供小票模板准确打印）
       const startIso = `${moscowToday}T00:00:00+03:00`;
-      const fullSelectFields = "id,order_no,table_num,dining_mode,spice,nickname,customer_phone,member_id,items,items_subtotal,packaging_fee,discount_amount,total_price,payment_method,note,status,is_paid,is_test,payment_proof_url,proof_ai_status,courier_arriving_at,created_at";
+      const fullSelectFields = "id,order_no,table_num,dining_mode,spice,nickname,customer_phone,member_id,items,items_subtotal,packaging_fee,discount_amount,total_price,payment_method,pay_currency,paid_amount_rub,paid_amount_cny,fx_rate,pay_promo_rub,pay_payable_rub,pay_promo_cny,pay_payable_cny,pay_promo_fx_rate,pay_match_status,pay_matched_amount,pay_matched_currency,pay_matched_channel,pay_matched_summary,note,status,is_paid,is_test,payment_proof_url,proof_ai_status,courier_arriving_at,created_at";
+      const preV59SelectFields = "id,order_no,table_num,dining_mode,spice,nickname,customer_phone,member_id,items,items_subtotal,packaging_fee,discount_amount,total_price,payment_method,pay_currency,paid_amount_cny,fx_rate,pay_promo_rub,pay_payable_rub,pay_promo_cny,pay_payable_cny,pay_promo_fx_rate,pay_match_status,pay_matched_amount,pay_matched_currency,pay_matched_channel,pay_matched_summary,note,status,is_paid,is_test,payment_proof_url,proof_ai_status,courier_arriving_at,created_at";
       const basicSelectFields = "id,order_no,table_num,dining_mode,spice,nickname,customer_phone,items,total_price,note,status,is_paid,is_test,payment_proof_url,proof_ai_status,courier_arriving_at,created_at";
       const minimalSelectFields = "id,order_no,table_num,dining_mode,nickname,customer_phone,items,total_price,note,status,is_paid,is_test,created_at";
       res = await authFetch(
         `${SUPABASE_URL}/orders?select=${fullSelectFields}&or=(source.is.null,source.neq.pos)&created_at=gte.${encodeURIComponent(startIso)}&order=created_at.desc,id.desc&limit=300`,
         { headers: HEADERS, cache: "no-store" }
       );
+      if (!res.ok && res.status === 400) {
+        res = await authFetch(
+          `${SUPABASE_URL}/orders?select=${preV59SelectFields}&or=(source.is.null,source.neq.pos)&created_at=gte.${encodeURIComponent(startIso)}&order=created_at.desc,id.desc&limit=300`,
+          { headers: HEADERS, cache: "no-store" }
+        );
+      }
       if (!res.ok && res.status === 400) {
         res = await authFetch(
           `${SUPABASE_URL}/orders?select=${basicSelectFields}&created_at=gte.${encodeURIComponent(startIso)}&order=created_at.desc,id.desc&limit=300`,
@@ -9384,47 +9391,378 @@ async function fetchOnlineIncomingOrders(isManual = false) {
   }
 }
 
+let posConfirmOnlinePaidOrderId = null;
+let posConfirmOnlinePaidSnapshot = null;
+let posConfirmOnlinePaidMode = "promo"; // "promo" | "original"
+let posConfirmOnlinePaidSubmitting = false;
+
+function roundPosMoney2(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+}
+
+function getPosOnlineConfirmAmounts(ord, mode = "promo") {
+  const origRub = Math.max(0, roundPosMoney2(ord?.total_price || 0));
+  const fx = Number(ord?.pay_promo_fx_rate || 0) > 0
+    ? Number(ord.pay_promo_fx_rate)
+    : (Number(ord?.fx_rate || 0) > 0 ? Number(ord.fx_rate) : getPosCnyToRubRate());
+  const origCny = fx > 0 ? roundPosMoney2(origRub / fx) : 0;
+  const promoRub = Math.max(0, roundPosMoney2(ord?.pay_promo_rub || 0));
+  const payableRub = Number(ord?.pay_payable_rub || 0) > 0 ? roundPosMoney2(ord.pay_payable_rub) : origRub;
+  const promoCny = Math.max(0, roundPosMoney2(ord?.pay_promo_cny || 0));
+  const payableCny = Number(ord?.pay_payable_cny || 0) > 0 ? roundPosMoney2(ord.pay_payable_cny) : origCny;
+  const hasAnyPromo = (promoRub > 0 && payableRub > 0 && payableRub < origRub) || (promoCny > 0 && payableCny > 0);
+  const usePromo = mode === "promo" && hasAnyPromo;
+  const rubAmt = usePromo && promoRub > 0 && payableRub > 0 ? payableRub : origRub;
+  const cnyAmt = usePromo && promoCny > 0 && payableCny > 0 ? payableCny : origCny;
+  const cnyEquivRub = fx > 0 && cnyAmt > 0 ? roundPosMoney2(cnyAmt * fx) : origRub;
+  return {
+    origRub,
+    origCny,
+    fx,
+    promoRub,
+    payableRub,
+    promoCny,
+    payableCny,
+    hasAnyPromo,
+    usePromo,
+    rubAmt,
+    cnyAmt,
+    cnyEquivRub
+  };
+}
+
+async function executePosConfirmOnlinePaidPatch(orderId, patchBody) {
+  let effectivePatch = { ...patchBody };
+  let res = await authFetch(`${SUPABASE_URL}/orders?id=eq.${Number(orderId)}`, {
+    method: "PATCH",
+    headers: HEADERS,
+    body: JSON.stringify(effectivePatch)
+  });
+  if (res.status === 400 && Object.prototype.hasOwnProperty.call(effectivePatch, "paid_amount_rub")) {
+    delete effectivePatch.paid_amount_rub;
+    res = await authFetch(`${SUPABASE_URL}/orders?id=eq.${Number(orderId)}`, {
+      method: "PATCH",
+      headers: HEADERS,
+      body: JSON.stringify(effectivePatch)
+    });
+  }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    return { ok: false, error: err.message || err.error || `HTTP ${res.status}` };
+  }
+  const target = onlineIncomingOrders.find(o => Number(o.id) === Number(orderId));
+  if (target) {
+    Object.assign(target, effectivePatch);
+  }
+  updateOnlineOrderBadgeUI();
+  await renderTodayOrdersTable();
+  const chTxt = effectivePatch.payment_method ? `（${effectivePatch.payment_method}）` : "";
+  showPosToast(`已确认该线上订单收款${chTxt}`, "success");
+  if (target) {
+    markOnlineOrderAutoPrinted(orderId, onlineOrdersDateStr || getMoscowTodayDateStr());
+    autoPrintOnlineOrder(target);
+  }
+  return { ok: true };
+}
+
+function closePosConfirmOnlinePaidModal() {
+  const modal = document.getElementById("posConfirmOnlinePaidModal");
+  if (modal) modal.classList.remove("open");
+  posConfirmOnlinePaidOrderId = null;
+  posConfirmOnlinePaidSnapshot = null;
+  posConfirmOnlinePaidSubmitting = false;
+}
+
+function setPosConfirmPaidPriceMode(mode) {
+  posConfirmOnlinePaidMode = mode === "original" ? "original" : "promo";
+  renderPosConfirmOnlinePaidBody();
+}
+
+function togglePosConfirmPaidCustom() {
+  const panel = document.getElementById("posCpCustomPanel");
+  if (!panel) return;
+  const willOpen = panel.style.display === "none";
+  panel.style.display = willOpen ? "block" : "none";
+  if (willOpen) onPosConfirmPaidCustomMethodChange();
+}
+
+function onPosConfirmPaidCustomMethodChange() {
+  if (!posConfirmOnlinePaidSnapshot) return;
+  const method = document.getElementById("posCpCustomMethod")?.value || "卢布转账";
+  const lbl = document.getElementById("posCpCustomAmountLabel");
+  const amtEl = document.getElementById("posCpCustomAmount");
+  const fxWrap = document.getElementById("posCpCustomFxWrap");
+  const fxEl = document.getElementById("posCpCustomFxRate");
+  const info = getPosOnlineConfirmAmounts(posConfirmOnlinePaidSnapshot, posConfirmOnlinePaidMode);
+  const isCny = method === "微信" || method === "支付宝";
+  if (lbl) lbl.textContent = isCny ? "实际收到人民币 (¥)" : "实际收到卢布 (₽)";
+  if (fxWrap) fxWrap.style.display = isCny ? "block" : "none";
+  if (fxEl && (!fxEl.value || Number(fxEl.value) <= 0)) fxEl.value = info.fx;
+  if (amtEl) amtEl.value = isCny ? String(info.cnyAmt) : String(info.rubAmt);
+}
+
+function renderPosConfirmOnlinePaidBody() {
+  const ord = posConfirmOnlinePaidSnapshot;
+  if (!ord) return;
+  const info = getPosOnlineConfirmAmounts(ord, posConfirmOnlinePaidMode);
+  const metaEl = document.getElementById("posCpOrderMeta");
+  const hintEl = document.getElementById("posCpPromoHint");
+  const toggleWrap = document.getElementById("posCpModeToggleWrap");
+  const promoBtn = document.getElementById("posCpModePromoBtn");
+  const origBtn = document.getElementById("posCpModeOrigBtn");
+  const gridEl = document.getElementById("posCpChannelGrid");
+  const errEl = document.getElementById("posCpErrorMsg");
+
+  if (errEl) errEl.textContent = "";
+  if (metaEl) {
+    const label = ord.order_no || `#${ord.id}`;
+    const place = ord.dining_mode === "courier" ? "Yandex 速递" : (ord.dining_mode === "takeaway" ? "打包自提" : (ord.table_num || "堂食"));
+    metaEl.innerHTML = `
+      <div><b>单号：${escHtml(label)}</b> · ${escHtml(place)} · 订单原价 <b>${info.origRub} ₽</b></div>
+      <div style="color:#786452;margin-top:2px;">结算汇率参考：1 ¥ = ${info.fx} ₽${ord.nickname ? ` · 顾客：${escHtml(ord.nickname)}` : ""}</div>
+    `;
+  }
+  if (hintEl) {
+    if (info.hasAnyPromo) {
+      const parts = [];
+      if (info.promoRub > 0) parts.push(`俄卡立减应付 <b>${info.payableRub} ₽</b>（省 ${info.promoRub} ₽）`);
+      if (info.promoCny > 0) parts.push(`微信/支付宝立减应付 <b>¥${info.payableCny}</b>（省 ¥${info.promoCny}）`);
+      hintEl.style.display = "block";
+      hintEl.innerHTML = `该线上单已生成随机立减：${parts.join("；")}。入账后营业额将按实收金额统计。`;
+    } else {
+      hintEl.style.display = "none";
+      hintEl.innerHTML = "";
+    }
+  }
+  if (toggleWrap) toggleWrap.style.display = info.hasAnyPromo ? "grid" : "none";
+  if (promoBtn) promoBtn.classList.toggle("active", posConfirmOnlinePaidMode === "promo");
+  if (origBtn) origBtn.classList.toggle("active", posConfirmOnlinePaidMode === "original");
+
+  const rubSaveTxt = (info.usePromo && info.promoRub > 0) ? `立减 ${info.promoRub} ₽` : "按原价入账";
+  const cnySaveTxt = (info.usePromo && info.promoCny > 0)
+    ? `立减 ¥${info.promoCny} · 折合 ${info.cnyEquivRub} ₽`
+    : `折合 ${info.cnyEquivRub} ₽`;
+  const rubIco = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>`;
+  const wechatIco = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`;
+  const alipayIco = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 8h10"/><path d="M12 6v5"/><path d="M8 15c2.2-2.2 5.6-2.2 8 0"/><path d="M15 11c-1.5 3.2-4.2 5.2-7.5 5.5"/></svg>`;
+
+  if (gridEl) {
+    gridEl.innerHTML = `
+      <button type="button" class="pos-cp-channel-btn is-rub" onclick="submitPosConfirmOnlinePaidQuick('卢布转账')">
+        <span class="pos-cp-channel-left">
+          <span class="pos-cp-channel-ico">${rubIco}</span>
+          <span>
+            <div class="pos-cp-channel-title">俄卡转账 / SBP（卢布）</div>
+            <div class="pos-cp-channel-sub">记入「卢布转账」实收营业额</div>
+          </span>
+        </span>
+        <span class="pos-cp-channel-right">
+          <div class="pos-cp-channel-amt">${info.rubAmt} ₽</div>
+          <div class="pos-cp-channel-save">${rubSaveTxt}</div>
+        </span>
+      </button>
+      <button type="button" class="pos-cp-channel-btn is-wechat" onclick="submitPosConfirmOnlinePaidQuick('微信')">
+        <span class="pos-cp-channel-left">
+          <span class="pos-cp-channel-ico">${wechatIco}</span>
+          <span>
+            <div class="pos-cp-channel-title">微信支付（人民币）</div>
+            <div class="pos-cp-channel-sub">记入「微信」原币 ¥，按汇率 ${info.fx} 折算</div>
+          </span>
+        </span>
+        <span class="pos-cp-channel-right">
+          <div class="pos-cp-channel-amt">¥ ${info.cnyAmt}</div>
+          <div class="pos-cp-channel-save">${cnySaveTxt}</div>
+        </span>
+      </button>
+      <button type="button" class="pos-cp-channel-btn is-alipay" onclick="submitPosConfirmOnlinePaidQuick('支付宝')">
+        <span class="pos-cp-channel-left">
+          <span class="pos-cp-channel-ico">${alipayIco}</span>
+          <span>
+            <div class="pos-cp-channel-title">支付宝（人民币）</div>
+            <div class="pos-cp-channel-sub">记入「支付宝」原币 ¥，按汇率 ${info.fx} 折算</div>
+          </span>
+        </span>
+        <span class="pos-cp-channel-right">
+          <div class="pos-cp-channel-amt">¥ ${info.cnyAmt}</div>
+          <div class="pos-cp-channel-save">${cnySaveTxt}</div>
+        </span>
+      </button>
+    `;
+  }
+  const customPanel = document.getElementById("posCpCustomPanel");
+  if (customPanel && customPanel.style.display !== "none") {
+    onPosConfirmPaidCustomMethodChange();
+  }
+}
+
+function openPosConfirmOnlinePaidModal(orderId) {
+  const target = onlineIncomingOrders.find(o => Number(o.id) === Number(orderId)) || null;
+  if (!target) {
+    showPosToast("未找到该线上订单，请先刷新列表", "warn");
+    return;
+  }
+  posConfirmOnlinePaidOrderId = Number(orderId);
+  posConfirmOnlinePaidSnapshot = target;
+  const info = getPosOnlineConfirmAmounts(target, "promo");
+  posConfirmOnlinePaidMode = info.hasAnyPromo ? "promo" : "original";
+  posConfirmOnlinePaidSubmitting = false;
+
+  const customPanel = document.getElementById("posCpCustomPanel");
+  if (customPanel) customPanel.style.display = "none";
+  renderPosConfirmOnlinePaidBody();
+
+  const modal = document.getElementById("posConfirmOnlinePaidModal");
+  if (modal) modal.classList.add("open");
+}
+
+async function submitPosConfirmOnlinePaidQuick(channel) {
+  if (posConfirmOnlinePaidSubmitting || !posConfirmOnlinePaidOrderId || !posConfirmOnlinePaidSnapshot) return;
+  const errEl = document.getElementById("posCpErrorMsg");
+  if (errEl) errEl.textContent = "";
+  posConfirmOnlinePaidSubmitting = true;
+  document.querySelectorAll("#posCpChannelGrid .pos-cp-channel-btn").forEach(b => { b.disabled = true; });
+  try {
+    const info = getPosOnlineConfirmAmounts(posConfirmOnlinePaidSnapshot, posConfirmOnlinePaidMode);
+    const paidAtIso = new Date().toISOString();
+    const patchBody = { is_paid: true, paid_at: paidAtIso };
+    if (channel === "微信" || channel === "支付宝") {
+      patchBody.payment_method = channel;
+      patchBody.pay_currency = "CNY";
+      patchBody.paid_amount_cny = info.cnyAmt;
+      patchBody.fx_rate = info.fx;
+      patchBody.paid_amount_rub = roundPosMoney2(info.cnyAmt * info.fx);
+    } else {
+      patchBody.payment_method = channel || "卢布转账";
+      patchBody.pay_currency = "RUB";
+      patchBody.paid_amount_rub = info.rubAmt;
+      patchBody.paid_amount_cny = null;
+      patchBody.fx_rate = null;
+    }
+    const r = await executePosConfirmOnlinePaidPatch(posConfirmOnlinePaidOrderId, patchBody);
+    if (!r.ok) {
+      if (errEl) errEl.textContent = `确认收款失败：${r.error}`;
+      return;
+    }
+    closePosConfirmOnlinePaidModal();
+  } catch (e) {
+    if (errEl) errEl.textContent = `确认收款失败：${(e && e.message) || "网络异常"}`;
+  } finally {
+    posConfirmOnlinePaidSubmitting = false;
+    document.querySelectorAll("#posCpChannelGrid .pos-cp-channel-btn").forEach(b => { b.disabled = false; });
+  }
+}
+
+async function submitPosConfirmOnlinePaidCustom() {
+  if (posConfirmOnlinePaidSubmitting || !posConfirmOnlinePaidOrderId || !posConfirmOnlinePaidSnapshot) return;
+  const errEl = document.getElementById("posCpErrorMsg");
+  const btn = document.getElementById("btnPosCpCustomSubmit");
+  if (errEl) errEl.textContent = "";
+
+  const method = (document.getElementById("posCpCustomMethod")?.value || "卢布转账").trim();
+  const amtNum = parseFloat(document.getElementById("posCpCustomAmount")?.value || "");
+  const isCny = method === "微信" || method === "支付宝";
+  if (!Number.isFinite(amtNum) || amtNum <= 0) {
+    if (errEl) errEl.textContent = "请填写有效的实际收款金额（大于 0）";
+    return;
+  }
+  let fxNum = 0;
+  if (isCny) {
+    fxNum = parseFloat(document.getElementById("posCpCustomFxRate")?.value || "");
+    if (!Number.isFinite(fxNum) || fxNum <= 0) {
+      if (errEl) errEl.textContent = "请填写有效的人民币结算汇率（大于 0）";
+      return;
+    }
+  }
+
+  posConfirmOnlinePaidSubmitting = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "提交中...";
+  }
+  try {
+    const paidAtIso = new Date().toISOString();
+    const patchBody = { is_paid: true, paid_at: paidAtIso, payment_method: method };
+    if (isCny) {
+      patchBody.pay_currency = "CNY";
+      patchBody.paid_amount_cny = roundPosMoney2(amtNum);
+      patchBody.fx_rate = Number(fxNum.toFixed(4));
+      patchBody.paid_amount_rub = roundPosMoney2(amtNum * fxNum);
+    } else {
+      patchBody.pay_currency = "RUB";
+      patchBody.paid_amount_rub = roundPosMoney2(amtNum);
+      patchBody.paid_amount_cny = null;
+      patchBody.fx_rate = null;
+    }
+    const r = await executePosConfirmOnlinePaidPatch(posConfirmOnlinePaidOrderId, patchBody);
+    if (!r.ok) {
+      if (errEl) errEl.textContent = `确认收款失败：${r.error}`;
+      return;
+    }
+    closePosConfirmOnlinePaidModal();
+  } catch (e) {
+    if (errEl) errEl.textContent = `确认收款失败：${(e && e.message) || "网络异常"}`;
+  } finally {
+    posConfirmOnlinePaidSubmitting = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "按此金额确认收款";
+    }
+  }
+}
+
 async function confirmOnlineOrderPaid(orderId) {
   if (!requirePosCapability("online_orders_operate", "确认线上订单收款")) return;
   if (navigator.onLine === false) {
     showPosToast("当前离线，请联网后操作", "warn");
     return;
   }
+  if (!isPosStaffLoggedIn()) {
+    requirePosStaffAuth("确认线上订单收款");
+    return;
+  }
+  const target = onlineIncomingOrders.find(o => Number(o.id) === Number(orderId)) || null;
+  const existingMethod = String(target?.payment_method || "").trim();
+
+  // 1) 收款机已精准核验到账：一键直通确认，自动落库渠道与实收金额
+  if (target && target.pay_match_status === "matched") {
+    try {
+      const paidAtIso = new Date().toISOString();
+      const patchBody = { is_paid: true, paid_at: paidAtIso };
+      if (!existingMethod) {
+        const ch = String(target.pay_matched_channel || "").trim();
+        const cur = String(target.pay_matched_currency || "").toUpperCase();
+        const amt = roundPosMoney2(target.pay_matched_amount || 0);
+        if (cur === "CNY" && amt > 0) {
+          const usedFx = Number(target.pay_promo_fx_rate || 0) > 0 ? Number(target.pay_promo_fx_rate) : getPosCnyToRubRate();
+          patchBody.payment_method = ch === "微信" ? "微信" : "支付宝";
+          patchBody.pay_currency = "CNY";
+          patchBody.paid_amount_cny = amt;
+          patchBody.fx_rate = usedFx;
+          patchBody.paid_amount_rub = roundPosMoney2(amt * usedFx);
+        } else if (cur === "RUB" && amt > 0) {
+          patchBody.payment_method = "卢布转账";
+          patchBody.pay_currency = "RUB";
+          patchBody.paid_amount_rub = amt;
+        }
+      }
+      const r = await executePosConfirmOnlinePaidPatch(orderId, patchBody);
+      if (!r.ok) showPosToast(`确认收款失败：${r.error}`, "error");
+    } catch (e) {
+      showPosToast("确认收款失败，请稍后重试", "error");
+    }
+    return;
+  }
+
+  // 2) 弹出一步选渠道弹窗，自动带入立减后实收金额
+  if (target && document.getElementById("posConfirmOnlinePaidModal")) {
+    openPosConfirmOnlinePaidModal(orderId);
+    return;
+  }
+
   try {
-    let ok = false;
-    let errMsg = "权限不足";
-    if (!isPosStaffLoggedIn()) {
-      requirePosStaffAuth("确认线上订单收款");
-      return;
-    }
-    const paidAtIso = new Date().toISOString();
-    const res = await authFetch(`${SUPABASE_URL}/orders?id=eq.${Number(orderId)}`, {
-      method: "PATCH",
-      headers: HEADERS,
-      body: JSON.stringify({ is_paid: true, paid_at: paidAtIso })
-    });
-    ok = res.ok;
-    if (!ok) {
-      const err = await res.json().catch(() => ({}));
-      errMsg = err.message || errMsg;
-    }
-    if (!ok) {
-      showPosToast(`确认收款失败：${errMsg}`, "error");
-      return;
-    }
-    const target = onlineIncomingOrders.find(o => Number(o.id) === Number(orderId));
-    if (target) {
-      target.is_paid = true;
-      target.paid_at = paidAtIso;
-    }
-    updateOnlineOrderBadgeUI();
-    await renderTodayOrdersTable();
-    showPosToast("已确认该线上订单收款", "success");
-    if (target) {
-      markOnlineOrderAutoPrinted(orderId, onlineOrdersDateStr || getMoscowTodayDateStr());
-      // 确认收款后异步非阻塞自动打印线上订单小票
-      autoPrintOnlineOrder(target);
-    }
+    const r = await executePosConfirmOnlinePaidPatch(orderId, { is_paid: true, paid_at: new Date().toISOString() });
+    if (!r.ok) showPosToast(`确认收款失败：${r.error}`, "error");
   } catch (e) {
     showPosToast("确认收款失败，请稍后重试", "error");
   }
@@ -9713,6 +10051,31 @@ async function renderTodayOrdersTable() {
         actionBtns.push(`<span style="font-size:11.5px;color:#94a3b8;">${hasPosCapability("online_orders_operate") ? "已处理" : "仅查看"}</span>`);
       }
 
+      const rawPayMethod = String(o.payment_method || "").trim();
+      const paidRubNum = Number(o.paid_amount_rub || 0);
+      const paidCnyNum = Number(o.paid_amount_cny || 0);
+      const totalRubNum = Number(o.total_price || 0);
+      const effFx = Number(o.fx_rate || 0) > 0 ? Number(o.fx_rate) : Number(o.pay_promo_fx_rate || 0);
+      const isPureCny = (String(o.pay_currency || "").toUpperCase() === "CNY" || /^(微信|支付宝)$/.test(rawPayMethod)) && paidCnyNum > 0;
+      const hasRubActualDiff = !isPureCny && paidRubNum > 0 && Math.abs(paidRubNum - totalRubNum) >= 0.01;
+      let priceCellHtml = `<b style="color:#C86D14;">${o.total_price} ₽</b>`;
+      if (o.is_paid && isPureCny) {
+        const eqRub = paidRubNum > 0 ? paidRubNum : (effFx > 0 ? roundPosMoney2(paidCnyNum * effFx) : totalRubNum);
+        priceCellHtml = `<b style="color:#047857;">¥ ${paidCnyNum.toFixed(2)}</b><div style="font-size:10.5px;color:#64748B;">折合 ${eqRub} ₽</div>`;
+      } else if (o.is_paid && hasRubActualDiff) {
+        priceCellHtml = `<b style="color:#047857;">${roundPosMoney2(paidRubNum)} ₽</b><div style="font-size:10.5px;color:#94A3B8;text-decoration:line-through;">${o.total_price} ₽</div>`;
+      } else if (!o.is_paid) {
+        const pHints = [];
+        if (Number(o.pay_promo_rub || 0) > 0 && Number(o.pay_payable_rub || 0) > 0) pHints.push(`${roundPosMoney2(o.pay_payable_rub)}₽`);
+        if (Number(o.pay_promo_cny || 0) > 0 && Number(o.pay_payable_cny || 0) > 0) pHints.push(`¥${roundPosMoney2(o.pay_payable_cny)}`);
+        if (pHints.length) {
+          priceCellHtml = `<b style="color:#C86D14;">${o.total_price} ₽</b><div style="font-size:10.5px;color:#B45309;font-weight:700;">立减 ${pHints.join(" / ")}</div>`;
+        }
+      }
+      const listenerMatchBadge = o.pay_match_status === "matched"
+        ? `<span class="pos-tag" style="background:#ECFDF5;color:#047857;border-color:#6EE7B7;">收款机已核验</span>`
+        : "";
+
       return `
         <tr class="pos-order-row-clickable${isUnreadFlash ? " pos-online-row-unread" : ""}" data-order-kind="online" data-order-id="${oid}" onclick="handlePosOrderRowClick(event, 'online', ${oid})">
           <td>
@@ -9725,13 +10088,14 @@ async function renderTodayOrdersTable() {
           </td>
           <td style="max-width:240px;"><div class="pos-dish-summary-clamp" title="${escHtml(dishSummary)}">${escHtml(dishSummary)}</div></td>
           <td>
-            <div>线上点单</div>
+            <div>${escHtml(rawPayMethod || "线上点单")}</div>
             ${proofSafe ? `<a href="${proofSafe}" target="_blank" rel="noopener noreferrer" style="font-size:11px;color:#2563EB;text-decoration:underline;">查看转账凭证</a>` : ""}
           </td>
-          <td><b style="color:#C86D14;">${o.total_price} ₽</b></td>
+          <td>${priceCellHtml}</td>
           <td>
             <div class="pos-status-tags">
               ${payStatusBadge}
+              ${listenerMatchBadge}
               ${printStatusBadge}
               ${cancelledBadge}
               ${isUnreadFlash ? '<span class="pos-tag" data-unread-badge="1" style="background:#EA580C;color:#FFFFFF;border-color:#C2410C;">新单未读</span>' : ""}
@@ -10188,9 +10552,22 @@ async function openPosOrderDetailModal(kind, idOrNo) {
       ${pkgFee > 0 ? `<div style="display:flex;justify-content:space-between;"><span>打包费</span><span>${formatPosAmount(pkgFee)} ₽</span></div>` : ""}
       ${discountAmt > 0 ? `<div style="display:flex;justify-content:space-between;color:#15803D;"><span>优惠/折扣</span><span>-${formatPosAmount(discountAmt)} ₽</span></div>` : ""}
       <div style="display:flex;justify-content:space-between;font-weight:900;font-size:15px;color:#C86D14;padding-top:4px;border-top:1px dashed #FDBA74;">
-        <span>实付总额</span>
+        <span>订单总额</span>
         <span>${formatPosAmount(order.total_price)} ₽</span>
       </div>
+      ${(() => {
+        const pCny = Number(order.paid_amount_cny || 0);
+        const pRub = Number(order.paid_amount_rub || 0);
+        const fx = Number(order.fx_rate || 0) > 0 ? Number(order.fx_rate) : Number(order.pay_promo_fx_rate || 0);
+        if (order.is_paid && pCny > 0) {
+          const eqRub = pRub > 0 ? pRub : (fx > 0 ? roundPosMoney2(pCny * fx) : Number(order.total_price || 0));
+          return `<div style="display:flex;justify-content:space-between;color:#047857;font-weight:800;margin-top:2px;"><span>实收金额（人民币）</span><span>¥ ${pCny.toFixed(2)}（折合 ${formatPosAmount(eqRub)} ₽）</span></div>`;
+        }
+        if (order.is_paid && pRub > 0 && Math.abs(pRub - Number(order.total_price || 0)) >= 0.01) {
+          return `<div style="display:flex;justify-content:space-between;color:#047857;font-weight:800;margin-top:2px;"><span>立减后实收</span><span>${formatPosAmount(pRub)} ₽</span></div>`;
+        }
+        return "";
+      })()}
     </div>
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
       <button type="button" class="pos-btn-top" style="padding:6px 14px;" onclick="closePosOrderDetailModal()">关闭</button>

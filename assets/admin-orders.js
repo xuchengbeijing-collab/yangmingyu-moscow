@@ -61,8 +61,31 @@ function isOrderMemberPaid(o) {
   return /(会员卡|会员余额|会员扣|member)/i.test(String(o.payment_method || ""));
 }
 
-// 与 SQL public._calc_order_cash_revenue_rub 保持严格一致：
-// 未取消且已收款（is_paid === true）才计入实收现金流；纯会员卡余额支付计 0，组合支付扣减会员卡部分
+// 与 SQL public._calc_order_actual_gmv_rub / _calc_order_actual_cash_revenue_rub 保持严格一致：
+// 未取消且已收款（is_paid === true）才计入；优先按实收卢布 paid_amount_rub（线上立减/手改）或 实收人民币×汇率 折算；
+// 纯会员卡余额支付计 0（现金流），组合支付扣减会员卡部分（不误用组合支付中的人民币腿替代全单）
+function calcOrderActualGmvRub(o) {
+  if (!o) return 0;
+  if (String(o.status || "new") === "cancelled") return 0;
+  if (o.is_paid !== true) return 0;
+  const total = Math.max(0, Number(o.total_price || 0));
+  if (!Number.isFinite(total) || total <= 0) return 0;
+  const pm = String(o.payment_method || "").trim().toLowerCase();
+  if (pm.includes("组合支付") || pm.includes("会员卡") || pm.includes("会员余额") || pm.includes("会员扣") || pm === "member") {
+    return Math.round(total * 100) / 100;
+  }
+  const paidRub = Number(o.paid_amount_rub || 0);
+  if (Number.isFinite(paidRub) && paidRub > 0) {
+    return Math.round(paidRub * 100) / 100;
+  }
+  const paidCny = Number(o.paid_amount_cny || 0);
+  const effFx = Number(o.fx_rate || 0) > 0 ? Number(o.fx_rate) : Number(o.pay_promo_fx_rate || 0);
+  if (Number.isFinite(paidCny) && paidCny > 0 && Number.isFinite(effFx) && effFx > 0) {
+    return Math.round(paidCny * effFx * 100) / 100;
+  }
+  return Math.round(total * 100) / 100;
+}
+
 function calcOrderCashRevenueRub(o) {
   if (!o) return 0;
   if (String(o.status || "new") === "cancelled") return 0;
@@ -80,6 +103,15 @@ function calcOrderCashRevenueRub(o) {
   }
   if (pm.includes("会员卡") || pm.includes("会员余额") || pm.includes("会员扣") || pm === "member") {
     return 0;
+  }
+  const paidRub = Number(o.paid_amount_rub || 0);
+  if (Number.isFinite(paidRub) && paidRub > 0) {
+    return Math.round(paidRub * 100) / 100;
+  }
+  const paidCny = Number(o.paid_amount_cny || 0);
+  const effFx = Number(o.fx_rate || 0) > 0 ? Number(o.fx_rate) : Number(o.pay_promo_fx_rate || 0);
+  if (Number.isFinite(paidCny) && paidCny > 0 && Number.isFinite(effFx) && effFx > 0) {
+    return Math.round(paidCny * effFx * 100) / 100;
   }
   return Math.round(total * 100) / 100;
 }
@@ -148,6 +180,7 @@ function buildOrderSearchHaystack(o) {
     o.pay_currency,
     payAliases,
     o.total_price,
+    o.paid_amount_rub,
     o.paid_amount_cny,
     o.nickname,
     o.customer_phone,
@@ -275,7 +308,10 @@ async function archiveAndCleanupOldOrders() {
 
   // 若尚未执行 v8 升级 SQL，降级使用前端归档逻辑
   try {
-    const res = await authFetch(`${SUPABASE_URL}/orders?select=id,created_at,total_price,status,is_paid,payment_method,note,is_test&order=id.desc&limit=1000`, { headers: HEADERS });
+    let res = await authFetch(`${SUPABASE_URL}/orders?select=id,created_at,total_price,paid_amount_rub,paid_amount_cny,fx_rate,pay_promo_fx_rate,status,is_paid,payment_method,note,is_test&order=id.desc&limit=1000`, { headers: HEADERS });
+    if (res.status === 400) {
+      res = await authFetch(`${SUPABASE_URL}/orders?select=id,created_at,total_price,status,is_paid,payment_method,note,is_test&order=id.desc&limit=1000`, { headers: HEADERS });
+    }
     if (!res.ok) return;
     const orders = await res.json();
     const cutoff = new Date();
@@ -290,7 +326,7 @@ async function archiveAndCleanupOldOrders() {
       if (o.status !== "cancelled" && o.is_paid === true && !isDebugOrderRecord(o)) {
         if (!dayMap[dStr]) dayMap[dStr] = { order_count: 0, total_amount: 0, cash_total_amount: 0 };
         dayMap[dStr].order_count += 1;
-        dayMap[dStr].total_amount += (o.total_price || 0);
+        dayMap[dStr].total_amount += calcOrderActualGmvRub(o);
         dayMap[dStr].cash_total_amount += calcOrderCashRevenueRub(o);
       }
       if (dStr < cutoffStr) {
@@ -377,25 +413,44 @@ function renderOrderCard(o, options = {}) {
     }
   }
 
-  const rawPayMethod = String(o.payment_method || "").trim();
-  const isSplitPay = /组合支付/.test(rawPayMethod);
-  const paidCnyNum = Number(o.paid_amount_cny || 0);
-  const fxRateNum = Number(o.fx_rate || 0);
-  const isPureCnyOrder = (
-    String(o.pay_currency || "").toUpperCase() === "CNY" ||
-    /^(微信|支付宝)$/i.test(rawPayMethod)
-  ) && !isSplitPay && paidCnyNum > 0;
-  const orderHeadPriceHtml = isPureCnyOrder
-    ? `<span style="color:#047857;">¥ ${paidCnyNum.toFixed(2)}</span>`
-    : `<span>${o.total_price} ₽</span>`;
-  const payCurrencyBadge = isPureCnyOrder
-    ? `<span class="tag" style="background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;">${escHtml(rawPayMethod || "人民币")} · 汇率 1¥=${fxRateNum || "-"}₽（原价 ${o.total_price}₽）</span>`
-    : (rawPayMethod ? `<span class="tag" style="background:#F8FAFC;color:#334155;border:1px solid #E2E8F0;">支付：${escHtml(rawPayMethod)}</span>` : "");
-
   const fmtShortAmt = (v) => {
     const n = Number(v);
     return Number.isFinite(n) ? String(Math.round(n * 100) / 100) : "";
   };
+  const rawPayMethod = String(o.payment_method || "").trim();
+  const isSplitPay = /组合支付/.test(rawPayMethod);
+  const totalRubNum = Number(o.total_price || 0);
+  const paidRubNum = Number(o.paid_amount_rub || 0);
+  const paidCnyNum = Number(o.paid_amount_cny || 0);
+  const fxRateNum = Number(o.fx_rate || 0) > 0 ? Number(o.fx_rate) : Number(o.pay_promo_fx_rate || 0);
+  const isPureCnyOrder = (
+    String(o.pay_currency || "").toUpperCase() === "CNY" ||
+    /^(微信|支付宝)$/i.test(rawPayMethod)
+  ) && !isSplitPay && paidCnyNum > 0;
+  const actualRubEquiv = isPureCnyOrder
+    ? (paidRubNum > 0 ? paidRubNum : (fxRateNum > 0 ? Math.round(paidCnyNum * fxRateNum * 100) / 100 : totalRubNum))
+    : (paidRubNum > 0 ? paidRubNum : totalRubNum);
+  const hasRubActualDiff = !isPureCnyOrder && !isSplitPay && !isOrderMemberPaid(o) && paidRubNum > 0 && Math.abs(paidRubNum - totalRubNum) >= 0.01;
+  const rubSavedDiff = hasRubActualDiff ? Math.round((totalRubNum - paidRubNum) * 100) / 100 : 0;
+
+  let orderHeadPriceHtml = `<span>${o.total_price} ₽</span>`;
+  if (isPureCnyOrder) {
+    orderHeadPriceHtml = `<span style="color:#047857;">¥ ${paidCnyNum.toFixed(2)}</span>`;
+  } else if (hasRubActualDiff) {
+    orderHeadPriceHtml = `<span style="color:#047857;">${fmtShortAmt(paidRubNum)} ₽</span><span style="font-size:12px;color:#94A3B8;text-decoration:line-through;font-weight:600;margin-left:5px;">${o.total_price} ₽</span>`;
+  }
+
+  let payCurrencyBadge = "";
+  if (isPureCnyOrder) {
+    const equivPart = fxRateNum > 0 ? `折合 ${fmtShortAmt(actualRubEquiv)}₽ · 汇率 1¥=${fxRateNum}₽，` : "";
+    payCurrencyBadge = `<span class="tag" style="background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;">${escHtml(rawPayMethod || "人民币")} · ${equivPart}原价 ${o.total_price}₽</span>`;
+  } else if (hasRubActualDiff) {
+    const diffLabel = rubSavedDiff > 0 ? `立减 ${fmtShortAmt(rubSavedDiff)}₽` : `调整 ${fmtShortAmt(Math.abs(rubSavedDiff))}₽`;
+    payCurrencyBadge = `<span class="tag" style="background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;">${escHtml(rawPayMethod || "卢布实收")} · 实收 ${fmtShortAmt(paidRubNum)}₽（${diffLabel}，原价 ${o.total_price}₽）</span>`;
+  } else if (rawPayMethod) {
+    payCurrencyBadge = `<span class="tag" style="background:#F8FAFC;color:#334155;border:1px solid #E2E8F0;">支付：${escHtml(rawPayMethod)}</span>`;
+  }
+
   const promoCnyNum = Math.max(0, Number(o.pay_promo_cny || 0));
   const payableCnyNum = Number(o.pay_payable_cny || 0);
   const promoRubNum = Math.max(0, Number(o.pay_promo_rub || 0));
@@ -407,7 +462,7 @@ function renderOrderCard(o, options = {}) {
   if (promoRubNum > 0 && payableRubNum > 0) {
     promoParts.push(`俄卡 ${fmtShortAmt(payableRubNum)}₽(减${fmtShortAmt(promoRubNum)}₽)`);
   }
-  const onlinePromoBadge = (!isPosOrderRecord(o) && promoParts.length > 0)
+  const onlinePromoBadge = (!isPosOrderRecord(o) && !o.is_paid && promoParts.length > 0)
     ? `<span class="tag tag-online-promo">${pencilIcon('ticket', true)} 线上立减应付：${escHtml(promoParts.join(" / "))}</span>`
     : "";
 
@@ -525,7 +580,7 @@ function triggerCustomOrderUpdateAlert(voiceText, notifTitle, notifBody) {
 function buildOrdersProbeSig(rows) {
   if (!Array.isArray(rows) || !rows.length) return "empty";
   return `${rows.length}:` + rows.slice(0, 30).map(r =>
-    `${r.id}:${r.status || ""}:${r.is_paid ? 1 : 0}:${r.dining_mode || ""}:${r.table_num || ""}:${r.payment_method || ""}:${r.pay_currency || ""}:${r.paid_amount_cny || ""}:${r.payment_proof_url ? 1 : 0}:${r.proof_ai_status || ""}:${r.pay_match_status || ""}:${r.pay_matched_log_id || ""}:${r.courier_arriving_at || ""}`
+    `${r.id}:${r.status || ""}:${r.is_paid ? 1 : 0}:${r.dining_mode || ""}:${r.table_num || ""}:${r.payment_method || ""}:${r.pay_currency || ""}:${r.paid_amount_rub || ""}:${r.paid_amount_cny || ""}:${r.payment_proof_url ? 1 : 0}:${r.proof_ai_status || ""}:${r.pay_match_status || ""}:${r.pay_matched_log_id || ""}:${r.courier_arriving_at || ""}`
   ).join("|");
 }
 
@@ -561,10 +616,16 @@ async function fetchOrders(forceFull = true) {
         }
       }
       if (!ordersHeartbeatSupported) {
-        const probeRes = await authFetch(
-          `${SUPABASE_URL}/orders?select=id,status,is_paid,dining_mode,table_num,payment_method,pay_currency,paid_amount_cny,payment_proof_url,proof_ai_status,pay_match_status,pay_matched_log_id,courier_arriving_at&order=id.desc&limit=30`,
+        let probeRes = await authFetch(
+          `${SUPABASE_URL}/orders?select=id,status,is_paid,dining_mode,table_num,payment_method,pay_currency,paid_amount_rub,paid_amount_cny,payment_proof_url,proof_ai_status,pay_match_status,pay_matched_log_id,courier_arriving_at&order=id.desc&limit=30`,
           { headers: HEADERS }
         );
+        if (probeRes.status === 400) {
+          probeRes = await authFetch(
+            `${SUPABASE_URL}/orders?select=id,status,is_paid,dining_mode,table_num,payment_method,pay_currency,paid_amount_cny,payment_proof_url,proof_ai_status,pay_match_status,pay_matched_log_id,courier_arriving_at&order=id.desc&limit=30`,
+            { headers: HEADERS }
+          );
+        }
         if (probeRes.ok) {
           const probeRows = await probeRes.json().catch(() => null);
           if (Array.isArray(probeRows)) {
@@ -692,7 +753,7 @@ async function fetchOrders(forceFull = true) {
             if (dcRaw !== null && dcRaw !== undefined && dcRaw !== "" && Number.isFinite(Number(dcRaw))) {
               const dc = Math.max(0, Math.min(50, Math.floor(Number(dcRaw))));
               todayRecordedOrders += 1;
-              todayRecordedGmv += Number(o.total_price || 0);
+              todayRecordedGmv += calcOrderActualGmvRub(o);
               if (dc === 0) {
                 todayRecordedAddonOrders += 1;
               } else {
@@ -817,7 +878,7 @@ async function fetchOrders(forceFull = true) {
     latestHistoryOrders = historyOrders;
     renderHistoryOrdersByDay();
 
-    const nextOrdersSig = `${todayCount}:${todaySum}:${todayMemberSum}:${todayUnpaidCount}:${todayRecordedOrders}:${todayRecordedDiners}:${todayOrders[0]?.id || 0}:${todayOrders.map(o => `${o.id}:${o.status || ""}:${o.is_paid ? 1 : 0}:${o.payment_method || ""}:${o.diners_count ?? ""}`).join(",")}`;
+    const nextOrdersSig = `${todayCount}:${todaySum}:${todayMemberSum}:${todayUnpaidCount}:${todayRecordedOrders}:${todayRecordedDiners}:${todayOrders[0]?.id || 0}:${todayOrders.map(o => `${o.id}:${o.status || ""}:${o.is_paid ? 1 : 0}:${o.payment_method || ""}:${o.paid_amount_rub ?? ""}:${o.paid_amount_cny ?? ""}:${o.diners_count ?? ""}`).join(",")}`;
     const ordersChanged = lastAnalyticsOrdersSig && nextOrdersSig !== lastAnalyticsOrdersSig;
     lastAnalyticsOrdersSig = nextOrdersSig;
     if (
@@ -1057,6 +1118,7 @@ function openEditOrderModal(orderId) {
   const paidEl = document.getElementById("eoIsPaid");
   const payPresetEl = document.getElementById("eoPayMethodPreset");
   const payCustomEl = document.getElementById("eoPayMethodCustom");
+  const paidRubEl = document.getElementById("eoPaidRub");
   const fxEl = document.getElementById("eoFxRate");
   const cnyEl = document.getElementById("eoPaidCny");
   const lockTipEl = document.getElementById("eoMemberLockTip");
@@ -1090,11 +1152,23 @@ function openEditOrderModal(orderId) {
     }
   }
 
-  const fxVal = Number(ord.fx_rate || 0) > 0 ? Number(ord.fx_rate) : getDefaultShopFxRate();
+  if (paidRubEl) {
+    if (Number(ord.paid_amount_rub || 0) > 0) {
+      paidRubEl.value = String(Math.round(Number(ord.paid_amount_rub) * 100) / 100);
+    } else {
+      paidRubEl.value = "";
+    }
+  }
+
+  const fxVal = Number(ord.fx_rate || 0) > 0
+    ? Number(ord.fx_rate)
+    : (Number(ord.pay_promo_fx_rate || 0) > 0 ? Number(ord.pay_promo_fx_rate) : getDefaultShopFxRate());
   if (fxEl) fxEl.value = fxVal;
   if (cnyEl) {
     if (Number(ord.paid_amount_cny || 0) > 0) {
       cnyEl.value = Number(ord.paid_amount_cny).toFixed(2);
+    } else if ((rawPay === "微信" || rawPay === "支付宝") && Number(ord.pay_payable_cny || 0) > 0) {
+      cnyEl.value = Number(ord.pay_payable_cny).toFixed(2);
     } else if ((rawPay === "微信" || rawPay === "支付宝") && fxVal > 0 && Number(ord.total_price || 0) > 0) {
       cnyEl.value = (Number(ord.total_price) / fxVal).toFixed(2);
     } else {
@@ -1106,6 +1180,7 @@ function openEditOrderModal(orderId) {
   if (paidEl) paidEl.disabled = isMemberPaid;
   if (payPresetEl) payPresetEl.disabled = isMemberPaid;
   if (payCustomEl) payCustomEl.disabled = isMemberPaid;
+  if (paidRubEl) paidRubEl.disabled = isMemberPaid;
   if (fxEl) fxEl.disabled = isMemberPaid;
   if (cnyEl) cnyEl.disabled = isMemberPaid;
   if (errEl) errEl.textContent = "";
@@ -1146,11 +1221,59 @@ function onEditOrderIsPaidChange() {
   unpaidTip.style.display = (!isMemberLocked && paidEl.value === "false") ? "flex" : "none";
 }
 
+function updateEditOrderRmbEquivHint() {
+  const hintEl = document.getElementById("eoRmbEquivRubHint");
+  const fxEl = document.getElementById("eoFxRate");
+  const cnyEl = document.getElementById("eoPaidCny");
+  if (!hintEl) return;
+  const fxVal = parseFloat(fxEl ? fxEl.value : "");
+  const cnyVal = parseFloat(cnyEl ? cnyEl.value : "");
+  if (Number.isFinite(fxVal) && fxVal > 0 && Number.isFinite(cnyVal) && cnyVal > 0) {
+    const equiv = Math.round(cnyVal * fxVal * 100) / 100;
+    const orig = Number(editingOrderSnapshot?.total_price || 0);
+    const diff = orig > 0 ? Math.round((orig - equiv) * 100) / 100 : 0;
+    hintEl.textContent = diff > 0.01
+      ? `折合实收营业额：${equiv} ₽（较原价 ${orig} ₽ 优惠 ${diff} ₽）`
+      : `折合实收营业额：${equiv} ₽`;
+  } else {
+    hintEl.textContent = "";
+  }
+}
+
+function applyEditOrderRubPreset(val) {
+  const el = document.getElementById("eoPaidRub");
+  if (!el) return;
+  el.value = val === "" || val === null ? "" : String(Math.round(Number(val) * 100) / 100);
+}
+
+function applyEditOrderCnyPreset(mode) {
+  if (!editingOrderSnapshot) return;
+  const fxEl = document.getElementById("eoFxRate");
+  const cnyEl = document.getElementById("eoPaidCny");
+  if (!fxEl || !cnyEl) return;
+  if (mode === "promo" && Number(editingOrderSnapshot.pay_payable_cny || 0) > 0) {
+    if (Number(editingOrderSnapshot.pay_promo_fx_rate || 0) > 0) {
+      fxEl.value = Number(editingOrderSnapshot.pay_promo_fx_rate);
+    }
+    cnyEl.value = Number(editingOrderSnapshot.pay_payable_cny).toFixed(2);
+  } else {
+    const fxVal = parseFloat(fxEl.value) || getDefaultShopFxRate();
+    const totalRub = Number(editingOrderSnapshot.total_price || 0);
+    if (fxVal > 0 && totalRub > 0) {
+      cnyEl.value = (totalRub / fxVal).toFixed(2);
+    }
+  }
+  updateEditOrderRmbEquivHint();
+}
+
 function onEditOrderPayMethodChange() {
   const presetEl = document.getElementById("eoPayMethodPreset");
   const customWrap = document.getElementById("eoPayMethodCustomWrap");
   const customEl = document.getElementById("eoPayMethodCustom");
+  const rubWrap = document.getElementById("eoRubActualWrap");
+  const rubChipsEl = document.getElementById("eoRubPromoChips");
   const rmbWrap = document.getElementById("eoRmbFieldsWrap");
+  const rmbChipsEl = document.getElementById("eoRmbPromoChips");
   const memberTip = document.getElementById("eoMemberManualTip");
   const paidEl = document.getElementById("eoIsPaid");
   const fxEl = document.getElementById("eoFxRate");
@@ -1161,6 +1284,7 @@ function onEditOrderPayMethodChange() {
   const effectivePay = val === "__custom__" ? String(customEl ? customEl.value : "").trim() : val;
   const origIsMember = isOrderMemberPaid(editingOrderSnapshot);
   const targetIsMember = !origIsMember && /(会员卡|会员余额|会员扣|member)/i.test(effectivePay);
+  const isCombo = /组合支付/.test(effectivePay);
 
   // 选择会员卡余额时，默认确保为「已收款」，这样菜品销量可正常统计且计入会员扣卡参考列
   if (val === "会员卡余额" && !origIsMember && paidEl && paidEl.value === "false") {
@@ -1181,13 +1305,51 @@ function onEditOrderPayMethodChange() {
   onEditOrderIsPaidChange();
 
   const isRmb = (val === "微信" || val === "支付宝") && !origIsMember;
+  const showRubActual = !isRmb && !origIsMember && !targetIsMember && !isCombo;
+  if (rubWrap) rubWrap.style.display = showRubActual ? "block" : "none";
+  if (rubChipsEl && editingOrderSnapshot) {
+    const pRub = Number(editingOrderSnapshot.pay_payable_rub || 0);
+    const promoRub = Number(editingOrderSnapshot.pay_promo_rub || 0);
+    const origRub = Number(editingOrderSnapshot.total_price || 0);
+    if (showRubActual && pRub > 0 && promoRub > 0) {
+      rubChipsEl.style.display = "flex";
+      rubChipsEl.innerHTML = `
+        <button type="button" class="eo-promo-chip" onclick="applyEditOrderRubPreset(${pRub})">填入立减实收 ${Math.round(pRub * 100) / 100} ₽ (省${Math.round(promoRub * 100) / 100}₽)</button>
+        <button type="button" class="eo-promo-chip" onclick="applyEditOrderRubPreset('')">恢复原价 ${origRub} ₽</button>
+      `;
+    } else {
+      rubChipsEl.style.display = "none";
+      rubChipsEl.innerHTML = "";
+    }
+  }
+
   if (rmbWrap) rmbWrap.style.display = isRmb ? "block" : "none";
   if (isRmb && editingOrderSnapshot) {
-    const fxVal = parseFloat(fxEl ? fxEl.value : "") || getDefaultShopFxRate();
+    const pFx = Number(editingOrderSnapshot.pay_promo_fx_rate || 0);
+    const fxVal = parseFloat(fxEl ? fxEl.value : "") || (pFx > 0 ? pFx : getDefaultShopFxRate());
     if (fxEl && !fxEl.value) fxEl.value = fxVal;
-    if (cnyEl && (!cnyEl.value || Number(cnyEl.value) <= 0) && fxVal > 0 && Number(editingOrderSnapshot.total_price || 0) > 0) {
-      cnyEl.value = (Number(editingOrderSnapshot.total_price) / fxVal).toFixed(2);
+    const pCny = Number(editingOrderSnapshot.pay_payable_cny || 0);
+    const promoCny = Number(editingOrderSnapshot.pay_promo_cny || 0);
+    if (cnyEl && (!cnyEl.value || Number(cnyEl.value) <= 0)) {
+      if (pCny > 0) {
+        cnyEl.value = pCny.toFixed(2);
+      } else if (fxVal > 0 && Number(editingOrderSnapshot.total_price || 0) > 0) {
+        cnyEl.value = (Number(editingOrderSnapshot.total_price) / fxVal).toFixed(2);
+      }
     }
+    if (rmbChipsEl) {
+      if (pCny > 0 && promoCny > 0) {
+        rmbChipsEl.style.display = "flex";
+        rmbChipsEl.innerHTML = `
+          <button type="button" class="eo-promo-chip" onclick="applyEditOrderCnyPreset('promo')">填入立减实收 ¥${Math.round(pCny * 100) / 100} (省¥${Math.round(promoCny * 100) / 100})</button>
+          <button type="button" class="eo-promo-chip" onclick="applyEditOrderCnyPreset('original')">按原价换算</button>
+        `;
+      } else {
+        rmbChipsEl.style.display = "none";
+        rmbChipsEl.innerHTML = "";
+      }
+    }
+    updateEditOrderRmbEquivHint();
   }
 }
 
@@ -1200,6 +1362,7 @@ function onEditOrderFxRateInput() {
   if (Number.isFinite(fxVal) && fxVal > 0 && totalRub > 0) {
     cnyEl.value = (totalRub / fxVal).toFixed(2);
   }
+  updateEditOrderRmbEquivHint();
 }
 
 async function saveEditOrder() {
@@ -1290,6 +1453,7 @@ async function saveEditOrder() {
       patch.pay_currency = "RUB";
       patch.fx_rate = null;
       patch.paid_amount_cny = null;
+      patch.paid_amount_rub = null;
     } else if (payMethod === "微信" || payMethod === "支付宝") {
       const fxRaw = (document.getElementById("eoFxRate")?.value || "").trim();
       const cnyRaw = (document.getElementById("eoPaidCny")?.value || "").trim();
@@ -1306,7 +1470,19 @@ async function saveEditOrder() {
       patch.pay_currency = "CNY";
       patch.fx_rate = Number(fxNum.toFixed(4));
       patch.paid_amount_cny = Number(cnyNum.toFixed(2));
+      patch.paid_amount_rub = Number((cnyNum * fxNum).toFixed(2));
     } else if (!/组合支付/.test(payMethod)) {
+      const paidRubRaw = (document.getElementById("eoPaidRub")?.value || "").trim();
+      if (paidRubRaw !== "") {
+        const rubNum = parseFloat(paidRubRaw);
+        if (!Number.isFinite(rubNum) || rubNum <= 0) {
+          if (errEl) errEl.textContent = "请填写有效的实收卢布金额（大于 0），或留空按原价统计";
+          return;
+        }
+        patch.paid_amount_rub = Number(rubNum.toFixed(2));
+      } else {
+        patch.paid_amount_rub = null;
+      }
       patch.pay_currency = "RUB";
       patch.fx_rate = null;
       patch.paid_amount_cny = null;
@@ -1564,41 +1740,366 @@ async function autoPrintAdminOnlineOrder(orderRecord, paidAtIso) {
   }
 }
 
-async function confirmOrderPaid(id) {
-  const paidAtIso = new Date().toISOString();
-  const target = latestOrdersById.get(Number(id)) || null;
-  const patchBody = { is_paid: true, paid_at: paidAtIso };
-  // 半自动模式下，若收款机已精准核验到账且尚未填写支付方式，点击确认收款时顺带自动补全渠道与实收人民币明细
-  if (target && target.pay_match_status === "matched" && !String(target.payment_method || "").trim()) {
-    const ch = String(target.pay_matched_channel || "").trim();
-    const cur = String(target.pay_matched_currency || "").toUpperCase();
-    const amt = Number(target.pay_matched_amount || 0);
-    if (cur === "CNY" && amt > 0) {
-      patchBody.payment_method = ch === "微信" ? "微信" : "支付宝";
-      patchBody.pay_currency = "CNY";
-      patchBody.paid_amount_cny = amt;
-      if (Number(target.pay_promo_fx_rate || 0) > 0) {
-        patchBody.fx_rate = Number(target.pay_promo_fx_rate);
-      }
-    } else if (cur === "RUB") {
-      patchBody.payment_method = "卢布转账";
-      patchBody.pay_currency = "RUB";
-    }
-  }
-  const res = await authFetch(`${SUPABASE_URL}/orders?id=eq.${id}`, {
+let confirmPaidOrderId = null;
+let confirmPaidOrderSnapshot = null;
+let confirmPaidPriceMode = "promo"; // "promo" | "original"
+let confirmPaidSubmitting = false;
+
+function roundAdminMoney2(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
+}
+
+function getOrderConfirmPaidAmounts(ord, mode = "promo") {
+  const origRub = Math.max(0, roundAdminMoney2(ord?.total_price || 0));
+  const fx = Number(ord?.pay_promo_fx_rate || 0) > 0
+    ? Number(ord.pay_promo_fx_rate)
+    : (Number(ord?.fx_rate || 0) > 0 ? Number(ord.fx_rate) : getDefaultShopFxRate());
+  const origCny = fx > 0 ? roundAdminMoney2(origRub / fx) : 0;
+  const promoRub = Math.max(0, roundAdminMoney2(ord?.pay_promo_rub || 0));
+  const payableRub = Number(ord?.pay_payable_rub || 0) > 0 ? roundAdminMoney2(ord.pay_payable_rub) : origRub;
+  const promoCny = Math.max(0, roundAdminMoney2(ord?.pay_promo_cny || 0));
+  const payableCny = Number(ord?.pay_payable_cny || 0) > 0 ? roundAdminMoney2(ord.pay_payable_cny) : origCny;
+  const hasAnyPromo = (promoRub > 0 && payableRub > 0 && payableRub < origRub) || (promoCny > 0 && payableCny > 0);
+  const usePromo = mode === "promo" && hasAnyPromo;
+  const rubAmt = usePromo && promoRub > 0 && payableRub > 0 ? payableRub : origRub;
+  const cnyAmt = usePromo && promoCny > 0 && payableCny > 0 ? payableCny : origCny;
+  const cnyEquivRub = fx > 0 && cnyAmt > 0 ? roundAdminMoney2(cnyAmt * fx) : origRub;
+  return {
+    origRub,
+    origCny,
+    fx,
+    promoRub,
+    payableRub,
+    promoCny,
+    payableCny,
+    hasAnyPromo,
+    usePromo,
+    rubAmt,
+    cnyAmt,
+    cnyEquivRub
+  };
+}
+
+async function executeAdminConfirmPaidPatch(id, target, patchBody) {
+  let res = await authFetch(`${SUPABASE_URL}/orders?id=eq.${id}`, {
     method: "PATCH",
     headers: HEADERS,
     body: JSON.stringify(patchBody)
   });
+  let effectivePatch = patchBody;
+  if (res.status === 400 && Object.prototype.hasOwnProperty.call(patchBody, "paid_amount_rub")) {
+    effectivePatch = { ...patchBody };
+    delete effectivePatch.paid_amount_rub;
+    res = await authFetch(`${SUPABASE_URL}/orders?id=eq.${id}`, {
+      method: "PATCH",
+      headers: HEADERS,
+      body: JSON.stringify(effectivePatch)
+    });
+  }
   if (!res.ok) {
     const errData = await res.json().catch(() => ({}));
-    alert(`操作失败：${errData.message || errData.error || `HTTP ${res.status}`}`);
-    return;
+    return { ok: false, error: errData.message || errData.error || `HTTP ${res.status}` };
+  }
+  if (typeof financeCrossMonthWeekdayCache !== "undefined" && financeCrossMonthWeekdayCache && typeof financeCrossMonthWeekdayCache.clear === "function") {
+    financeCrossMonthWeekdayCache.clear();
   }
   if (target) {
-    autoPrintAdminOnlineOrder({ ...target, ...patchBody }, paidAtIso);
+    autoPrintAdminOnlineOrder({ ...target, ...effectivePatch }, effectivePatch.paid_at);
   }
-  fetchOrders();
+  await fetchOrders(true);
+  if (typeof currentTab !== "undefined" && currentTab === "finance") {
+    if (typeof loadFinanceDailyIncome === "function") loadFinanceDailyIncome().catch(() => {});
+    if (typeof loadFinanceProfitSummary === "function") loadFinanceProfitSummary().catch(() => {});
+  }
+  return { ok: true };
+}
+
+function closeConfirmPaidModal() {
+  const modal = document.getElementById("confirmPaidModal");
+  if (modal) modal.classList.remove("open");
+  confirmPaidOrderId = null;
+  confirmPaidOrderSnapshot = null;
+  confirmPaidSubmitting = false;
+}
+
+function setConfirmPaidPriceMode(mode) {
+  confirmPaidPriceMode = mode === "original" ? "original" : "promo";
+  renderConfirmPaidModalBody();
+}
+
+function toggleConfirmPaidCustom() {
+  const panel = document.getElementById("cpCustomPanel");
+  if (!panel) return;
+  const willOpen = panel.style.display === "none";
+  panel.style.display = willOpen ? "block" : "none";
+  if (willOpen) onConfirmPaidCustomMethodChange();
+}
+
+function onConfirmPaidCustomMethodChange() {
+  if (!confirmPaidOrderSnapshot) return;
+  const method = document.getElementById("cpCustomMethod")?.value || "卢布转账";
+  const lbl = document.getElementById("cpCustomAmountLabel");
+  const amtEl = document.getElementById("cpCustomAmount");
+  const fxWrap = document.getElementById("cpCustomFxWrap");
+  const fxEl = document.getElementById("cpCustomFxRate");
+  const info = getOrderConfirmPaidAmounts(confirmPaidOrderSnapshot, confirmPaidPriceMode);
+  const isCny = method === "微信" || method === "支付宝";
+  if (lbl) lbl.textContent = isCny ? "实际收到人民币 (¥)" : "实际收到卢布 (₽)";
+  if (fxWrap) fxWrap.style.display = isCny ? "block" : "none";
+  if (fxEl && (!fxEl.value || Number(fxEl.value) <= 0)) fxEl.value = info.fx;
+  if (amtEl) amtEl.value = isCny ? String(info.cnyAmt) : String(info.rubAmt);
+}
+
+function renderConfirmPaidModalBody() {
+  const ord = confirmPaidOrderSnapshot;
+  if (!ord) return;
+  const info = getOrderConfirmPaidAmounts(ord, confirmPaidPriceMode);
+  const metaEl = document.getElementById("cpOrderMeta");
+  const hintEl = document.getElementById("cpPromoHint");
+  const toggleWrap = document.getElementById("cpModeToggleWrap");
+  const promoBtn = document.getElementById("cpModePromoBtn");
+  const origBtn = document.getElementById("cpModeOrigBtn");
+  const gridEl = document.getElementById("cpChannelGrid");
+  const errEl = document.getElementById("cpErrorMsg");
+
+  if (errEl) errEl.textContent = "";
+  if (metaEl) {
+    const label = ord.order_no || `#${ord.id}`;
+    const place = ord.dining_mode === "courier" ? "Yandex 速递" : (ord.dining_mode === "takeaway" ? "打包自提" : (ord.table_num || "堂食"));
+    metaEl.innerHTML = `
+      <div><b>单号：${escHtml(label)}</b> · ${escHtml(place)} · 订单原价 <b>${info.origRub} ₽</b></div>
+      <div style="color:#786452;margin-top:2px;">结算汇率参考：1 ¥ = ${info.fx} ₽${ord.nickname ? ` · 顾客：${escHtml(ord.nickname)}` : ""}</div>
+    `;
+  }
+  if (hintEl) {
+    if (info.hasAnyPromo) {
+      const parts = [];
+      if (info.promoRub > 0) parts.push(`俄卡立减应付 <b>${info.payableRub} ₽</b>（省 ${info.promoRub} ₽）`);
+      if (info.promoCny > 0) parts.push(`微信/支付宝立减应付 <b>¥${info.payableCny}</b>（省 ¥${info.promoCny}）`);
+      hintEl.style.display = "block";
+      hintEl.innerHTML = `该线上单已生成随机立减：${parts.join("；")}。入账后营业额将严格按实收金额统计。`;
+    } else {
+      hintEl.style.display = "none";
+      hintEl.innerHTML = "";
+    }
+  }
+  if (toggleWrap) {
+    toggleWrap.style.display = info.hasAnyPromo ? "grid" : "none";
+  }
+  if (promoBtn) promoBtn.classList.toggle("active", confirmPaidPriceMode === "promo");
+  if (origBtn) origBtn.classList.toggle("active", confirmPaidPriceMode === "original");
+
+  const rubSaveTxt = (info.usePromo && info.promoRub > 0) ? `立减 ${info.promoRub} ₽` : "按原价入账";
+  const cnySaveTxt = (info.usePromo && info.promoCny > 0)
+    ? `立减 ¥${info.promoCny} · 折合 ${info.cnyEquivRub} ₽`
+    : `折合 ${info.cnyEquivRub} ₽`;
+  const rubIco = `<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>`;
+  const wechatIco = `<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>`;
+  const alipayIco = `<svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 8h10"/><path d="M12 6v5"/><path d="M8 15c2.2-2.2 5.6-2.2 8 0"/><path d="M15 11c-1.5 3.2-4.2 5.2-7.5 5.5"/></svg>`;
+
+  if (gridEl) {
+    gridEl.innerHTML = `
+      <button type="button" class="cp-channel-btn is-rub" onclick="submitConfirmPaidQuick('卢布转账')">
+        <span class="cp-channel-left">
+          <span class="cp-channel-ico">${rubIco}</span>
+          <span>
+            <div class="cp-channel-title">俄卡转账 / SBP（卢布）</div>
+            <div class="cp-channel-sub">记入「卢布转账」实收营业额</div>
+          </span>
+        </span>
+        <span class="cp-channel-right">
+          <div class="cp-channel-amt">${info.rubAmt} ₽</div>
+          <div class="cp-channel-save">${rubSaveTxt}</div>
+        </span>
+      </button>
+      <button type="button" class="cp-channel-btn is-wechat" onclick="submitConfirmPaidQuick('微信')">
+        <span class="cp-channel-left">
+          <span class="cp-channel-ico">${wechatIco}</span>
+          <span>
+            <div class="cp-channel-title">微信支付（人民币）</div>
+            <div class="cp-channel-sub">记入「微信」原币 ¥，并按汇率 ${info.fx} 折算入账</div>
+          </span>
+        </span>
+        <span class="cp-channel-right">
+          <div class="cp-channel-amt">¥ ${info.cnyAmt}</div>
+          <div class="cp-channel-save">${cnySaveTxt}</div>
+        </span>
+      </button>
+      <button type="button" class="cp-channel-btn is-alipay" onclick="submitConfirmPaidQuick('支付宝')">
+        <span class="cp-channel-left">
+          <span class="cp-channel-ico">${alipayIco}</span>
+          <span>
+            <div class="cp-channel-title">支付宝（人民币）</div>
+            <div class="cp-channel-sub">记入「支付宝」原币 ¥，并按汇率 ${info.fx} 折算入账</div>
+          </span>
+        </span>
+        <span class="cp-channel-right">
+          <div class="cp-channel-amt">¥ ${info.cnyAmt}</div>
+          <div class="cp-channel-save">${cnySaveTxt}</div>
+        </span>
+      </button>
+    `;
+  }
+
+  const customPanel = document.getElementById("cpCustomPanel");
+  if (customPanel && customPanel.style.display !== "none") {
+    onConfirmPaidCustomMethodChange();
+  }
+}
+
+function openConfirmPaidModal(id) {
+  const target = latestOrdersById.get(Number(id)) || null;
+  if (!target) {
+    alert("未找到该订单，请刷新页面后重试");
+    return;
+  }
+  confirmPaidOrderId = Number(id);
+  confirmPaidOrderSnapshot = target;
+  const info = getOrderConfirmPaidAmounts(target, "promo");
+  confirmPaidPriceMode = info.hasAnyPromo ? "promo" : "original";
+  confirmPaidSubmitting = false;
+
+  const customPanel = document.getElementById("cpCustomPanel");
+  if (customPanel) customPanel.style.display = "none";
+  renderConfirmPaidModalBody();
+
+  const modal = document.getElementById("confirmPaidModal");
+  if (modal) modal.classList.add("open");
+}
+
+async function submitConfirmPaidQuick(channel) {
+  if (confirmPaidSubmitting || !confirmPaidOrderId || !confirmPaidOrderSnapshot) return;
+  const errEl = document.getElementById("cpErrorMsg");
+  if (errEl) errEl.textContent = "";
+  confirmPaidSubmitting = true;
+  document.querySelectorAll("#cpChannelGrid .cp-channel-btn").forEach(b => { b.disabled = true; });
+  try {
+    const info = getOrderConfirmPaidAmounts(confirmPaidOrderSnapshot, confirmPaidPriceMode);
+    const paidAtIso = new Date().toISOString();
+    const patchBody = { is_paid: true, paid_at: paidAtIso };
+    if (channel === "微信" || channel === "支付宝") {
+      patchBody.payment_method = channel;
+      patchBody.pay_currency = "CNY";
+      patchBody.paid_amount_cny = info.cnyAmt;
+      patchBody.fx_rate = info.fx;
+      patchBody.paid_amount_rub = roundAdminMoney2(info.cnyAmt * info.fx);
+    } else {
+      patchBody.payment_method = channel || "卢布转账";
+      patchBody.pay_currency = "RUB";
+      patchBody.paid_amount_rub = info.rubAmt;
+      patchBody.paid_amount_cny = null;
+      patchBody.fx_rate = null;
+    }
+    const r = await executeAdminConfirmPaidPatch(confirmPaidOrderId, confirmPaidOrderSnapshot, patchBody);
+    if (!r.ok) {
+      if (errEl) errEl.textContent = `确认收款失败：${r.error}`;
+      return;
+    }
+    closeConfirmPaidModal();
+  } finally {
+    confirmPaidSubmitting = false;
+    document.querySelectorAll("#cpChannelGrid .cp-channel-btn").forEach(b => { b.disabled = false; });
+  }
+}
+
+async function submitConfirmPaidCustom() {
+  if (confirmPaidSubmitting || !confirmPaidOrderId || !confirmPaidOrderSnapshot) return;
+  const errEl = document.getElementById("cpErrorMsg");
+  const btn = document.getElementById("btnCpCustomSubmit");
+  if (errEl) errEl.textContent = "";
+
+  const method = (document.getElementById("cpCustomMethod")?.value || "卢布转账").trim();
+  const amtNum = parseFloat(document.getElementById("cpCustomAmount")?.value || "");
+  const isCny = method === "微信" || method === "支付宝";
+  if (!Number.isFinite(amtNum) || amtNum <= 0) {
+    if (errEl) errEl.textContent = "请填写有效的实际收款金额（大于 0）";
+    return;
+  }
+  let fxNum = 0;
+  if (isCny) {
+    fxNum = parseFloat(document.getElementById("cpCustomFxRate")?.value || "");
+    if (!Number.isFinite(fxNum) || fxNum <= 0) {
+      if (errEl) errEl.textContent = "请填写有效的人民币结算汇率（大于 0）";
+      return;
+    }
+  }
+
+  confirmPaidSubmitting = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "提交中...";
+  }
+  try {
+    const paidAtIso = new Date().toISOString();
+    const patchBody = { is_paid: true, paid_at: paidAtIso, payment_method: method };
+    if (isCny) {
+      patchBody.pay_currency = "CNY";
+      patchBody.paid_amount_cny = roundAdminMoney2(amtNum);
+      patchBody.fx_rate = Number(fxNum.toFixed(4));
+      patchBody.paid_amount_rub = roundAdminMoney2(amtNum * fxNum);
+    } else {
+      patchBody.pay_currency = "RUB";
+      patchBody.paid_amount_rub = roundAdminMoney2(amtNum);
+      patchBody.paid_amount_cny = null;
+      patchBody.fx_rate = null;
+    }
+    const r = await executeAdminConfirmPaidPatch(confirmPaidOrderId, confirmPaidOrderSnapshot, patchBody);
+    if (!r.ok) {
+      if (errEl) errEl.textContent = `确认收款失败：${r.error}`;
+      return;
+    }
+    closeConfirmPaidModal();
+  } finally {
+    confirmPaidSubmitting = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "按此金额确认收款";
+    }
+  }
+}
+
+async function confirmOrderPaid(id) {
+  const paidAtIso = new Date().toISOString();
+  const target = latestOrdersById.get(Number(id)) || null;
+  const existingMethod = String(target?.payment_method || "").trim();
+
+  // 1) 半自动模式下，收款机已精准核验到账：一键直通确认，自动落库渠道与实收卢布/人民币金额，无需弹窗
+  if (target && target.pay_match_status === "matched") {
+    const patchBody = { is_paid: true, paid_at: paidAtIso };
+    if (!existingMethod) {
+      const ch = String(target.pay_matched_channel || "").trim();
+      const cur = String(target.pay_matched_currency || "").toUpperCase();
+      const amt = roundAdminMoney2(target.pay_matched_amount || 0);
+      if (cur === "CNY" && amt > 0) {
+        const usedFx = Number(target.pay_promo_fx_rate || 0) > 0 ? Number(target.pay_promo_fx_rate) : getDefaultShopFxRate();
+        patchBody.payment_method = ch === "微信" ? "微信" : "支付宝";
+        patchBody.pay_currency = "CNY";
+        patchBody.paid_amount_cny = amt;
+        patchBody.fx_rate = usedFx;
+        patchBody.paid_amount_rub = roundAdminMoney2(amt * usedFx);
+      } else if (cur === "RUB" && amt > 0) {
+        patchBody.payment_method = "卢布转账";
+        patchBody.pay_currency = "RUB";
+        patchBody.paid_amount_rub = amt;
+      }
+    }
+    const r = await executeAdminConfirmPaidPatch(id, target, patchBody);
+    if (!r.ok) alert(`操作失败：${r.error}`);
+    return;
+  }
+
+  // 2) 线上订单或尚未指定支付渠道的未付单：弹出一步选渠道弹窗，自动带入立减后实收金额
+  const modalEl = document.getElementById("confirmPaidModal");
+  const needChannelModal = Boolean(target && modalEl && (!isPosOrderRecord(target) || !existingMethod));
+  if (needChannelModal) {
+    openConfirmPaidModal(id);
+    return;
+  }
+
+  // 3) 已有明确支付方式的 POS 未付单：直接确认收款
+  const r = await executeAdminConfirmPaidPatch(id, target, { is_paid: true, paid_at: paidAtIso });
+  if (!r.ok) alert(`操作失败：${r.error}`);
 }
 
 // ================= 统计分析（周内均值 / 时段波峰波谷 / 菜品饼图与 Top5 & Bottom5） =================

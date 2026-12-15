@@ -5455,5 +5455,206 @@ html, body {
   .pos-diners-display-meta { align-self: flex-start; }
 }
 
+/* ================= 线上来单一步确认收款弹窗 ================= */
+.pos-cp-box {
+  width: min(500px, 94vw);
+}
+.pos-cp-meta {
+  background: #FBF6EE;
+  border: 1px solid #EADAC4;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: #3D2817;
+  margin-bottom: 10px;
+  line-height: 1.5;
+}
+.pos-cp-promo-hint {
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #92400E;
+  border-radius: 10px;
+  padding: 8px 11px;
+  font-size: 12.5px;
+  font-weight: 600;
+  margin-bottom: 10px;
+  line-height: 1.5;
+}
+.pos-cp-mode-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  background: #F2EAE0;
+  border-radius: 11px;
+  margin-bottom: 12px;
+}
+.pos-cp-mode-btn {
+  border: none;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #6E5845;
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+.pos-cp-mode-btn.active {
+  background: #FFFFFF;
+  color: #9A3412;
+  box-shadow: 0 2px 6px rgba(74, 37, 17, 0.12);
+}
+.pos-cp-section-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #5C4633;
+  margin-bottom: 8px;
+}
+.pos-cp-channel-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 9px;
+}
+.pos-cp-channel-btn {
+  width: 100%;
+  min-height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1.5px solid #E5D5C0;
+  background: #FFFDF9;
+  color: #2C1E14;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.1s ease, box-shadow 0.14s ease;
+}
+.pos-cp-channel-btn:hover:not(:disabled) {
+  border-color: #C86D14;
+  background: #FFF8EE;
+  box-shadow: 0 4px 12px rgba(200, 109, 20, 0.12);
+}
+.pos-cp-channel-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.pos-cp-channel-btn.is-wechat:hover:not(:disabled) {
+  border-color: #16A34A;
+  background: #F0FDF4;
+}
+.pos-cp-channel-btn.is-alipay:hover:not(:disabled) {
+  border-color: #2563EB;
+  background: #EFF6FF;
+}
+.pos-cp-channel-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.pos-cp-channel-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+.pos-cp-channel-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: #FDF3E1;
+  color: #B45309;
+}
+.pos-cp-channel-ico svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pos-cp-channel-btn.is-wechat .pos-cp-channel-ico {
+  background: #DCFCE7;
+  color: #15803D;
+}
+.pos-cp-channel-btn.is-alipay .pos-cp-channel-ico {
+  background: #DBEAFE;
+  color: #1D4ED8;
+}
+.pos-cp-channel-title {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #2C1E14;
+}
+.pos-cp-channel-sub {
+  font-size: 11.5px;
+  color: #786452;
+  margin-top: 2px;
+}
+.pos-cp-channel-right {
+  text-align: right;
+  flex-shrink: 0;
+}
+.pos-cp-channel-amt {
+  font-size: 17px;
+  font-weight: 900;
+  color: #B45309;
+  font-variant-numeric: tabular-nums;
+}
+.pos-cp-channel-btn.is-wechat .pos-cp-channel-amt {
+  color: #15803D;
+}
+.pos-cp-channel-btn.is-alipay .pos-cp-channel-amt {
+  color: #1D4ED8;
+}
+.pos-cp-channel-save {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #0F766E;
+  margin-top: 2px;
+}
+.pos-cp-custom-toggle-row {
+  margin-top: 10px;
+  display: flex;
+  justify-content: flex-start;
+}
+.pos-cp-custom-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px dashed #D6C3AC;
+  background: transparent;
+  color: #786452;
+  border-radius: 9px;
+  padding: 6px 11px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pos-cp-custom-toggle-btn:hover {
+  border-color: #B45309;
+  color: #9A3412;
+  background: #FFFBF4;
+}
+.pos-cp-custom-panel {
+  margin-top: 10px;
+  padding: 12px;
+  background: #FAF5EE;
+  border: 1px solid #E8D8C3;
+  border-radius: 10px;
+}
+.pos-cp-error {
+  min-height: 18px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #B91C1C;
+  margin-top: 8px;
+}
+
 
 

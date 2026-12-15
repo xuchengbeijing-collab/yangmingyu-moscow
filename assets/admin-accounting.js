@@ -3128,7 +3128,9 @@ function resolveOrderRmbAmount(order, rubFallback, dateStr) {
   const rawNote = String(order?.note || "");
   const mNoteCny = rawNote.match(/[¥￥]\s*([0-9]+(?:\.[0-9]+)?)/);
   if (mNoteCny && Number(mNoteCny[1]) > 0) return Number(Number(mNoteCny[1]).toFixed(2));
-  const fx = Number(order?.fx_rate || 0) > 0 ? Number(order.fx_rate) : getRateForDate(dateStr);
+  const fx = Number(order?.fx_rate || 0) > 0
+    ? Number(order.fx_rate)
+    : (Number(order?.pay_promo_fx_rate || 0) > 0 ? Number(order.pay_promo_fx_rate) : getRateForDate(dateStr));
   return fx > 0 ? Number((Number(rubFallback || 0) / fx).toFixed(2)) : 0;
 }
 
@@ -3186,12 +3188,15 @@ function accumulateOrderIncomeByChannel(dayBucket, order, dateStr) {
   }
 
   const key = classifyPosIncomeChannel(raw);
+  const actualRub = Number(order?.paid_amount_rub || 0) > 0 ? Number(order.paid_amount_rub) : total;
   if (key === "wechat" || key === "alipay") {
     dayBucket[key] += resolveOrderRmbAmount(order, total, dateStr);
-  } else if (key === "card" || key === "cash" || key === "transfer" || key === "member") {
-    dayBucket[key] += total;
+  } else if (key === "member") {
+    dayBucket.member += total;
+  } else if (key === "card" || key === "cash" || key === "transfer") {
+    dayBucket[key] += actualRub;
   } else {
-    dayBucket.other += total;
+    dayBucket.other += actualRub;
   }
 }
 
@@ -3212,7 +3217,10 @@ async function exportAccountingCsv() {
       const nextIso = new Date(Date.UTC(y, m, 1, -3, 0, 0)).toISOString();
       orderQueryTail += `&created_at=gte.${encodeURIComponent(startIso)}&created_at=lt.${encodeURIComponent(nextIso)}`;
     }
-    let res = await authFetch(`${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,pay_currency,paid_amount_cny,fx_rate,status,is_paid,is_test,nickname,note${orderQueryTail}`, { headers: HEADERS });
+    let res = await authFetch(`${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,pay_currency,paid_amount_rub,paid_amount_cny,fx_rate,pay_promo_fx_rate,status,is_paid,is_test,nickname,note${orderQueryTail}`, { headers: HEADERS });
+    if (res.status === 400) {
+      res = await authFetch(`${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,pay_currency,paid_amount_cny,fx_rate,status,is_paid,is_test,nickname,note${orderQueryTail}`, { headers: HEADERS });
+    }
     if (res.status === 400) {
       res = await authFetch(`${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,status,is_paid,is_test,nickname,note${orderQueryTail}`, { headers: HEADERS });
     }
@@ -3448,7 +3456,8 @@ async function loadFinanceDailyIncome(monthOverride) {
       mtxFallbackUrl += mtxRange;
     }
 
-    const orderUrlPrimary = `${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,pay_currency,paid_amount_cny,fx_rate,status,is_paid,is_test,nickname,note${orderQueryTail}`;
+    const orderUrlPrimary = `${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,pay_currency,paid_amount_rub,paid_amount_cny,fx_rate,pay_promo_fx_rate,status,is_paid,is_test,nickname,note${orderQueryTail}`;
+    const orderUrlPreV59 = `${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,pay_currency,paid_amount_cny,fx_rate,status,is_paid,is_test,nickname,note${orderQueryTail}`;
     const orderUrlFallback = `${SUPABASE_URL}/orders?select=id,order_no,created_at,total_price,payment_method,status,is_paid,is_test,nickname,note${orderQueryTail}`;
 
     let [statsRes, orderRes, incRes, mtxRes] = await Promise.all([
@@ -3457,6 +3466,9 @@ async function loadFinanceDailyIncome(monthOverride) {
       authFetch(incUrl, { headers: HEADERS }),
       authFetch(mtxUrl, { headers: HEADERS }).catch(() => null)
     ]);
+    if (orderRes && orderRes.status === 400) {
+      orderRes = await authFetch(orderUrlPreV59, { headers: HEADERS });
+    }
     if (orderRes && orderRes.status === 400) {
       orderRes = await authFetch(orderUrlFallback, { headers: HEADERS });
     }
@@ -3513,7 +3525,7 @@ async function loadFinanceDailyIncome(monthOverride) {
       const prevCny = bucket.wechat + bucket.alipay;
       accumulateOrderIncomeByChannel(bucket, o, mskDate);
       const addedCny = Math.max(0, (bucket.wechat + bucket.alipay) - prevCny);
-      const orderFx = Number(o.fx_rate || 0);
+      const orderFx = Number(o.fx_rate || 0) > 0 ? Number(o.fx_rate) : Number(o.pay_promo_fx_rate || 0);
       if (orderFx > 0) {
         if (!bucket.anyOrderFxRate) bucket.anyOrderFxRate = orderFx;
         if (addedCny > 0) {
