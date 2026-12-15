@@ -18,7 +18,7 @@
     .pos-boot-splash-title{font-size:18px;font-weight:800;letter-spacing:0.06em;color:#4A2511;text-align:center;}
     .pos-boot-splash-hint{font-size:12px;font-weight:600;color:#9A7B64;letter-spacing:0.04em;}
   </style>
-  <link id="posCssLink" rel="stylesheet" href="assets/pos.css?v=20261215_02" />
+  <link id="posCssLink" rel="stylesheet" href="assets/pos.css?v=20261215_03" />
 </head>
 <body class="pos-body">
   <!-- POS 开机迎宾动画（本地缓存秒开，轻触任意处可立即进入收银台） -->
@@ -70,83 +70,108 @@
     })();
   </script>
   <div class="pos-screen" id="posApp">
-    <!-- 顶部状态信息条 -->
+    <!-- 顶部状态信息条（左：品牌与本机状态 | 中：时钟与云端同步中枢 | 右：外设开关 / 人员维护 / 交班打烊防误触分组） -->
     <header class="pos-top-bar">
       <div class="pos-top-left">
         <span class="pos-brand" id="posBrandTitle" title="连续点击5次可进入/退出调试模式">杨铭宇 POS 收银点单</span>
-        <span class="pos-tag online" id="posNetworkStatus" title="实时监测收银设备是否联网：在线可同步菜单、读写会员、备份上云；离线仍可本地点单收现金">● 在线模式</span>
-        <button type="button" class="pos-tag pos-tag-btn pos-offline-ready-badge is-checking" id="posOfflineReadyBadge" onclick="if(window.openOfflineReadinessModal)openOfflineReadinessModal()" title="点击查看本机离线收银与换班就绪自检详情">○ 本地启动中</button>
+        <div class="pos-top-status-group" role="group" aria-label="网络与本机离线状态">
+          <span class="pos-tag online" id="posNetworkStatus" title="实时监测收银设备是否联网：在线可同步菜单、读写会员、备份上云；离线仍可本地点单收现金">● 在线模式</span>
+          <button type="button" class="pos-tag pos-tag-btn pos-offline-ready-badge is-checking" id="posOfflineReadyBadge" onclick="if(window.openOfflineReadinessModal)openOfflineReadinessModal()" title="点击查看本机离线收银与换班就绪自检详情">○ 本地启动中</button>
+        </div>
       </div>
+
       <div class="pos-top-center">
-        <span class="pos-clock-badge" id="posCurrentClock">--:--:--</span>
-      </div>
-      <div class="pos-top-right">
-        <!-- 右上角实时同步动画与自动上传状态提示 -->
-        <span class="pos-sync-toast" id="posAutoSyncBanner" style="display:none;"></span>
-        <button type="button" class="pos-btn-top pos-listen-btn on" id="btnPosOrderListen" data-auth-required="1" onclick="togglePosOrderListen()" title="默认开启：自动听单播报顾客线上来单">
-          <svg class="pos-ico" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg> 听单播报：开
-        </button>
-        <button type="button" class="pos-btn-top pos-printer-btn on" id="btnPosPrinterConfig" data-auth-required="1" onclick="openFeiePrinterModal()" title="配置小票打印机（优先本机 POS58，支持飞鹅云双机、待补打队列）">
-          <svg class="pos-ico" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-          <span id="posPrinterBtnText">POS58 打印：开</span>
-          <span class="pos-printer-pending-badge" id="posPrinterPendingBadge" style="display:none;">0</span>
-        </button>
-        <span class="pos-op-name" id="posOpName" onclick="openPosLoginModal(false)" title="点击切换或登录收银员账号">收银员：未登录</span>
-        <!-- 复合云端同步胶囊下拉菜单（合并：云端状态 + 备份上云 + 同步菜单 + 自动上云频率） -->
-        <div class="pos-cloud-sync-wrap" id="posCloudSyncWrap">
-          <button type="button" class="pos-btn-top pos-cloud-sync-btn is-aligned" id="btnPosCloudSync" data-auth-required="1" onclick="togglePosCloudSyncMenu(event)" aria-haspopup="true" aria-expanded="false" title="查看云端同步状态、一键同步订单与菜单或调整自动上云频率">
-            <span class="pos-cloud-sync-dot" id="posCloudSyncDot" aria-hidden="true"></span>
-            <span id="posCloudSyncLabel">云端已对齐</span>
-            <span class="pos-cloud-sync-badge" id="posCloudSyncBadge" style="display:none;">0</span>
-            <svg class="pos-ico pos-cloud-sync-caret" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
-          </button>
-          <div class="pos-cloud-sync-popover" id="posCloudSyncPopover" role="menu">
-            <div class="pos-cloud-sync-summary">
-              <div class="pos-cloud-sync-sum-row">
-                <span>待传订单</span><b id="posSyncPopPendingOrders">0 单</b>
-              </div>
-              <div class="pos-cloud-sync-sum-row">
-                <span>离线扣卡</span><b id="posSyncPopOfflineDeducts">0 笔</b>
-              </div>
-              <div class="pos-cloud-sync-sum-row">
-                <span>待传菜单</span><b id="posSyncPopPendingMenu">0 项</b>
-              </div>
-              <div class="pos-cloud-sync-sum-foot" id="posSyncPopLastTime">最近同步：今日尚无记录</div>
-            </div>
-            <div class="pos-cloud-sync-actions">
-              <button type="button" class="pos-cloud-sync-item is-primary" id="btnPosSyncAllNow" onclick="triggerUnifiedPosCloudSync()">
-                <svg class="pos-ico" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-                <div class="pos-cloud-sync-item-text">
-                  <div class="pos-cloud-sync-item-title">一键全部同步</div>
-                  <div class="pos-cloud-sync-item-sub">上传订单、核销离线扣卡并双向同步菜单</div>
+        <div class="pos-top-hub" id="posTopSyncHub">
+          <span class="pos-clock-badge" id="posCurrentClock">--:--:--</span>
+          <span class="pos-top-hub-sep" aria-hidden="true"></span>
+          <!-- 复合云端同步胶囊下拉菜单（合并：云端状态 + 备份上云 + 同步菜单 + 自动上云频率） -->
+          <div class="pos-cloud-sync-wrap" id="posCloudSyncWrap">
+            <button type="button" class="pos-btn-top pos-cloud-sync-btn is-aligned" id="btnPosCloudSync" data-auth-required="1" onclick="togglePosCloudSyncMenu(event)" aria-haspopup="true" aria-expanded="false" title="查看云端同步状态、一键同步订单与菜单或调整自动上云频率">
+              <span class="pos-cloud-sync-dot" id="posCloudSyncDot" aria-hidden="true"></span>
+              <span id="posCloudSyncLabel">云端已对齐</span>
+              <span class="pos-cloud-sync-badge" id="posCloudSyncBadge" style="display:none;">0</span>
+              <svg class="pos-ico pos-cloud-sync-caret" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div class="pos-cloud-sync-popover" id="posCloudSyncPopover" role="menu">
+              <div class="pos-cloud-sync-summary">
+                <div class="pos-cloud-sync-sum-row">
+                  <span>待传订单</span><b id="posSyncPopPendingOrders">0 单</b>
                 </div>
-              </button>
-              <button type="button" class="pos-cloud-sync-item" id="btnPosSyncViewOrders" onclick="closePosCloudSyncMenu();openTodayOrdersModal('pending');">
-                <svg class="pos-ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-                <div class="pos-cloud-sync-item-text">
-                  <div class="pos-cloud-sync-item-title">查看待传 / 今日订单</div>
-                  <div class="pos-cloud-sync-item-sub">管理本地账单流水与导出备份</div>
+                <div class="pos-cloud-sync-sum-row">
+                  <span>离线扣卡</span><b id="posSyncPopOfflineDeducts">0 笔</b>
                 </div>
-                <span class="pos-cloud-sync-chip" id="posSyncPopOrderChip">0</span>
-              </button>
-              <button type="button" class="pos-cloud-sync-item" id="btnPosSyncAutoSchedule" onclick="closePosCloudSyncMenu();openAutoSyncTimeModal();">
-                <svg class="pos-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
-                <div class="pos-cloud-sync-item-text">
-                  <div class="pos-cloud-sync-item-title">自动上云频率</div>
-                  <div class="pos-cloud-sync-item-sub" id="posAutoSyncTipText">每 1 小时自动上云</div>
+                <div class="pos-cloud-sync-sum-row">
+                  <span>待传菜单</span><b id="posSyncPopPendingMenu">0 项</b>
                 </div>
-              </button>
+                <div class="pos-cloud-sync-sum-foot" id="posSyncPopLastTime">最近同步：今日尚无记录</div>
+              </div>
+              <div class="pos-cloud-sync-actions">
+                <button type="button" class="pos-cloud-sync-item is-primary" id="btnPosSyncAllNow" onclick="triggerUnifiedPosCloudSync()">
+                  <svg class="pos-ico" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                  <div class="pos-cloud-sync-item-text">
+                    <div class="pos-cloud-sync-item-title">一键全部同步</div>
+                    <div class="pos-cloud-sync-item-sub">上传订单、核销离线扣卡并双向同步菜单</div>
+                  </div>
+                </button>
+                <button type="button" class="pos-cloud-sync-item" id="btnPosSyncViewOrders" onclick="closePosCloudSyncMenu();openTodayOrdersModal('pending');">
+                  <svg class="pos-ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                  <div class="pos-cloud-sync-item-text">
+                    <div class="pos-cloud-sync-item-title">查看待传 / 今日订单</div>
+                    <div class="pos-cloud-sync-item-sub">管理本地账单流水与导出备份</div>
+                  </div>
+                  <span class="pos-cloud-sync-chip" id="posSyncPopOrderChip">0</span>
+                </button>
+                <button type="button" class="pos-cloud-sync-item" id="btnPosSyncAutoSchedule" onclick="closePosCloudSyncMenu();openAutoSyncTimeModal();">
+                  <svg class="pos-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+                  <div class="pos-cloud-sync-item-text">
+                    <div class="pos-cloud-sync-item-title">自动上云频率</div>
+                    <div class="pos-cloud-sync-item-sub" id="posAutoSyncTipText">每 1 小时自动上云</div>
+                  </div>
+                </button>
+              </div>
             </div>
           </div>
         </div>
-        <button type="button" class="pos-btn-top" id="btnPosForceRefresh" onclick="forceRefreshPosApp()" title="无键盘触控刷新：检测新版并刷新收银页面（绝不丢失本地未上传订单与登录态）">
-          <svg class="pos-ico" viewBox="0 0 24 24"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>
-          <span>刷新页面</span>
-        </button>
-        <button type="button" class="pos-btn-top pos-btn-danger" onclick="handleShiftClosing()" title="交班打烊并检查未上传单据">
-          <svg class="pos-ico" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
-          交班/打烊
-        </button>
+        <!-- 实时同步动画与自动上传状态提示（同步进行或刚完成时显示在时钟与同步中枢旁） -->
+        <span class="pos-sync-toast" id="posAutoSyncBanner" style="display:none;"></span>
+      </div>
+
+      <div class="pos-top-right">
+        <!-- 分组 1：外设与接单开关（高频巡检） -->
+        <div class="pos-top-group pos-top-group-devices" role="group" aria-label="接单与打印设备">
+          <button type="button" class="pos-btn-top pos-listen-btn on" id="btnPosOrderListen" data-auth-required="1" onclick="togglePosOrderListen()" title="默认开启：自动听单播报顾客线上来单">
+            <svg class="pos-ico" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg> 听单播报：开
+          </button>
+          <button type="button" class="pos-btn-top pos-printer-btn on" id="btnPosPrinterConfig" data-auth-required="1" onclick="openFeiePrinterModal()" title="配置小票打印机（优先本机 POS58，支持飞鹅云双机、待补打队列）">
+            <svg class="pos-ico" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+            <span id="posPrinterBtnText">POS58 打印：开</span>
+            <span class="pos-printer-pending-badge" id="posPrinterPendingBadge" style="display:none;">0</span>
+          </button>
+        </div>
+
+        <span class="pos-top-sep" aria-hidden="true"></span>
+
+        <!-- 分组 2：值班账号与页面刷新（中低频维护） -->
+        <div class="pos-top-group pos-top-group-account" role="group" aria-label="收银员与页面维护">
+          <button type="button" class="pos-btn-top pos-op-btn" onclick="openPosLoginModal(false)" title="点击切换或登录收银员账号">
+            <svg class="pos-ico" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span class="pos-op-name" id="posOpName">收银员：未登录</span>
+          </button>
+          <button type="button" class="pos-btn-top pos-refresh-btn" id="btnPosForceRefresh" onclick="forceRefreshPosApp()" title="无键盘触控刷新：检测新版并刷新收银页面（绝不丢失本地未上传订单与登录态）">
+            <svg class="pos-ico" viewBox="0 0 24 24"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>
+            <span>刷新页面</span>
+          </button>
+        </div>
+
+        <span class="pos-top-sep is-danger-sep" aria-hidden="true"></span>
+
+        <!-- 分组 3：班次终结（高危操作，独立留白防误触） -->
+        <div class="pos-top-group pos-top-group-danger" role="group" aria-label="交班打烊">
+          <button type="button" class="pos-btn-top pos-btn-danger" onclick="handleShiftClosing()" title="交班打烊并检查未上传单据">
+            <svg class="pos-ico" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+            交班/打烊
+          </button>
+        </div>
       </div>
     </header>
 
@@ -1792,7 +1817,7 @@
   <script defer src="assets/config.js?v=20261212_03"></script>
   <script defer src="assets/receipt-template.js?v=20261213_10"></script>
   <script defer src="assets/feie-wifi-guide.js?v=20261213_07"></script>
-  <script defer src="assets/pos-app.js?v=20261215_02"></script>
+  <script defer src="assets/pos-app.js?v=20261215_03"></script>
   <script>
     (function () {
       var swState = window.__POS_SW_STATE__ = {
