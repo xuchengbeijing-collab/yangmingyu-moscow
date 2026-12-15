@@ -609,6 +609,10 @@ async function fetchOrders(forceFull = true) {
     let todayUnpaidCount = 0;
     let todayUnpaidSum = 0;
     let todayDebugCount = 0;
+    let todayRecordedOrders = 0;
+    let todayRecordedDiners = 0;
+    let todayRecordedAddonOrders = 0;
+    let todayRecordedGmv = 0;
     latestDebugOrderIds = [];
     latestOrdersById.clear();
 
@@ -625,6 +629,17 @@ async function fetchOrders(forceFull = true) {
             todayMemberSum += calcOrderMemberDeductRub(o);
             todayCount += 1;
             if (isDebugOrd) todayDebugCount += 1;
+            const dcRaw = o.diners_count;
+            if (dcRaw !== null && dcRaw !== undefined && dcRaw !== "" && Number.isFinite(Number(dcRaw))) {
+              const dc = Math.max(0, Math.min(50, Math.floor(Number(dcRaw))));
+              todayRecordedOrders += 1;
+              todayRecordedGmv += Number(o.total_price || 0);
+              if (dc === 0) {
+                todayRecordedAddonOrders += 1;
+              } else {
+                todayRecordedDiners += dc;
+              }
+            }
           } else {
             todayUnpaidCount += 1;
             todayUnpaidSum += Number(o.total_price || 0);
@@ -638,11 +653,15 @@ async function fetchOrders(forceFull = true) {
     todaySum = Math.round(todaySum * 100) / 100;
     todayMemberSum = Math.round(todayMemberSum * 100) / 100;
     todayUnpaidSum = Math.round(todayUnpaidSum * 100) / 100;
+    todayRecordedGmv = Math.round(todayRecordedGmv * 100) / 100;
 
     const amtLbl = document.getElementById("todayTotalAmountLabel");
     const cntLbl = document.getElementById("todayOrderCountLabel");
     const amtBreakdown = document.getElementById("todayAmountBreakdown");
     const cntBreakdown = document.getElementById("todayOrderCountBreakdown");
+    const dinersLbl = document.getElementById("todayDinersLabel");
+    const dinersVal = document.getElementById("todayDinersPerCapita");
+    const dinersBreakdown = document.getElementById("todayDinersBreakdown");
     if (amtLbl) {
       amtLbl.innerHTML = dbgOn
         ? `今日实收营业额（已收款·不含会员扣卡） <span class="debug-inline-badge">调试视图${todayDebugCount > 0 ? ` · 含${todayDebugCount}单` : ""}</span>`
@@ -653,9 +672,30 @@ async function fetchOrders(forceFull = true) {
         ? `今日已收款订单数（含会员卡） <span class="debug-inline-badge">调试视图</span>`
         : "今日已收款订单数（含会员卡）";
     }
+    if (dinersLbl) {
+      const recCovPct = todayCount > 0 && todayRecordedOrders > 0
+        ? Math.min(100, Math.round((todayRecordedOrders / todayCount) * 100))
+        : 0;
+      const baseLbl = todayRecordedOrders > 0
+        ? `今日实录人均消费（POS 实录 ${recCovPct}%）`
+        : "今日实录人均消费（POS 实录）";
+      dinersLbl.innerHTML = dbgOn
+        ? `${baseLbl} <span class="debug-inline-badge">调试视图</span>`
+        : baseLbl;
+    }
 
     document.getElementById("todayTotalAmount").textContent = `${Math.round(todaySum)} ₽`;
     document.getElementById("todayOrderCount").textContent = `${todayCount} 单`;
+    if (dinersVal) {
+      if (todayRecordedDiners > 0) {
+        const realPerCapita = Math.round(todayRecordedGmv / todayRecordedDiners);
+        dinersVal.textContent = `${realPerCapita.toLocaleString()} ₽/人`;
+      } else if (todayRecordedAddonOrders > 0) {
+        dinersVal.textContent = `仅加单 ${todayRecordedAddonOrders} 笔`;
+      } else {
+        dinersVal.textContent = todayCount > 0 ? "暂未实录" : "-";
+      }
+    }
 
     if (amtBreakdown) {
       const hints = [];
@@ -676,6 +716,24 @@ async function fetchOrders(forceFull = true) {
       } else {
         cntBreakdown.style.display = "none";
         cntBreakdown.textContent = "";
+      }
+    }
+    if (dinersBreakdown) {
+      if (todayRecordedOrders > 0) {
+        const parts = [
+          `实录 ${todayRecordedDiners} 人次`,
+          `已录 ${todayRecordedOrders}/${todayCount} 单`
+        ];
+        if (todayRecordedAddonOrders > 0) parts.push(`含 ${todayRecordedAddonOrders} 笔老桌加菜`);
+        if (todayRecordedGmv > 0) parts.push(`实录消费 ${Math.round(todayRecordedGmv).toLocaleString()} ₽`);
+        dinersBreakdown.style.display = "block";
+        dinersBreakdown.textContent = parts.join(" · ");
+      } else if (todayCount > 0) {
+        dinersBreakdown.style.display = "block";
+        dinersBreakdown.textContent = `今日 ${todayCount} 单暂无 POS 就餐人数实录（线上单或未录入）`;
+      } else {
+        dinersBreakdown.style.display = "none";
+        dinersBreakdown.textContent = "";
       }
     }
 
@@ -700,7 +758,7 @@ async function fetchOrders(forceFull = true) {
     latestHistoryOrders = historyOrders;
     renderHistoryOrdersByDay();
 
-    const nextOrdersSig = `${todayCount}:${todaySum}:${todayMemberSum}:${todayUnpaidCount}:${todayOrders[0]?.id || 0}:${todayOrders.map(o => `${o.id}:${o.status || ""}:${o.is_paid ? 1 : 0}:${o.payment_method || ""}`).join(",")}`;
+    const nextOrdersSig = `${todayCount}:${todaySum}:${todayMemberSum}:${todayUnpaidCount}:${todayRecordedOrders}:${todayRecordedDiners}:${todayOrders[0]?.id || 0}:${todayOrders.map(o => `${o.id}:${o.status || ""}:${o.is_paid ? 1 : 0}:${o.payment_method || ""}:${o.diners_count ?? ""}`).join(",")}`;
     const ordersChanged = lastAnalyticsOrdersSig && nextOrdersSig !== lastAnalyticsOrdersSig;
     lastAnalyticsOrdersSig = nextOrdersSig;
     if (
@@ -1211,7 +1269,7 @@ async function saveEditOrder() {
     });
     const data = await res.json().catch(() => null);
     if (res.status === 404) {
-      if (errEl) errEl.textContent = "数据库尚未安装编辑今日订单函数，请先在 Supabase SQL Editor 执行 supabase_upgrade_v51_unpaid_and_member_edit.sql";
+      if (errEl) errEl.textContent = "当前暂不支持编辑订单，请联系系统管理员处理";
       return;
     }
     if (!res.ok || !data || data.ok !== true) {
@@ -1456,7 +1514,7 @@ async function confirmOrderPaid(id) {
     body: JSON.stringify({ is_paid: true, paid_at: paidAtIso })
   });
   if (!res.ok) {
-    alert("操作失败，请确认已在 Supabase 执行 supabase_lottery.sql");
+    alert("操作失败，请刷新页面后重试");
     return;
   }
   if (target) {
@@ -2047,8 +2105,8 @@ async function loadOrderAnalytics(daysOverride, opts = {}) {
       if (!silent) {
         bodyEl.innerHTML = `
           <div class="panel-card" style="border-color:#F59E0B;background:#FFFBEB;">
-            <h3>${pencilIcon('chart-bar')} 尚未开启永久统计分析库表</h3>
-            <p style="font-size:13px;color:#78350F;line-height:1.6;">请在 Supabase Dashboard → <b>SQL Editor</b> 执行最新升级脚本 <code>supabase_upgrade_v48_analytics_dow_and_retention.sql</code>，即可启用「永久保留历史统计 + 今日实时更新 + 按星期筛选波峰波谷」。</p>
+            <h3>${pencilIcon('chart-bar')} 统计分析服务暂不可用</h3>
+            <p style="font-size:13px;color:#78350F;line-height:1.6;">请刷新页面重试，如持续异常请联系系统管理员。</p>
           </div>
         `;
       }
@@ -2212,7 +2270,7 @@ function renderHourlyWaveChart(hourlyStats, hourlyByDow) {
     scopeNoteHtml = `<div class="hourly-scope-note">当前展示：<b>${escHtml(scopeNames)}</b>（共 <b>${selectedDaysCount}</b> 个有效营业日均值，按莫斯科时间 MSK 分时统计）</div>`;
   } else {
     list = Array.isArray(hourlyStats) && hourlyStats.length > 0 ? hourlyStats : [];
-    scopeNoteHtml = `<div class="hourly-scope-note is-warn">当前数据库尚未执行 <code>supabase_upgrade_v48_analytics_dow_and_retention.sql</code>，暂显示全周汇总；执行后即可按周一~周日多选分开查看波峰波谷。</div>`;
+    scopeNoteHtml = "";
   }
 
   if (list.length === 0) {
@@ -2657,15 +2715,10 @@ function renderOrderAnalytics() {
 
   const closedDays = Number(s.closed_days || 0);
   const includesToday = s.includes_today === true;
-  const rawRetentionDays = Number(s.raw_order_retention_days || 30);
   const avgDailyOrders = closedDays > 0 ? (Number(s.total_orders || 0) / closedDays).toFixed(1) : "0.0";
-  const canProfit = typeof hasPerm === "function" ? hasPerm("accounting_view_profit") : true;
-  const retentionBadge = `本页全部统计已按日永久归档留存，不受近 ${rawRetentionDays} 天原始客单明细过期清理影响`;
   const emptyDayNote = closedDays === 0
-    ? `<div style="margin-top:8px;font-size:12px;color:#B45309;font-weight:600;">${pencilIcon('lightbulb', true)} 说明：当前统计周期内暂无有效订单，产生新订单后将随时实时更新（${retentionBadge}${includesToday ? "" : "；请先在 Supabase SQL Editor 执行 v48 脚本以启用今日实时汇总与按星期分析"}）。</div>`
-    : includesToday
-      ? `<div style="margin-top:6px;font-size:12px;color:#786452;">统计周期：${escHtml(s.start_date || "-")} ~ ${escHtml(s.end_date || "-")}（共 ${closedDays} 天，<b>已含今日实时订单</b>，随时更新；已排除取消单与测试单；${retentionBadge}）</div>`
-      : `<div style="margin-top:6px;font-size:12px;color:#B45309;">统计周期：${escHtml(s.start_date || "-")} ~ ${escHtml(s.end_date || "-")}（共 ${closedDays} 天；当前数据库尚未执行 <code>supabase_upgrade_v48_analytics_dow_and_retention.sql</code>，执行后即可随时纳入今日实时订单并按星期分开查看波峰波谷）</div>`;
+    ? `<div style="margin-top:8px;font-size:12px;color:#B45309;font-weight:600;">当前统计周期内暂无有效订单，产生新订单后将自动更新。</div>`
+    : `<div style="margin-top:6px;font-size:12px;color:#786452;">统计周期：${escHtml(s.start_date || "-")} ~ ${escHtml(s.end_date || "-")}（共 ${closedDays} 天${includesToday ? "，含今日实时订单" : ""}，已排除取消单）</div>`;
 
   const selectedWeekdays = getAnalyticsWeekdaySelectedSet();
   const weekdayTriggerLabel = formatAnalyticsWeekdayLabel(selectedWeekdays);
@@ -2691,15 +2744,6 @@ function renderOrderAnalytics() {
   }).join("");
 
   bodyEl.innerHTML = `
-    ${canProfit ? `
-      <div class="panel-card" style="background:#FFFBF4;border:1.5px solid #E5C9A8;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-        <div style="font-size:12.5px;color:#5C432D;">
-          ${pencilIcon('chart-bar', true)} <b>日均营业额（周一~周日）、客单价深度分析、各项支出占营收比与净利润率</b>已统一整合至「收支与利润 → 经营利润总表」，本页聚焦前厅时段客流与菜品表现（永久留存、实时更新）。
-        </div>
-        <button type="button" class="btn btn-amber" style="padding:5px 11px;font-size:12px;" onclick="currentFinanceSubTab='profit';switchTab('finance')">前往经营利润总表 ›</button>
-      </div>
-    ` : ""}
-
     <div class="analytics-kpi-grid">
       <div class="analytics-kpi">
         <div class="analytics-kpi-lbl">${includesToday ? "统计营业天数（含今日实时）" : "统计营业天数"}</div>

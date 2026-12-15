@@ -102,6 +102,11 @@ header { background: #2C1E14; color: #FDF3E1; padding: 12px 20px; display: flex;
   color: #92400E;
   border-color: #FCD34D;
 }
+.ai-percapita-chip.is-recorded {
+  background: #CCFBF1;
+  color: #115E59;
+  border-color: #5EEAD4;
+}
 .ai-percapita-btn {
   display: inline-flex;
   align-items: center;
@@ -2635,6 +2640,9 @@ body.admin-debug-mode .tabs {
   .stat-card {
     min-width: 0;
     padding: 10px 12px;
+  }
+  .stat-card.stat-card-span-mobile {
+    grid-column: 1 / -1;
   }
   .stat-label {
     font-size: 11.5px;
