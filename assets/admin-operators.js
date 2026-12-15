@@ -389,7 +389,7 @@ const HANDLER_PERM_RULES = [
   [/\b(loadFinanceProfitSummary|selectProfitQuickMonth|setFinanceWeekdayRange|pushFinanceReportToWecom)\(/, "accounting_view_profit"],
   // 设置
   [/\b(?:uploadStaticSettingImage|resetStaticSettingImage)\((?:this,\s*)?'(\w+)'/, m => SETTING_KEY_PERM[m[1]] || "__owner__"],
-  [/\b(saveStoreBasicSettings|saveReceiptTemplateSettings)\(/, "settings_store_info"],
+  [/\b(saveStoreBasicSettings|saveReceiptTemplateSettings|toggleCustomerDineinEnabled)\(/, "settings_store_info"],
   [/\b(saveRate|savePackagingFee)\(/, "settings_rate_fee"],
   [/\bsaveAssetsTextSettings\(/, "settings_pay_config"],
   [/\bsaveDebugPassword\(/, "settings_debug_pwd"],

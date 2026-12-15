@@ -820,6 +820,8 @@ function openActiveOrderShortcut() {
 
 function openOrdersModal() {
   document.getElementById("ordersRecoveryMsg").textContent = "";
+  const ordRecBox = document.getElementById("ordersRecoveryBox");
+  if (ordRecBox) ordRecBox.style.display = lotteryEnabled ? "" : "none";
   if (typeof renderGuestMemberLoginBanner === "function") {
     renderGuestMemberLoginBanner();
   }
@@ -860,7 +862,7 @@ function buildLocalOrderDetailHtml(localEntry, ord) {
       }
     });
   } else {
-    rowsHtml = `<div style="color:#6B7280;font-size:12px;margin-bottom:4px;">${t.localDetailNoItems}</div>`;
+    rowsHtml = `<div style="color:#6B7280;font-size:12px;margin-bottom:4px;">${lotteryEnabled ? t.localDetailNoItems : (t.localDetailNoItemsNoLottery || t.localDetailNoItems)}</div>`;
     rowsHtml += `<div class="local-detail-row"><span>${t.itemsSubtotalLabel}</span><b>${subtotal} ₽</b></div>`;
     if (pkgFee > 0) {
       rowsHtml += `<div class="local-detail-row" style="color:#B45309;"><span>${t.packagingFeeLine}</span><b>+${pkgFee} ₽</b></div>`;
@@ -924,7 +926,7 @@ function renderOrdersModalList() {
     ? syncedOrders
     : getSavedOrders().map(s => ({ ...s, remote: { order: s } }));
   if (displayList.length === 0) {
-    listEl.innerHTML = `<p style="color:#64748b;font-size:13px;text-align:center;padding:10px 0;">${t.noLocalOrders}</p>`;
+    listEl.innerHTML = `<p style="color:#64748b;font-size:13px;text-align:center;padding:10px 0;">${lotteryEnabled ? t.noLocalOrders : (t.noLocalOrdersNoLottery || t.noLocalOrders)}</p>`;
     return;
   }
   listEl.innerHTML = displayList.map(item => {
@@ -940,13 +942,19 @@ function renderOrdersModalList() {
     const actionBtn = ord.status !== "cancelled"
       ? `<button type="button" class="btn-ord-act primary" onclick="closeOrdersModal(); reopenOrderByNo('${safeOrderNo}')">${t.openOrderDetailBtn}</button>`
       : "";
+    const pinHtml = (lotteryEnabled && item.claim_pin)
+      ? `${ord.table_num ? " · " : ""}${t.pinLabel}: <b style="font-family:monospace;">${escHtml(item.claim_pin)}</b>`
+      : "";
+    const metaSubHtml = (ord.table_num || pinHtml)
+      ? `<div style="font-size:12px;color:#475569;margin-top:4px;">${escHtml(ord.table_num || "")}${pinHtml}</div>`
+      : "";
     return `
       <div class="order-mini-card">
         <div style="display:flex;justify-content:space-between;font-weight:700;">
           <span>${t.orderNoLabel} ${safeOrderNo} (${escHtml(ord.nickname || "")})</span>
           <span>${ord.total_price} ₽</span>
         </div>
-        <div style="font-size:12px;color:#475569;margin-top:4px;">${escHtml(ord.table_num || "")}${ord.table_num ? " · " : ""}${t.pinLabel}: <b style="font-family:monospace;">${escHtml(item.claim_pin || "")}</b></div>
+        ${metaSubHtml}
         ${statusPill}
         <div class="order-card-actions">
           ${detailBtn}
@@ -1057,7 +1065,7 @@ function renderMyOrdersList() {
           <span>${t.orderNoLabel} ${escHtml(ord.order_no)} (${escHtml(ord.nickname)})</span>
           <span>${escHtml(ord.total_price)} ₽</span>
         </div>
-        <div style="font-size:12px;color:#475569;margin-top:4px;">${t.pinLabel}: <b style="font-family:monospace;">${escHtml(item.claim_pin)}</b></div>
+        ${lotteryEnabled && item.claim_pin ? `<div style="font-size:12px;color:#475569;margin-top:4px;">${t.pinLabel}: <b style="font-family:monospace;">${escHtml(item.claim_pin)}</b></div>` : ""}
         <span class="status-pill waiting">${t.statusWaitingPay}</span>
         ${buildProofUploadHtml(ord.order_no, item.claim_pin, ord.payment_proof_url, "modal")}
       </div>

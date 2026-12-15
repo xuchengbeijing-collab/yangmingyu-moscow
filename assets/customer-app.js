@@ -21,7 +21,9 @@ let lotteryNewCustEnabled = false;
 let packagingFee = 100;
 let categoryOrder = [];
 let poolSummary = [];
-let diningMode = "dinein";
+let dineinEnabled = false;
+let userPickedDiningMode = false;
+let diningMode = "takeaway";
 let preorderMode = "online";
 let selectedArrival = "";
 let mascotUrl = "mascot.webp";
@@ -303,9 +305,9 @@ function toggleCouponDrawer() {
 function applyStaticText() {
   const t = I18N[lang];
   document.documentElement.lang = lang === "ru" ? "ru" : "zh-CN";
-  document.title = lang === "ru"
-    ? `${t.shopTitle} · Онлайн-заказ`
-    : `${t.shopTitle} · 在线点餐`;
+  document.title = lotteryEnabled
+    ? (lang === "ru" ? `${t.shopTitle} · Онлайн-заказ и розыгрыш` : `${t.shopTitle} · 在线点餐 & 消费抽奖`)
+    : (lang === "ru" ? `${t.shopTitle} · Онлайн-заказ` : `${t.shopTitle} · 在线点餐`);
   document.getElementById("btnRu").classList.toggle("active", lang === "ru");
   document.getElementById("btnZh").classList.toggle("active", lang === "zh");
   const hdrTitle = document.getElementById("headerBrandTitle");
@@ -313,8 +315,9 @@ function applyStaticText() {
   document.getElementById("shopTitle").textContent = t.shopTitle;
   const tbEl = document.getElementById("tableBadge");
   if (tbEl) {
-    tbEl.textContent = urlTable ? (t.tablePrefix + urlTable) : "";
-    tbEl.style.display = urlTable ? "inline-flex" : "none";
+    const showTableBadge = Boolean(dineinEnabled && urlTable);
+    tbEl.textContent = showTableBadge ? (t.tablePrefix + urlTable) : "";
+    tbEl.style.display = showTableBadge ? "inline-flex" : "none";
   }
   const lotteryNavBtn = document.getElementById("btnLotteryNav");
   if (lotteryNavBtn) lotteryNavBtn.style.display = lotteryEnabled ? "" : "none";
@@ -336,7 +339,7 @@ function applyStaticText() {
   document.getElementById("btnDrawerCheckout").textContent = t.checkout;
   document.getElementById("openCartBtn").textContent = t.checkout;
   document.getElementById("modalTitle").textContent = t.yourOrder;
-  document.getElementById("labelTable").textContent = t.labelDiningMode;
+  document.getElementById("labelTable").textContent = dineinEnabled ? t.labelDiningMode : (t.labelDiningModeNoDinein || t.labelDiningMode);
   document.getElementById("labelNick").textContent = t.labelNick;
   document.getElementById("btnRandomNick").innerHTML = t.randomNick;
   document.getElementById("nickHint").textContent = t.nickHint;
@@ -348,7 +351,7 @@ function applyStaticText() {
   const couponInputEl = document.getElementById("couponCodeInput");
   const btnCouponEl = document.getElementById("btnApplyCoupon");
   if (labelCouponEl) labelCouponEl.innerHTML = t.labelCoupon;
-  if (couponInputEl) couponInputEl.placeholder = t.phCoupon;
+  if (couponInputEl) couponInputEl.placeholder = lotteryEnabled ? t.phCoupon : (t.phCouponNoLottery || t.phCoupon);
   if (btnCouponEl) btnCouponEl.textContent = appliedCoupon ? t.btnClearCoupon : t.btnApplyCoupon;
   updateCouponPreviewMsg();
   document.getElementById("submitBtn").textContent = t.submit;
@@ -370,6 +373,8 @@ function applyStaticText() {
   if (ordModalTitle) ordModalTitle.innerHTML = t.ordersModalTitle;
   const ordRefreshBtn = document.getElementById("btnRefreshOrders");
   if (ordRefreshBtn) ordRefreshBtn.innerHTML = t.refreshBtn;
+  const ordRecBox = document.getElementById("ordersRecoveryBox");
+  if (ordRecBox) ordRecBox.style.display = lotteryEnabled ? "" : "none";
   const ordRecTitle = document.getElementById("ordersRecTitle");
   if (ordRecTitle) ordRecTitle.textContent = t.recoveryTitle;
   const ordRecHint = document.getElementById("ordersRecHint");
@@ -425,11 +430,14 @@ function getPackagingFeeForMode(mode = diningMode) {
 function renderDiningModeTabs() {
   const el = document.getElementById("diningModeTabs");
   if (!el) return;
+  if (!dineinEnabled && diningMode === "dinein") {
+    diningMode = "takeaway";
+  }
   const t = I18N[lang];
   const fee = Math.max(0, Math.round(Number(packagingFee) || 0));
   const feeTag = fee > 0 ? `<div style="font-size:10.5px;font-weight:700;color:#D97706;margin-top:2px;">${t.modeFeeSub(fee)}</div>` : "";
   const modes = [
-    { id: "dinein", label: t.modeDinein },
+    ...(dineinEnabled ? [{ id: "dinein", label: t.modeDinein }] : []),
     { id: "takeaway", label: `${t.modeTakeaway}${feeTag}` },
     { id: "courier", label: `${t.modeCourier}${feeTag}` }
   ];
@@ -439,6 +447,10 @@ function renderDiningModeTabs() {
 }
 
 function setDiningMode(mode) {
+  if (mode === "dinein" && !dineinEnabled) {
+    mode = "takeaway";
+  }
+  userPickedDiningMode = true;
   diningMode = mode;
   renderDiningModeTabs();
   onTableSelectChange();
@@ -627,6 +639,7 @@ async function loadRate() {
     const keys = [
       "menu_version", "cny_to_rub", "shop_hours", "shop_address", "shop_phone",
       "shop_metro_zh", "shop_metro_ru", "shop_lat", "shop_lon", "telegram_url",
+      "dinein_enabled",
       "lottery_enabled", "lottery_min_amount", "lottery_recharge_enabled", "lottery_new_customer_enabled",
       "packaging_fee", "category_order",
       "mascot_url", "host_qr_url", "wechat_pay_qr_url", "alipay_qr_url", "alipay_url",
@@ -635,6 +648,7 @@ async function loadRate() {
     const res = await fetch(`${SUPABASE_URL}/settings?select=key,value&key=in.(${keys.join(",")})`, { headers: HEADERS });
     if (res.ok) {
       const rows = await res.json();
+      let foundDineinSetting = false;
       rows.forEach(r => {
         if (r.key === "menu_version" && r.value) remoteMenuVersion = String(r.value);
         if (r.key === "cny_to_rub" && parseFloat(r.value) > 0) cnyToRubRate = parseFloat(r.value);
@@ -646,6 +660,10 @@ async function loadRate() {
         if (r.key === "shop_lat" && r.value) shopLat = r.value;
         if (r.key === "shop_lon" && r.value) shopLon = r.value;
         if (r.key === "telegram_url") telegramUrl = r.value || "";
+        if (r.key === "dinein_enabled") {
+          foundDineinSetting = true;
+          dineinEnabled = r.value === "true";
+        }
         if (r.key === "lottery_enabled") lotteryEnabled = r.value === "true";
         if (r.key === "lottery_recharge_enabled") lotteryRechargeEnabled = r.value === "true";
         if (r.key === "lottery_new_customer_enabled") lotteryNewCustEnabled = r.value === "true";
@@ -670,6 +688,12 @@ async function loadRate() {
         if (r.key === "bank_transfer_info" && r.value !== undefined) bankTransferInfo = r.value;
         if (r.key === "bank_qr_url") bankQrUrl = r.value || "";
       });
+      if (!foundDineinSetting) dineinEnabled = false;
+      if (!dineinEnabled && diningMode === "dinein") {
+        diningMode = "takeaway";
+      } else if (dineinEnabled && urlTable && !userPickedDiningMode) {
+        diningMode = "dinein";
+      }
       applyBrandAssets();
       sortMenuData();
       renderCategories();
@@ -743,7 +767,7 @@ function buildStoreDetailsHtml(largeQr) {
         <div style="display:none;font-size:11px;color:#94a3b8;padding:6px;">(可在后台「图片与收款」上传店主微信二维码)</div>
       </div>
       <div style="flex:1;min-width:180px;">
-        <div style="font-size:12px;color:#64748b;margin-bottom:6px;">${largeQr ? t.hostQrHint : t.storeCommunityTip}</div>
+        <div style="font-size:12px;color:#64748b;margin-bottom:6px;">${largeQr ? t.hostQrHint : (lotteryEnabled ? t.storeCommunityTip : (t.storeCommunityTipNoLottery || t.storeCommunityTip))}</div>
         ${safeHttpUrl(telegramUrl) ? `<a href="${escHtml(safeHttpUrl(telegramUrl))}" target="_blank" rel="noopener" class="btn-tg">${t.storeTgBtn}</a>` : ""}
       </div>
     </div>
@@ -1601,8 +1625,8 @@ function addUpsellItem(id) {
   refreshCartViews();
 }
 
-function setPreorderMode(mode) {
-  preorderMode = mode;
+function setPreorderMode() {
+  preorderMode = "online";
   onTableSelectChange();
 }
 
@@ -1617,20 +1641,24 @@ function updatePhoneFieldMeta() {
   const inputEl = document.getElementById("phoneInput");
   const hintEl = document.getElementById("phoneHint");
   if (!labelEl || !inputEl || !hintEl) return;
-  const isPhoneRequired = (diningMode === "courier") || (diningMode === "takeaway" && preorderMode === "online");
+  const isPhoneRequired = (diningMode === "courier") || (diningMode === "takeaway");
   labelEl.innerHTML = isPhoneRequired ? t.labelPhoneReq : t.labelPhoneOpt;
   inputEl.placeholder = t.phPhone;
   hintEl.textContent = isPhoneRequired ? t.phoneHintReq : t.phoneHintOpt;
 }
 
 function onTableSelectChange() {
+  if (!dineinEnabled && diningMode === "dinein") {
+    diningMode = "takeaway";
+  }
+  preorderMode = "online";
   updatePhoneFieldMeta();
   const box = document.getElementById("takeawayHelperBox");
   const wrap = document.getElementById("tableSelectWrap");
   if (!box || !wrap) return;
   const t = I18N[lang];
 
-  if (diningMode === "dinein") {
+  if (diningMode === "dinein" && dineinEnabled) {
     wrap.style.display = "block";
     box.style.display = "none";
     return;
@@ -1657,17 +1685,12 @@ function onTableSelectChange() {
 
   if (!selectedArrival) selectedArrival = t.arrivalOpts[1] || t.arrivalOpts[0];
   box.innerHTML = `
+    <div style="font-weight:700;color:#A6530A;">${t.takeawayOnlineTip}</div>
     ${pkgTipHtml}
-    <div class="preorder-opts">
-      <button type="button" class="preorder-btn ${preorderMode === 'online' ? 'active' : ''}" onclick="setPreorderMode('online')">${t.preorderOnlineOpt}</button>
-      <button type="button" class="preorder-btn ${preorderMode === 'offline' ? 'active' : ''}" onclick="setPreorderMode('offline')">${t.preorderOfflineOpt}</button>
+    <div style="margin-top:8px;font-weight:700;">${t.arrivalLabel}</div>
+    <div class="arrival-chips">
+      ${t.arrivalOpts.map(opt => `<button type="button" class="arrival-chip ${selectedArrival === opt ? 'active' : ''}" onclick="selectArrivalOpt('${opt.replace(/'/g, "\\'")}')">${opt}</button>`).join("")}
     </div>
-    ${preorderMode === "online" ? `
-      <div style="margin-top:8px;font-weight:700;">${t.arrivalLabel}</div>
-      <div class="arrival-chips">
-        ${t.arrivalOpts.map(opt => `<button type="button" class="arrival-chip ${selectedArrival === opt ? 'active' : ''}" onclick="selectArrivalOpt('${opt.replace(/'/g, "\\'")}')">${opt}</button>`).join("")}
-      </div>
-    ` : ""}
   `;
 }
 
@@ -1777,6 +1800,15 @@ async function submitOrder() {
 
   const debugPwd = isDebugMode ? getDebugSessionPassword() : "";
 
+  if (!dineinEnabled && diningMode === "dinein") {
+    diningMode = "takeaway";
+    renderDiningModeTabs();
+    onTableSelectChange();
+    renderCheckoutSummary();
+    alert(t.dineinDisabledErr);
+    return;
+  }
+
   const rawTable = diningMode === "dinein" ? document.getElementById("tableSelect").value : "";
   const memName = getLoggedInMemberName();
   const nickname = (memName || document.getElementById("nickInput").value.trim()).slice(0, 20) || CUTE_NICKS.zh[0];
@@ -1784,7 +1816,7 @@ async function submitOrder() {
   const phoneDigits = rawPhone.replace(/\D/g, "");
   const rawNote = document.getElementById("noteInput").value.trim().slice(0, 180);
   const isCourier = diningMode === "courier";
-  const isStrictPreorder = diningMode === "takeaway" && preorderMode === "online";
+  const isStrictPreorder = diningMode === "takeaway";
   const isStrictOnlinePay = isCourier || isStrictPreorder;
 
   if (isStrictOnlinePay && phoneDigits.length < 7) {
@@ -1831,7 +1863,7 @@ async function submitOrder() {
       p_items: reqItems,
       p_dining_mode: diningMode,
       p_table_num: rawTable,
-      p_preorder_type: diningMode === "takeaway" ? preorderMode : (isCourier ? "online" : ""),
+      p_preorder_type: (diningMode === "takeaway" || isCourier) ? "online" : "",
       p_arrival_time: isStrictPreorder ? (selectedArrival || "") : "",
       p_nickname: nickname,
       p_phone: rawPhone,
@@ -1863,6 +1895,13 @@ async function submitOrder() {
       const errCode = data && data.error;
       if (errCode === "RATE_LIMITED") {
         alert(t.rateLimitErr(data.retry_after || 15));
+      } else if (errCode === "DINEIN_DISABLED") {
+        dineinEnabled = false;
+        diningMode = "takeaway";
+        renderDiningModeTabs();
+        onTableSelectChange();
+        renderCheckoutSummary();
+        alert(t.dineinDisabledErr);
       } else if (errCode === "ITEM_UNAVAILABLE") {
         alert(t.itemUnavailableErr(data.item_name));
         loadMenu();
@@ -1970,9 +2009,10 @@ function openOrderDetailModal(orderView) {
   const claimPin = orderView.claim_pin;
   const totalPrice = Number(orderView.total_price || 0);
   const isCourier = !!(orderView.is_courier || orderView.dining_mode === "courier" || orderView.table_num === "速递");
+  const isTakeaway = !!(orderView.dining_mode === "takeaway" || orderView.table_num === "打包");
   const isStrictOnlinePay = orderView.is_strict_online_pay !== undefined
     ? !!orderView.is_strict_online_pay
-    : isCourier;
+    : (isCourier || isTakeaway);
   const tableNum = orderView.table_num || (isCourier ? "速递" : "");
   const spiceSummary = orderView.spice || "";
   const isReopen = !!orderView.is_reopen;
@@ -2024,7 +2064,7 @@ function openOrderDetailModal(orderView) {
         </div>
         <div class="success-head-row2">
           <span class="success-head-meta">${escHtml(orderView.nickname || "")}${orderView.customer_phone ? ` · ${UI_ICO.phone} ${escHtml(orderView.customer_phone)}` : ""}${tableNum ? ` · ${escHtml(tableNum)}` : ""}${spiceSummary ? ` · ${escHtml(spiceSummary)}` : ""}</span>
-          <span class="pin-inline-chip">${t.pinCompactLine(escHtml(claimPin))}</span>
+          ${lotteryEnabled && claimPin ? `<span class="pin-inline-chip">${t.pinCompactLine(escHtml(claimPin))}</span>` : ""}
         </div>
       </div>
 

@@ -306,7 +306,8 @@ function syncMemberRechargeNoticeModal() {
   const amt = Number(rec.amount || 0);
   const gift = Number(rec.gift_amount || 0);
   const balAfter = Number(rec.balance_after || 0);
-  const eligible = Boolean(rec.lottery_eligible);
+  const rechargeLotteryOn = (typeof lotteryRechargeEnabled === "undefined") ? true : Boolean(lotteryRechargeEnabled);
+  const eligible = Boolean(rec.lottery_eligible) && rechargeLotteryOn;
   const nextKey = `${rec.id}|${lang}|${amt}|${gift}|${balAfter}|${eligible ? 1 : 0}`;
   if (modal.classList.contains("open") && activeRechargeNoticeKey === nextKey) {
     return;
@@ -1770,7 +1771,7 @@ function renderMemberPortal(bannerErr = "") {
     ${toggleConfirmPanelHtml}
     ${changePwdPanelHtml}
 
-    ${memberState?.pending_recharge_lottery?.id ? `
+    ${(typeof lotteryRechargeEnabled === "undefined" || Boolean(lotteryRechargeEnabled)) && memberState?.pending_recharge_lottery?.id ? `
       <div class="mem-recharge-lottery-banner">
         <div>
           <div style="font-size:13px;font-weight:800;color:#F5D06F;">${lang === "zh" ? "VIP 会员充值专属抽奖" : "VIP Розыгрыш за пополнение"}</div>
@@ -1798,8 +1799,11 @@ function buildMemberCouponsSectionHtml() {
     return st === "available";
   });
 
+  const emptyCouponText = (typeof lotteryEnabled !== "undefined" && lotteryEnabled)
+    ? mt("memCouponEmpty")
+    : (mt("memCouponEmptyNoLottery") || mt("memCouponEmpty"));
   const listHtml = filtered.length === 0
-    ? `<div class="mem-tx-empty">${mt("memCouponEmpty")}</div>`
+    ? `<div class="mem-tx-empty">${emptyCouponText}</div>`
     : filtered.map(c => {
         const st = computeCouponEffectiveStatus(c);
         const name = lang === "zh" ? (c.prize_name_zh || c.prize_name_ru || c.code) : (c.prize_name_ru || c.prize_name_zh || c.code);

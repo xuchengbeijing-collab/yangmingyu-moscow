@@ -154,10 +154,10 @@ function buildOrderSearchHaystack(o) {
     o.spice,
     o.arrival_time,
     o.note,
-    o.claim_pin,
+    (typeof adminLotteryEnabled !== "undefined" && adminLotteryEnabled) ? o.claim_pin : "",
     o.coupon_code,
-    o.lottery_code,
-    o.lottery_prize,
+    (typeof adminLotteryEnabled !== "undefined" && adminLotteryEnabled) ? o.lottery_code : "",
+    (typeof adminLotteryEnabled !== "undefined" && adminLotteryEnabled) ? o.lottery_prize : "",
     dateText,
     itemsText
   ].filter(v => v !== null && v !== undefined && v !== "").join(" ").toLowerCase();
@@ -360,18 +360,21 @@ function renderOrderCard(o, options = {}) {
   const couponBadge = (discountAmt > 0 || o.coupon_code)
     ? `<span class="tag" style="background:#FEF3C7;color:#92400E;">${pencilIcon('ticket', true)} 已用券${o.coupon_code ? ` ${escHtml(o.coupon_code)}` : ""}${discountAmt > 0 ? ` (-${discountAmt} ₽)` : ""}</span>`
     : "";
-  const canLottery = adminLotteryMinAmount <= 0 || Number(o.total_price || 0) >= adminLotteryMinAmount;
+  const isLotteryOn = typeof adminLotteryEnabled !== "undefined" && Boolean(adminLotteryEnabled);
+  const canLottery = isLotteryOn && (adminLotteryMinAmount <= 0 || Number(o.total_price || 0) >= adminLotteryMinAmount);
   const proofUrl = safeHttpUrl(o.payment_proof_url);
   const trackUrl = safeHttpUrl(o.courier_track_url);
   let lotteryBadge = "";
-  if (o.lottery_status === "won") {
-    lotteryBadge = `<span class="tag badge-won">${pencilIcon('gift', true)} 已中奖：${escHtml(o.lottery_prize || '')} · 编码 ${escHtml(o.lottery_code || '')}</span>`;
-  } else if (o.lottery_status === "lost") {
-    lotteryBadge = `<span class="tag badge-muted">${pencilIcon('gift', true)} 已抽奖：未中奖</span>`;
-  } else if (o.is_paid && o.status !== "cancelled" && canLottery) {
-    lotteryBadge = `<span class="tag badge-wait">${pencilIcon('gift', true)} 已解锁待抽奖</span>`;
-  } else if (adminLotteryMinAmount > 0 && o.status !== "cancelled" && !canLottery) {
-    lotteryBadge = `<span class="tag badge-muted">未满 ${adminLotteryMinAmount}₽ 抽奖门槛</span>`;
+  if (isLotteryOn) {
+    if (o.lottery_status === "won") {
+      lotteryBadge = `<span class="tag badge-won">${pencilIcon('gift', true)} 已中奖：${escHtml(o.lottery_prize || '')} · 编码 ${escHtml(o.lottery_code || '')}</span>`;
+    } else if (o.lottery_status === "lost") {
+      lotteryBadge = `<span class="tag badge-muted">${pencilIcon('gift', true)} 已抽奖：未中奖</span>`;
+    } else if (o.is_paid && o.status !== "cancelled" && canLottery) {
+      lotteryBadge = `<span class="tag badge-wait">${pencilIcon('gift', true)} 已解锁待抽奖</span>`;
+    } else if (adminLotteryMinAmount > 0 && o.status !== "cancelled" && !canLottery) {
+      lotteryBadge = `<span class="tag badge-muted">未满 ${adminLotteryMinAmount}₽ 抽奖门槛</span>`;
+    }
   }
 
   const rawPayMethod = String(o.payment_method || "").trim();
@@ -450,7 +453,7 @@ function renderOrderCard(o, options = {}) {
         ${o.nickname ? `<span class="tag">昵称：${escHtml(o.nickname)}</span>` : ""}
         ${customerPhone ? `<a href="tel:${customerTelHref}" class="tag" style="background:#dcfce7;color:#15803d;text-decoration:none;">${pencilIcon('phone', true)} ${escHtml(customerPhone)}</a>` : ""}
         ${o.spice ? `<span class="tag">口味：${escHtml(o.spice)}</span>` : ""}
-        ${o.claim_pin ? `<span class="tag" style="background:#eff6ff;color:#1d4ed8;">${pencilIcon('key', true)} 口令：${escHtml(o.claim_pin)}</span>` : ""}
+        ${isLotteryOn && o.claim_pin ? `<span class="tag" style="background:#eff6ff;color:#1d4ed8;">${pencilIcon('key', true)} 口令：${escHtml(o.claim_pin)}</span>` : ""}
         ${o.is_paid ? `<span class="tag badge-paid">${pencilIcon('check-circle', true)} 已收款</span>` : ""}
         ${proofUrl ? `<span class="tag" style="background:#eff6ff;color:#1d4ed8;">${pencilIcon('camera', true)} 已传付款截图</span>` : ""}
         ${preorderBadge}

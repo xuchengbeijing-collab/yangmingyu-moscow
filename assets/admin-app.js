@@ -14,7 +14,9 @@ let audioGestureArmed = false;
 let lastMaxOrderId = 0;
 let hasLoadedInitialOrders = false;
 let isFetchingOrders = false;
+let adminLotteryEnabled = false;
 let adminLotteryMinAmount = 1000;
+let adminDineinEnabled = false;
 const knownArrivingIds = new Set();
 const knownProofIds = new Set();
 const knownMismatchIds = new Set();
@@ -407,18 +409,86 @@ async function fetchRate() {
     const res = await authFetch(`${SUPABASE_URL}/settings?select=key,value`, { headers: HEADERS });
     if (res.ok) {
       const rows = await res.json();
+      const prevLotteryEnabled = adminLotteryEnabled;
+      let foundLotteryEnabled = false;
+      let foundDineinEnabled = false;
       rows.forEach(r => {
         if (r.key === "cny_to_rub" && r.value) document.getElementById("rateInput").value = r.value;
         if (r.key === "packaging_fee" && r.value !== undefined && r.value !== "" && !isNaN(Number(r.value))) {
           document.getElementById("packagingFeeInput").value = Math.max(0, Math.round(Number(r.value)));
         }
         if (r.key === "mascot_url" && r.value) syncAdminMascotIcon(r.value);
+        if (r.key === "lottery_enabled") {
+          foundLotteryEnabled = true;
+          adminLotteryEnabled = (r.value === "true");
+        }
+        if (r.key === "dinein_enabled") {
+          foundDineinEnabled = true;
+          adminDineinEnabled = (r.value === "true");
+        }
         if (r.key === "lottery_min_amount" && r.value !== undefined && r.value !== "" && !isNaN(Number(r.value))) {
           adminLotteryMinAmount = Math.max(0, Number(r.value));
         }
       });
+      if (!foundLotteryEnabled) adminLotteryEnabled = false;
+      if (!foundDineinEnabled) adminDineinEnabled = false;
+      updateCustomerDineinUI();
+      if (adminLotteryEnabled !== prevLotteryEnabled && hasLoadedInitialOrders) {
+        if (typeof renderTodayOrdersList === "function") renderTodayOrdersList();
+        if (typeof renderHistoryOrdersList === "function") renderHistoryOrdersList();
+      }
     }
-  } catch (e) {}
+  } catch (e) {
+    console.warn("fetchRate failed:", (e && (e.error || e.message)) || e);
+  }
+}
+
+function updateCustomerDineinUI() {
+  const on = Boolean(adminDineinEnabled);
+  const badge = document.getElementById("customerDineinStatusBadge");
+  const btn = document.getElementById("customerDineinToggleBtn");
+  if (badge) {
+    badge.textContent = on ? "已开启" : "已关闭";
+    badge.style.background = on ? "#DCFCE7" : "#F1F5F9";
+    badge.style.color = on ? "#15803D" : "#475569";
+  }
+  if (btn) {
+    btn.classList.toggle("btn-green", on);
+    btn.classList.toggle("btn-gray", !on);
+    btn.innerHTML = on
+      ? `<svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg><span>已开启（点击关闭）</span>`
+      : `<svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg><span>已关闭（点击开启）</span>`;
+  }
+}
+
+async function toggleCustomerDineinEnabled() {
+  const nextVal = !adminDineinEnabled;
+  const btn = document.getElementById("customerDineinToggleBtn");
+  if (btn) btn.disabled = true;
+  try {
+    const res = await authFetch(`${SUPABASE_URL}/settings?on_conflict=key`, {
+      method: "POST",
+      headers: { ...HEADERS, "Prefer": "resolution=merge-duplicates" },
+      body: JSON.stringify({ key: "dinein_enabled", value: nextVal ? "true" : "false" })
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const errMsg = (errData && (errData.error || errData.message)) || `HTTP ${res.status}`;
+      alert("切换堂食开关失败：" + errMsg);
+      return;
+    }
+    adminDineinEnabled = nextVal;
+    updateCustomerDineinUI();
+    const tip = document.getElementById("customerDineinSaveMsg");
+    if (tip) {
+      tip.textContent = nextVal ? "已开启堂食 ✓" : "已关闭堂食 ✓";
+      setTimeout(() => { tip.textContent = ""; }, 2500);
+    }
+  } catch (e) {
+    alert("切换堂食开关失败：" + ((e && (e.error || e.message)) || "网络异常"));
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function saveRate() {

@@ -2029,7 +2029,8 @@ async function loadLotteryAdmin() {
         const r = rows.find(x => x.key === k);
         return r ? r.value : fb;
       };
-      lotteryEnabled = getSetting("lottery_enabled", "true") === "true";
+      lotteryEnabled = getSetting("lottery_enabled", "false") === "true";
+      if (typeof adminLotteryEnabled !== "undefined") adminLotteryEnabled = lotteryEnabled;
       const minOrder = Number(getSetting("lottery_min_amount", "1000"));
       adminLotteryMinAmount = (!isNaN(minOrder) && minOrder >= 0) ? minOrder : 1000;
       const minRecharge = Number(getSetting("lottery_recharge_min_amount", "0"));
@@ -2135,7 +2136,12 @@ async function toggleChannelEnabled(chKey) {
   });
   if (res.ok) {
     lotteryChannelConfig[chKey].enabled = nextVal;
-    if (chKey === "order") lotteryEnabled = nextVal;
+    if (chKey === "order") {
+      lotteryEnabled = nextVal;
+      if (typeof adminLotteryEnabled !== "undefined") adminLotteryEnabled = nextVal;
+      if (typeof renderTodayOrdersList === "function") renderTodayOrdersList();
+      if (typeof renderHistoryOrdersList === "function") renderHistoryOrdersList();
+    }
     renderLotteryChannelsGrid();
   } else {
     alert("切换开关失败，请检查权限或网络");
