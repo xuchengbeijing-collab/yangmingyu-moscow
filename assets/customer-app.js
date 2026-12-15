@@ -28,12 +28,42 @@ let preorderMode = "online";
 let selectedArrival = "";
 let mascotUrl = "mascot.webp";
 let hostQrUrl = "host.webp";
-let wechatPayQrUrl = "pay_qr.png";
-let alipayQrUrl = "";
+const DEFAULT_WECHAT_PAY_QR_URL = "https://cknyzylkpravkntgqcgf.supabase.co/storage/v1/object/public/shop-assets/brand/wechat-qr_1796457888386_3d2c.png";
+const DEFAULT_ALIPAY_QR_URL = "https://cknyzylkpravkntgqcgf.supabase.co/storage/v1/object/public/shop-assets/brand/alipay-qr_1796457813941_ifpz.jpg";
+const CUSTOMER_PAY_QR_CACHE_KEY = "cod8_customer_pay_qr_cache_v1";
+let wechatPayQrUrl = DEFAULT_WECHAT_PAY_QR_URL;
+let alipayQrUrl = DEFAULT_ALIPAY_QR_URL;
 let alipayJumpUrl = "";
 let bankPhone = shopPhone;
 let bankTransferInfo = "Т-Банк / Сбербанк";
 let bankQrUrl = "";
+const _preloadedPayQrUrls = new Set();
+
+(function restoreCachedPayQrSettings() {
+  try {
+    const raw = localStorage.getItem(CUSTOMER_PAY_QR_CACHE_KEY);
+    if (!raw) return;
+    const c = JSON.parse(raw);
+    if (!c || typeof c !== "object") return;
+    if (c.wechat_pay_qr_url) wechatPayQrUrl = String(c.wechat_pay_qr_url);
+    if (c.alipay_qr_url !== undefined) alipayQrUrl = String(c.alipay_qr_url || "");
+    if (c.alipay_url !== undefined) alipayJumpUrl = String(c.alipay_url || "");
+    if (c.bank_qr_url !== undefined) bankQrUrl = String(c.bank_qr_url || "");
+  } catch (e) {}
+})();
+
+function preloadPaymentQrAssets() {
+  [wechatPayQrUrl, alipayQrUrl, bankQrUrl].forEach(u => {
+    const clean = safeHttpUrl(u);
+    if (!clean || _preloadedPayQrUrls.has(clean)) return;
+    _preloadedPayQrUrls.add(clean);
+    try {
+      const img = new Image();
+      img.decoding = "async";
+      img.src = clean;
+    } catch (e) {}
+  });
+}
 let activePayTab = lang === "ru" ? "bank" : "wechat";
 let appliedCoupon = null;
 let couponUserOptedOut = false;
@@ -444,14 +474,15 @@ function renderDiningModeTabs() {
   }
   const t = I18N[lang];
   const fee = Math.max(0, Math.round(Number(packagingFee) || 0));
-  const feeTag = fee > 0 ? `<div style="font-size:10.5px;font-weight:700;color:#D97706;margin-top:2px;">${t.modeFeeSub(fee)}</div>` : "";
+  const feeTag = fee > 0 ? `<span class="mode-tab-fee">${t.modeFeeSub(fee)}</span>` : "";
   const modes = [
-    ...(dineinEnabled ? [{ id: "dinein", label: t.modeDinein }] : []),
-    { id: "takeaway", label: `${t.modeTakeaway}${feeTag}` },
-    { id: "courier", label: `${t.modeCourier}${feeTag}` }
+    ...(dineinEnabled ? [{ id: "dinein", label: t.modeDinein, feeHtml: "" }] : []),
+    { id: "takeaway", label: t.modeTakeaway, feeHtml: feeTag },
+    { id: "courier", label: t.modeCourier, feeHtml: feeTag }
   ];
+  el.style.gridTemplateColumns = `repeat(${modes.length}, minmax(0, 1fr))`;
   el.innerHTML = modes.map(m =>
-    `<button type="button" class="mode-tab ${diningMode === m.id ? 'active' : ''}" onclick="setDiningMode('${m.id}')">${m.label}</button>`
+    `<button type="button" class="mode-tab ${diningMode === m.id ? 'active' : ''}" onclick="setDiningMode('${m.id}')"><span class="mode-tab-main">${m.label}</span>${m.feeHtml}</button>`
   ).join("");
 }
 
@@ -690,13 +721,22 @@ async function loadRate() {
         }
         if (r.key === "mascot_url") mascotUrl = r.value || "mascot.webp";
         if (r.key === "host_qr_url") hostQrUrl = r.value || "host.webp";
-        if (r.key === "wechat_pay_qr_url") wechatPayQrUrl = r.value || "pay_qr.png";
+        if (r.key === "wechat_pay_qr_url") wechatPayQrUrl = r.value || DEFAULT_WECHAT_PAY_QR_URL;
         if (r.key === "alipay_qr_url") alipayQrUrl = r.value || "";
         if (r.key === "alipay_url") alipayJumpUrl = r.value || "";
         if (r.key === "bank_phone" && r.value) bankPhone = r.value;
         if (r.key === "bank_transfer_info" && r.value !== undefined) bankTransferInfo = r.value;
         if (r.key === "bank_qr_url") bankQrUrl = r.value || "";
       });
+      try {
+        localStorage.setItem(CUSTOMER_PAY_QR_CACHE_KEY, JSON.stringify({
+          wechat_pay_qr_url: wechatPayQrUrl,
+          alipay_qr_url: alipayQrUrl,
+          alipay_url: alipayJumpUrl,
+          bank_qr_url: bankQrUrl
+        }));
+      } catch (e) {}
+      preloadPaymentQrAssets();
       if (!foundDineinSetting) dineinEnabled = false;
       if (!dineinEnabled && diningMode === "dinein") {
         diningMode = "takeaway";
@@ -1615,9 +1655,11 @@ function renderUpsellChips() {
   box.innerHTML = `
     ${smartHtml}
     ${picks.length ? `
-      <div class="upsell-title">${I18N[lang].upsellTitle}</div>
-      <div class="upsell-list">
-        ${picks.map(i => `<button type="button" class="upsell-chip" onclick="addUpsellItem(${i.id})">+ ${escHtml(getField(i, "name"))} (${i.price} ₽)</button>`).join("")}
+      <div class="upsell-inline-row">
+        <div class="upsell-title">${t.upsellShortLabel || t.upsellTitle}</div>
+        <div class="upsell-list">
+          ${picks.map(i => `<button type="button" class="upsell-chip" onclick="addUpsellItem(${i.id})">+ ${escHtml(getField(i, "name"))} ${i.price}₽</button>`).join("")}
+        </div>
       </div>
     ` : ""}
   `;
@@ -1666,41 +1708,38 @@ function onTableSelectChange() {
   updatePhoneFieldMeta();
   const box = document.getElementById("takeawayHelperBox");
   const wrap = document.getElementById("tableSelectWrap");
+  const modeBody = document.getElementById("checkoutModeBody");
   if (!box || !wrap) return;
   const t = I18N[lang];
 
   if (diningMode === "dinein" && dineinEnabled) {
+    if (modeBody) modeBody.style.display = "block";
     wrap.style.display = "block";
     box.style.display = "none";
+    box.innerHTML = "";
     return;
   }
 
   wrap.style.display = "none";
-  box.style.display = "block";
-
-  const pkgFee = getPackagingFeeForMode(diningMode);
-  const pkgTipHtml = pkgFee > 0
-    ? `<div style="margin:4px 0 6px;font-size:12px;font-weight:700;color:#B45309;">${t.packagingFeeNotice(pkgFee)}</div>`
-    : "";
 
   if (diningMode === "courier") {
-    box.innerHTML = `
-      <div style="font-weight:700;color:#A6530A;">${t.courierTip}</div>
-      ${pkgTipHtml}
-      <div style="margin-top:6px;font-size:12px;color:#5C432D;">
-        <div>${UI_ICO.pin} ${escHtml(shopAddress)} · ${UI_ICO.phone} ${escHtml(shopPhone)}</div>
-      </div>
-    `;
+    box.style.display = "none";
+    box.innerHTML = "";
+    if (modeBody) modeBody.style.display = "none";
     return;
   }
 
-  if (!selectedArrival) selectedArrival = t.arrivalOpts[1] || t.arrivalOpts[0];
+  if (modeBody) modeBody.style.display = "block";
+  box.style.display = "block";
+  if (!selectedArrival || !t.arrivalOpts.includes(selectedArrival)) {
+    selectedArrival = t.arrivalOpts[1] || t.arrivalOpts[0];
+  }
   box.innerHTML = `
-    <div style="font-weight:700;color:#A6530A;">${t.takeawayOnlineTip}</div>
-    ${pkgTipHtml}
-    <div style="margin-top:8px;font-weight:700;">${t.arrivalLabel}</div>
-    <div class="arrival-chips">
-      ${t.arrivalOpts.map(opt => `<button type="button" class="arrival-chip ${selectedArrival === opt ? 'active' : ''}" onclick="selectArrivalOpt('${opt.replace(/'/g, "\\'")}')">${opt}</button>`).join("")}
+    <div class="arrival-inline-row">
+      <span class="arrival-inline-lbl">${escHtml(t.arrivalLabel)}</span>
+      <div class="arrival-chips">
+        ${t.arrivalOpts.map(opt => `<button type="button" class="arrival-chip ${selectedArrival === opt ? 'active' : ''}" onclick="selectArrivalOpt('${opt.replace(/'/g, "\\'")}')">${escHtml(opt)}</button>`).join("")}
+      </div>
     </div>
   `;
 }
@@ -1757,6 +1796,7 @@ function syncCheckoutIdentityUi() {
 
 function openCheckoutModal() {
   couponUserOptedOut = false;
+  preloadPaymentQrAssets();
   const couponWrap = document.getElementById("couponInputWrap");
   if (couponWrap) couponWrap.style.display = "none";
   renderCheckoutSummary();

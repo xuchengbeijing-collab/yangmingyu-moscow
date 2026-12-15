@@ -285,15 +285,20 @@ function renderPaymentMethodBox(totalPrice) {
       ${buildCompactHeroBarHtml("CNY")}
       <div class="pay-qr-hero-wrap">
         <div class="pay-qr pay-qr-2x">
-          <img src="${qrSrc}" alt="微信收款码" onerror="this.style.display='none'; this.parentNode.innerHTML='<span style=font-size:11.5px;color:#92400e;padding:8px;>${escHtml(t.payQrPlaceholder)}</span>';" />
+          <img src="${qrSrc}" alt="微信收款码" loading="eager" decoding="async" onerror="if(!this.dataset.fb && this.src.indexOf('pay_qr.png')===-1){this.dataset.fb='1';this.src='pay_qr.png';return;}this.style.display='none'; this.parentNode.innerHTML='<span style=font-size:11.5px;color:#92400e;padding:8px;>${escHtml(t.payQrPlaceholder)}</span>';" />
         </div>
       </div>
     `;
   } else if (activePayTab === "alipay") {
-    const safeAlipayQr = safeHttpUrl(alipayQrUrl);
+    const rawAQr = String(alipayQrUrl || "").trim();
+    const safeAlipayQr = safeHttpUrl(rawAQr) || (/^[a-z0-9_.\-/]+\.(?:png|jpe?g|webp|gif)$/i.test(rawAQr) ? rawAQr : "");
     const safeAlipayJump = safeHttpUrl(alipayJumpUrl);
     const hasQr = !!safeAlipayQr;
     const hasJump = !!safeAlipayJump;
+    if (!hasQr && typeof loadRate === "function" && !window._ymgAlipayQrRetryOnce) {
+      window._ymgAlipayQrRetryOnce = true;
+      loadRate();
+    }
     bodyEl.innerHTML = `
       ${listenerMatchedBannerHtml}
       ${buildCompactHeroBarHtml("CNY")}
@@ -301,7 +306,7 @@ function renderPaymentMethodBox(totalPrice) {
       ${hasQr ? `
         <div class="pay-qr-hero-wrap ${hasJump ? 'has-jump' : ''}">
           <div class="pay-qr pay-qr-2x">
-            <img src="${escHtml(safeAlipayQr)}" alt="支付宝收款码" onerror="this.style.display='none';" />
+            <img src="${escHtml(safeAlipayQr)}" alt="支付宝收款码" loading="eager" decoding="async" onerror="this.style.display='none'; this.parentNode.innerHTML='<span style=font-size:11.5px;color:#92400e;padding:8px;>${escHtml(t.payAlipayMissing)}</span>';" />
           </div>
         </div>
       ` : (!hasJump ? `<div style="font-size:12.5px;color:#64748b;padding:12px 8px;">${t.payAlipayMissing}</div>` : "")}

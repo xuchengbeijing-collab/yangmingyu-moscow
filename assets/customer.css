@@ -2958,3 +2958,313 @@ body { background: #F5F5F7; color: #1F2937; padding-bottom: 104px; -webkit-tap-h
     padding-right: 5px;
   }
 }
+
+/* =====================================================================
+   确认订单弹窗（#checkoutFormBox.compact-checkout）：极简一屏显示重构
+   ===================================================================== */
+.compact-checkout .checkout-sheet-head {
+  padding: 9px 14px 5px;
+}
+.compact-checkout .checkout-sheet-head h2 {
+  font-size: 16px;
+}
+.compact-checkout .checkout-close-x {
+  width: 26px;
+  height: 26px;
+  font-size: 14px;
+}
+.compact-checkout .checkout-scroll-body {
+  padding: 2px 10px 8px;
+}
+.compact-checkout .checkout-card {
+  padding: 8px 11px;
+  margin-bottom: 7px;
+  border-radius: 13px;
+}
+.compact-checkout .checkout-card:last-child {
+  margin-bottom: 0;
+}
+.compact-checkout .checkout-mode-card {
+  padding: 0;
+}
+.compact-checkout .mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.compact-checkout .mode-tab {
+  flex-direction: row;
+  gap: 5px;
+  padding: 9px 6px;
+  font-size: 13px;
+  line-height: 1.2;
+}
+.compact-checkout .mode-tab-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.compact-checkout .mode-tab-main .ui-ico {
+  width: 14px;
+  height: 14px;
+}
+.compact-checkout .mode-tab-fee {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #D97706;
+  background: rgba(245, 158, 11, 0.12);
+  padding: 1px 5px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.compact-checkout .checkout-mode-body {
+  padding: 7px 10px;
+}
+.compact-checkout .takeaway-tip {
+  margin-top: 0;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 0;
+  font-size: 12px;
+  color: #374151;
+}
+.compact-checkout .arrival-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.compact-checkout .arrival-inline-lbl {
+  font-size: 12px;
+  font-weight: 700;
+  color: #4B5563;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.compact-checkout .arrival-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 5px;
+  margin-top: 0;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.compact-checkout .arrival-chips::-webkit-scrollbar {
+  display: none;
+}
+.compact-checkout .arrival-chip {
+  padding: 4px 8px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* 菜品清单 + 单行横滑加购 */
+.compact-checkout .checkout-card-title {
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+.compact-checkout .checkout-mode-pill {
+  font-size: 10.5px;
+  padding: 1px 6px;
+}
+.compact-checkout .checkout-item-row {
+  gap: 8px;
+  padding: 5px 0;
+}
+.compact-checkout .checkout-item-thumb {
+  width: 36px;
+  height: 36px;
+  border-radius: 7px;
+}
+.compact-checkout .checkout-item-name {
+  font-size: 13.5px;
+  line-height: 1.25;
+}
+.compact-checkout .checkout-item-sub {
+  font-size: 11.5px;
+  margin-top: 1px;
+  gap: 5px;
+}
+.compact-checkout .checkout-item-price {
+  font-size: 13.5px;
+}
+.compact-checkout .upsell-box {
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.compact-checkout .upsell-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.compact-checkout .upsell-title {
+  font-size: 11.5px;
+  margin-bottom: 0;
+  white-space: nowrap;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.compact-checkout .upsell-title .ui-ico {
+  width: 13px;
+  height: 13px;
+}
+.compact-checkout .upsell-list {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.compact-checkout .upsell-list::-webkit-scrollbar {
+  display: none;
+}
+.compact-checkout .upsell-chip {
+  padding: 3px 8px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.compact-checkout .upsell-smart-banner {
+  padding: 5px 8px;
+  margin-bottom: 6px;
+  font-size: 11.5px;
+}
+
+/* 费用明细与优惠券行 */
+.compact-checkout .checkout-fee-row {
+  padding: 4px 0;
+  font-size: 13px;
+}
+.compact-checkout .checkout-coupon-trigger {
+  padding: 6px 0 1px;
+  margin-top: 2px;
+  font-size: 13px;
+}
+.compact-checkout .checkout-coupon-trigger #couponTriggerStatus {
+  font-size: 12.5px;
+}
+
+/* 两列昵称/会员 + 电话，单行备注 */
+.compact-checkout .checkout-contact-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  gap: 8px;
+  align-items: end;
+}
+.compact-checkout .checkout-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-bottom: 4px;
+  min-height: 20px;
+}
+.compact-checkout .checkout-field-head label {
+  margin-bottom: 0;
+  font-size: 12px;
+  line-height: 1.2;
+}
+.compact-checkout .checkout-rand-btn {
+  padding: 1px 6px;
+  font-size: 11px;
+  border-radius: 6px;
+  line-height: 1.4;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.compact-checkout .checkout-rand-btn .ui-ico {
+  width: 11px;
+  height: 11px;
+}
+.compact-checkout .field input,
+.compact-checkout .field textarea,
+.compact-checkout .field select {
+  padding: 7px 9px !important;
+  font-size: 13px !important;
+  border-radius: 10px !important;
+}
+.compact-checkout .checkout-field-note {
+  margin-top: 7px;
+}
+.compact-checkout .checkout-field-note label {
+  font-size: 12px;
+  margin-bottom: 3px;
+}
+.compact-checkout .checkout-field-note textarea {
+  min-height: 34px;
+  height: 34px;
+  line-height: 1.35;
+  resize: none;
+}
+.compact-checkout .member-checkout-identity {
+  padding: 6px 9px;
+  border-radius: 10px;
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+}
+.compact-checkout .member-checkout-identity-main {
+  gap: 5px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.compact-checkout .member-checkout-identity-ico {
+  width: 20px;
+  height: 20px;
+}
+.compact-checkout .member-checkout-identity-ico .ui-ico {
+  width: 12px;
+  height: 12px;
+}
+.compact-checkout .member-checkout-identity-label {
+  font-size: 11px;
+  white-space: nowrap;
+}
+.compact-checkout .member-checkout-identity-name {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 底部提交栏 */
+.compact-checkout .checkout-sticky-bar {
+  padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+}
+.compact-checkout .checkout-sticky-total {
+  font-size: 19px;
+}
+.compact-checkout .btn-primary {
+  padding: 10px 22px;
+  font-size: 14.5px;
+}
+
+@media (max-height: 670px) {
+  .compact-checkout .checkout-sheet-head {
+    padding: 7px 14px 4px;
+  }
+  .compact-checkout .checkout-card {
+    padding: 7px 10px;
+    margin-bottom: 6px;
+  }
+  .compact-checkout .checkout-mode-card {
+    padding: 0;
+  }
+  .compact-checkout .mode-tab {
+    padding: 7px 6px;
+    font-size: 12.5px;
+  }
+  .compact-checkout .checkout-item-thumb {
+    width: 32px;
+    height: 32px;
+  }
+}
