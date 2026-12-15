@@ -312,6 +312,23 @@
         <div class="panel-card" id="storeBasicInfoCard">
           <h3><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg> 门店基础信息、营业时间与速递发货点（点餐页实时生效）</h3>
           <p style="font-size:13px;color:#64748b;margin-bottom:12px;">店面展示地址用于门店名片与地图导航，速递坐标用于 Yandex 速递取餐定位。</p>
+          <div class="sys-acc-subblock sys-acc-toggle-row" id="customerDineinToggleRow" style="margin-bottom:14px;background:#FFFBF4;border:1px solid #F1DFC7;border-radius:10px;padding:12px 14px;">
+            <div>
+              <div style="font-size:13.5px;font-weight:700;color:#2C1E14;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>
+                <span>顾客端线上堂食点单</span>
+                <span id="customerDineinStatusBadge" class="tag" style="background:#F1F5F9;color:#475569;">已关闭</span>
+              </div>
+              <div style="font-size:12px;color:#786452;margin-top:3px;">关闭后顾客手机点餐页仅保留「打包自提」与「Yandex 速递」，隐藏堂食与桌号选择（不影响前台 POS 端堂食）。</div>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+              <span id="customerDineinSaveMsg" style="font-size:12px;color:#16a34a;font-weight:600;"></span>
+              <button type="button" class="btn btn-gray" id="customerDineinToggleBtn" onclick="toggleCustomerDineinEnabled()" style="padding:7px 14px;font-size:13px;">
+                <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+                <span>已关闭（点击开启）</span>
+              </button>
+            </div>
+          </div>
           <div class="form-grid" style="margin-bottom:10px;">
             <div style="grid-column:1 / -1;">
               <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg> 门店展示地址（点击跳转 Yandex Maps；如：Москва, проспект Вернадского, 105, корп. 4（张亮麻辣烫旁））</label>
@@ -1777,13 +1794,13 @@
   <script src="assets/receipt-template.js?v=20261213_10"></script>
   <script src="assets/feie-wifi-guide.js?v=20261213_07"></script>
   <script src="assets/admin-audio.js?v=20261211_03"></script>
-  <script src="assets/admin-orders.js?v=20261215_05"></script>
-  <script src="assets/admin-menu-lottery.js?v=20261215_02"></script>
+  <script src="assets/admin-orders.js?v=20261215_06"></script>
+  <script src="assets/admin-menu-lottery.js?v=20261215_03"></script>
   <script src="assets/admin-members.js?v=20261215_02"></script>
   <script src="assets/admin-xlsx.js?v=20261212_04"></script>
   <script src="assets/admin-accounting.js?v=20261215_07"></script>
-  <script src="assets/admin-operators.js?v=20261215_01"></script>
+  <script src="assets/admin-operators.js?v=20261215_02"></script>
   <script src="assets/admin-ai.js?v=20261215_01"></script>
-  <script src="assets/admin-app.js?v=20261215_02"></script>
+  <script src="assets/admin-app.js?v=20261215_03"></script>
 </body>
 </html>
