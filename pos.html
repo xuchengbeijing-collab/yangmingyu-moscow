@@ -18,7 +18,7 @@
     .pos-boot-splash-title{font-size:18px;font-weight:800;letter-spacing:0.06em;color:#4A2511;text-align:center;}
     .pos-boot-splash-hint{font-size:12px;font-weight:600;color:#9A7B64;letter-spacing:0.04em;}
   </style>
-  <link id="posCssLink" rel="stylesheet" href="assets/pos.css?v=20261215_03" />
+  <link id="posCssLink" rel="stylesheet" href="assets/pos.css?v=20261215_05" />
 </head>
 <body class="pos-body">
   <!-- POS 开机迎宾动画（本地缓存秒开，轻触任意处可立即进入收银台） -->
@@ -368,82 +368,74 @@
 
   <!-- ================= 弹窗集合 ================= -->
 
-  <!-- 0. 结账前强制确认就餐人数弹窗（用于精准核算后台人均消费） -->
+  <!-- 0. 结账前强制确认就餐人数弹窗（触控小键盘 + 老桌中途加菜） -->
   <div class="pos-modal-mask" id="posDinersModal">
-    <div class="pos-modal-box pos-diners-box">
+    <div class="pos-modal-box pos-diners-box" role="dialog" aria-modal="true" aria-labelledby="posDinersModalTitle">
       <div class="pos-diners-head">
         <div class="pos-diners-title-wrap">
           <span class="pos-diners-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           </span>
-          <div>
-            <div class="pos-diners-eyebrow">DINERS COUNT · 必填</div>
-            <h3>请确认本单就餐人数</h3>
+          <div class="pos-diners-title-text">
+            <h3 id="posDinersModalTitle">本单就餐人数</h3>
+            <div class="pos-diners-context" id="posDinersOrderContext">堂食 · 共 0 件 · 应收 0.0 ₽</div>
           </div>
         </div>
         <button type="button" class="pos-diners-close" onclick="closePosDinersModal()" aria-label="关闭">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
+
       <div class="pos-diners-body">
-        <div class="pos-diners-context" id="posDinersOrderContext">堂食 · 共 0 件 · 应收 0.0 ₽</div>
+        <!-- 实时数字显示屏 -->
+        <div class="pos-diners-display is-empty" id="posDinersDisplay" aria-live="polite">
+          <div class="pos-diners-display-main" id="posDinersDisplayMain">
+            <span class="pos-diners-val is-empty">—</span>
+            <span class="pos-diners-unit">人就餐</span>
+          </div>
+          <div class="pos-diners-display-meta" id="posDinersDisplayMeta">请按数字键输入（1 ~ 30 人）</div>
+        </div>
+        <div class="pos-diners-inline-hint" id="posDinersInlineHint" style="display:none;"></div>
 
-        <div class="pos-diners-grid" id="posDinersQuickGrid">
-          <button type="button" class="pos-diner-card" data-diners="1" onclick="selectPosDinersCount(1)">
-            <span class="pos-diner-num">1</span>
-            <span class="pos-diner-unit">人就餐</span>
-          </button>
-          <button type="button" class="pos-diner-card" data-diners="2" onclick="selectPosDinersCount(2)">
-            <span class="pos-diner-num">2</span>
-            <span class="pos-diner-unit">人就餐</span>
-          </button>
-          <button type="button" class="pos-diner-card" data-diners="3" onclick="selectPosDinersCount(3)">
-            <span class="pos-diner-num">3</span>
-            <span class="pos-diner-unit">人就餐</span>
-          </button>
-          <button type="button" class="pos-diner-card" data-diners="4" onclick="selectPosDinersCount(4)">
-            <span class="pos-diner-num">4</span>
-            <span class="pos-diner-unit">人就餐</span>
-          </button>
-          <button type="button" class="pos-diner-card" data-diners="5" onclick="selectPosDinersCount(5)">
-            <span class="pos-diner-num">5</span>
-            <span class="pos-diner-unit">人就餐</span>
-          </button>
-          <button type="button" class="pos-diner-card" data-diners="6" onclick="selectPosDinersCount(6)">
-            <span class="pos-diner-num">6</span>
-            <span class="pos-diner-unit">人就餐</span>
+        <!-- 3x4 触控数字小键盘 -->
+        <div class="pos-diners-keypad" id="posDinersKeypad" role="group" aria-label="就餐人数数字小键盘">
+          <button type="button" class="pos-diner-key" data-digit="1" onclick="inputPosDinersDigit(1)">1</button>
+          <button type="button" class="pos-diner-key" data-digit="2" onclick="inputPosDinersDigit(2)">2</button>
+          <button type="button" class="pos-diner-key" data-digit="3" onclick="inputPosDinersDigit(3)">3</button>
+          <button type="button" class="pos-diner-key" data-digit="4" onclick="inputPosDinersDigit(4)">4</button>
+          <button type="button" class="pos-diner-key" data-digit="5" onclick="inputPosDinersDigit(5)">5</button>
+          <button type="button" class="pos-diner-key" data-digit="6" onclick="inputPosDinersDigit(6)">6</button>
+          <button type="button" class="pos-diner-key" data-digit="7" onclick="inputPosDinersDigit(7)">7</button>
+          <button type="button" class="pos-diner-key" data-digit="8" onclick="inputPosDinersDigit(8)">8</button>
+          <button type="button" class="pos-diner-key" data-digit="9" onclick="inputPosDinersDigit(9)">9</button>
+          <button type="button" class="pos-diner-key pos-diner-key-fn" onclick="clearPosDinersCount()">清空</button>
+          <button type="button" class="pos-diner-key" data-digit="0" onclick="inputPosDinersDigit(0)">0</button>
+          <button type="button" class="pos-diner-key pos-diner-key-fn" onclick="backspacePosDinersCount()" aria-label="退格">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><line x1="18" y1="9" x2="12" y2="15"/><line x1="12" y1="9" x2="18" y2="15"/></svg>
           </button>
         </div>
 
-        <div class="pos-diners-stepper-row">
-          <div class="pos-diners-stepper-lbl">
-            <span>更多人数 / 手动微调</span>
-            <small>支持 1 ~ 30 人</small>
-          </div>
-          <div class="pos-diners-stepper">
-            <button type="button" class="pos-diner-step-btn" onclick="stepPosDinersCount(-1)" aria-label="减少人数">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </button>
-            <input type="number" id="posDinersCustomInput" class="pos-diner-num-input" min="0" max="30" inputmode="numeric" placeholder="--" oninput="onPosDinersCustomInput(this.value)" onkeydown="if(event.key==='Enter') confirmPosDinersAndProceed()" />
-            <button type="button" class="pos-diner-step-btn" onclick="stepPosDinersCount(1)" aria-label="增加人数">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            </button>
-          </div>
-        </div>
-
-        <button type="button" class="pos-diner-addon-btn" id="btnPosDinersAddon" data-diners="0" onclick="selectPosDinersCount(0)">
-          <svg class="pos-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-          <span><b>0 人 · 加单 / 添饭 / 纯饮品</b>（老桌中途加点，不计新增人次）</span>
+        <!-- 专属：老桌中途加菜卡片（0人，不计新增人次） -->
+        <button type="button" class="pos-diner-addon-card" id="btnPosDinersAddon" data-diners="0" aria-pressed="false" onclick="selectPosDinersCount(0)">
+          <span class="pos-diner-addon-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16h16"/><path d="M6 16a6 6 0 0 1 12 0"/><path d="M12 7v3"/><path d="M10.5 8.5h3"/><path d="M3 19h18"/></svg>
+          </span>
+          <span class="pos-diner-addon-text">
+            <span class="pos-diner-addon-title">
+              <strong>老桌中途加菜</strong>
+              <span class="pos-diner-addon-tag">0 人 · 不计人次</span>
+            </span>
+            <small>加单 / 添饭 / 纯饮品，消费额照常计入当日人均</small>
+          </span>
+          <span class="pos-diner-addon-check" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          </span>
         </button>
 
-        <div class="pos-diners-preview" id="posDinersPreviewBar">
-          请点选本单实际就餐人数，以便后台精准统计人均消费
-        </div>
-
         <div class="pos-diners-footer">
-          <button type="button" class="pos-btn-gray pos-diners-cancel" onclick="closePosDinersModal()">返回改菜</button>
+          <button type="button" class="pos-btn-gray pos-diners-cancel" id="btnCancelDinersModal" onclick="closePosDinersModal()">返回改菜</button>
           <button type="button" class="pos-diners-confirm-btn" id="btnConfirmDinersNext" disabled onclick="confirmPosDinersAndProceed()">
-            <span>请先选择就餐人数</span>
+            <span>请先输入人数</span>
           </button>
         </div>
       </div>
@@ -503,7 +495,7 @@
 
           <!-- 离线会员扣卡模式提示条（仅离线对未开线上支付会员扣卡时显示） -->
           <div class="member-offline-deduct-tip" id="memberOfflineDeductTip" style="display:none;background:#FFFBEB;border:1.5px solid #F59E0B;border-radius:8px;padding:8px 10px;font-size:12px;color:#92400E;line-height:1.45;">
-            <b>离线扣卡模式：</b>当前网络不可用，该会员未开启线上支付，支持先按本地缓存余额扣卡出单；网络恢复后将自动幂等补扣上云。
+            <b>离线扣卡：</b>当前离线，将先按本地余额扣卡出单，联网后自动同步核销。
           </div>
 
           <!-- 会员余额充足时的扣款明细预览 -->
@@ -1191,8 +1183,7 @@
       </div>
       <div class="pos-modal-body">
         <p style="font-size:12.5px;color:#475569;margin-bottom:10px;line-height:1.5;">
-          支持<b>联网登录</b>与<b>离线本地校验</b>（店主及运营账号均可登录）。<br/>
-          <span style="color:#0369A1;font-size:11.5px;">首次登录需联网校验并在本机安全缓存凭证；断网或换班时可直接离线登录收银（支持现金/刷卡/转账/微信/支付宝、会员折扣及未开线上支付会员离线扣卡，联网后自动补传核销）。</span>
+          请使用店主或运营账号登录，断网时支持本机离线登录收银。
         </p>
         <div id="posLoginCurrentInfo" style="display:none;margin-bottom:10px;padding:7px 10px;background:#F0FDF4;border:1px solid #86EFAC;border-radius:6px;font-size:12px;font-weight:700;color:#15803D;"></div>
         <div class="form-group" style="margin-bottom:10px;">
@@ -1544,7 +1535,7 @@
             <div id="feiePrinterSection" style="display:none;">
               <div class="form-group">
                 <label for="feiePrinterSnInput">飞鹅打印机编号 (SN)</label>
-                <input type="text" id="feiePrinterSnInput" class="pos-input" placeholder="留空则使用云端默认 FEIE_SN（或输入机身底部 9 位编号）" autocomplete="off" />
+                <input type="text" id="feiePrinterSnInput" class="pos-input" placeholder="留空使用默认打印机，或输入机身底部 9 位编号" autocomplete="off" />
               </div>
             </div>
 
@@ -1817,7 +1808,7 @@
   <script defer src="assets/config.js?v=20261212_03"></script>
   <script defer src="assets/receipt-template.js?v=20261213_10"></script>
   <script defer src="assets/feie-wifi-guide.js?v=20261213_07"></script>
-  <script defer src="assets/pos-app.js?v=20261215_03"></script>
+  <script defer src="assets/pos-app.js?v=20261215_05"></script>
   <script>
     (function () {
       var swState = window.__POS_SW_STATE__ = {

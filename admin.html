@@ -176,7 +176,7 @@
                 <input id="mImgFile" type="file" accept="image/*" style="display:none;" onchange="handleDishFileUpload(this, 'mImgUrl', 'mImgPreview', 'mUploadStatus')" />
               </label>
               <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="clearDishImg('mImgUrl', 'mImgPreview', 'mUploadStatus')">清除图片</button>
-              <span id="mUploadStatus" style="font-size:12px;color:#64748b;">选图后自动压缩上传至 Supabase</span>
+              <span id="mUploadStatus" style="font-size:12px;color:#64748b;">选图后自动上传</span>
             </div>
             <input id="mImgUrl" placeholder="图片链接上传后自动填入（也可手动粘贴链接，选填）" style="width:100%;margin-top:8px;padding:8px 10px;font-size:12px;" oninput="syncImgPreview('mImgUrl', 'mImgPreview')" />
           </div>
@@ -306,7 +306,7 @@
         <div id="storeInfoSubSection">
         <div class="panel-card" id="storeBasicInfoCard">
           <h3><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg> 门店基础信息、营业时间与速递发货点（点餐页实时生效）</h3>
-          <p style="font-size:13px;color:#64748b;margin-bottom:12px;">店面展示地址（用于门店卡片与 Yandex Maps 定位）与 Yandex 速递发货坐标分开记录；门牌末尾括号内的指引文字仅作页面展示，不带链接也不参与地图搜索。</p>
+          <p style="font-size:13px;color:#64748b;margin-bottom:12px;">店面展示地址用于门店名片与地图导航，速递坐标用于 Yandex 速递取餐定位。</p>
           <div class="form-grid" style="margin-bottom:10px;">
             <div style="grid-column:1 / -1;">
               <label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg> 门店展示地址（点击跳转 Yandex Maps；如：Москва, проспект Вернадского, 105, корп. 4（张亮麻辣烫旁））</label>
@@ -351,9 +351,9 @@
                     <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> 上传店主微信二维码
                     <input type="file" accept="image/*" style="display:none;" onchange="uploadStaticSettingImage(this, 'host_qr_url', 'host-qr', 'previewHostQr', 'statusHostQr', true)" />
                   </label>
-                  <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="resetStaticSettingImage('host_qr_url', 'host.png', 'previewHostQr', 'statusHostQr')">恢复默认 host.png</button>
+                  <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="resetStaticSettingImage('host_qr_url', 'host.png', 'previewHostQr', 'statusHostQr')">恢复默认</button>
                 </div>
-                <div id="statusHostQr" style="font-size:12px;color:#64748b;margin-top:6px;">当前默认使用同目录 host.png</div>
+                <div id="statusHostQr" style="font-size:12px;color:#64748b;margin-top:6px;">当前使用默认群二维码</div>
               </div>
             </div>
           </div>
@@ -370,9 +370,9 @@
                     <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> 上传吉祥物图片
                     <input type="file" accept="image/*" style="display:none;" onchange="uploadStaticSettingImage(this, 'mascot_url', 'mascot', 'previewMascot', 'statusMascot', true)" />
                   </label>
-                  <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="resetStaticSettingImage('mascot_url', 'mascot.png', 'previewMascot', 'statusMascot')">恢复默认 mascot.png</button>
+                  <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="resetStaticSettingImage('mascot_url', 'mascot.png', 'previewMascot', 'statusMascot')">恢复默认</button>
                 </div>
-                <div id="statusMascot" style="font-size:12px;color:#64748b;margin-top:6px;">当前默认使用同目录 mascot.png</div>
+                <div id="statusMascot" style="font-size:12px;color:#64748b;margin-top:6px;">当前使用默认门店头像</div>
               </div>
             </div>
           </div>
@@ -396,7 +396,7 @@
             <button class="btn btn-blue" style="padding:6px 12px;font-size:13px;" onclick="savePackagingFee()">保存打包费</button>
             <span id="packagingFeeStatus" style="font-size:12px;color:#16a34a;"></span>
           </div>
-          <p style="font-size:13px;color:#64748b;margin-bottom:12px;">以下收款二维码与文字信息实时同步给顾客端下单页（图片存于 Supabase <code>shop-assets</code>）。</p>
+          <p style="font-size:13px;color:#64748b;margin-bottom:12px;">以下收款二维码与文字信息将实时同步至顾客点餐页。</p>
 
           <div class="asset-card">
             <div style="font-weight:700;margin-bottom:8px;">1. 微信收款码（WeChat Pay）</div>
@@ -408,9 +408,9 @@
                     <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> 上传微信收款码
                     <input type="file" accept="image/*" style="display:none;" onchange="uploadStaticSettingImage(this, 'wechat_pay_qr_url', 'wechat-qr', 'previewWechatQr', 'statusWechatQr', true)" />
                   </label>
-                  <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="resetStaticSettingImage('wechat_pay_qr_url', 'pay_qr.png', 'previewWechatQr', 'statusWechatQr')">恢复默认 pay_qr.png</button>
+                  <button type="button" class="btn btn-gray" style="padding:6px 10px;font-size:12px;" onclick="resetStaticSettingImage('wechat_pay_qr_url', 'pay_qr.png', 'previewWechatQr', 'statusWechatQr')">恢复默认</button>
                 </div>
-                <div id="statusWechatQr" style="font-size:12px;color:#64748b;margin-top:6px;">当前默认使用同目录 pay_qr.png，建议上传至 Supabase</div>
+                <div id="statusWechatQr" style="font-size:12px;color:#64748b;margin-top:6px;">当前使用默认收款码</div>
               </div>
             </div>
           </div>
@@ -464,7 +464,7 @@
           </div>
 
           <div class="asset-card">
-            <div style="font-weight:700;margin-bottom:6px;">4. <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4v2a4 4 0 0 1-8 0V6a4 4 0 0 1 4-4Z"/><path d="M16 14H8a4 4 0 0 0-4 4v2h16v-2a4 4 0 0 0-4-4Z"/></svg> AI 付款截图自动核验（多模型免费额度自动切换）</div>
+            <div style="font-weight:700;margin-bottom:6px;">4. <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4 4 0 0 1 4 4v2a4 4 0 0 1-8 0V6a4 4 0 0 1 4-4Z"/><path d="M16 14H8a4 4 0 0 0-4 4v2h16v-2a4 4 0 0 0-4-4Z"/></svg> AI 付款截图自动核验</div>
             <div class="edit-field" style="margin-bottom:0;">
               <label>收款方核对关键词（多个用英文或中文逗号隔开，如微信名、支付宝名、收款手机号或姓名尾字；留空则只核对金额）</label>
               <input id="proofAiRecipientsInput" placeholder="杨铭宇,黄焖鸡,+79111341696,Сбер,Т-Банк" />
@@ -482,8 +482,7 @@
           <div class="panel-card" id="receiptTemplateCard">
             <h3><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> 热敏小票模板与内容管理（默认 58mm · POS 与线上订单实时同步）</h3>
             <p style="font-size:13px;color:#64748b;margin-bottom:12px;">
-              在此自定义 58mm 热敏小票的抬头店名、排版顺序与提示文案；保存后存入云端，POS 前台与后台确认收款自动打印均立即生效。
-              顾客留了电话会自动显示电话，未留电话则自动隐藏该行；散客自动显示「顾客」，会员自动显示「会员」。
+              自定义 58mm 热敏小票抬头、排版顺序与提示文案，保存后 POS 与线上打印实时生效。
             </p>
 
             <div class="form-grid" style="margin-bottom:12px;">
@@ -649,18 +648,6 @@
               </div>
             </div>
             <div id="operatorsListContainer"></div>
-          </div>
-
-          <!-- POS 强制登录安全说明（仅店主可见） -->
-          <div id="posOfflinePermsSubSection" style="margin-top:14px;">
-            <div class="panel-card" style="padding:16px;background:#F8FAFC;border:1px solid #E2E8F0;">
-              <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
-                <h3 style="margin:0;color:#0F172A;"><svg class="ui-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> POS 端安全策略：已启用强制登录</h3>
-              </div>
-              <p style="margin:0;font-size:13px;color:#475569;line-height:1.6;">
-                系统已全面撤销 POS 未登录 / 免登录离线 RPC 权限。所有 POS 前台终端均须使用上方「店主」或「运营」账号登录后方可进行点单、收银、线上来单处理、会员核销及云端同步。
-              </p>
-            </div>
           </div>
         </div>
 
@@ -925,7 +912,7 @@
                   <input type="file" id="accImageFilesInput" accept="image/*" multiple style="display:none;" onchange="handleAccountingImageFiles(this)" />
                 </label>
               </div>
-              <button type="button" class="btn btn-gray" style="padding:5px 10px;font-size:12px;" onclick="insertSampleWecomMessage()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6"/><path d="M10 3v6.5L4.5 19a2 2 0 0 0 1.7 3h11.6a2 2 0 0 0 1.7-3L14 9.5V3"/></svg> 测试消息</button>
+              <button type="button" class="btn btn-gray" id="btnAccTestWecomMsg" style="display:none;padding:5px 10px;font-size:12px;" onclick="insertSampleWecomMessage()"><svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6"/><path d="M10 3v6.5L4.5 19a2 2 0 0 0 1.7 3h11.6a2 2 0 0 0 1.7-3L14 9.5V3"/></svg> 测试消息</button>
             </div>
 
             <!-- 统一信息呈现与编辑框 -->
@@ -1752,7 +1739,7 @@
         <div id="eoMemberManualTip" class="edit-order-member-warn" style="display:none;"></div>
         <div id="eoUnpaidTip" class="edit-order-unpaid-tip" style="display:none;">
           <svg class="ui-ico sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-          <span>未收款口径提示：标记为「未收款」的订单不计入今日营业额、每日营业额与经营利润总表。</span>
+          <span>标记为「未收款」的订单不计入今日营业额、每日营业额与经营利润总表。</span>
         </div>
         <div id="eoRmbFieldsWrap" class="edit-order-rmb-box" style="display:none;">
           <div style="font-size:12px;font-weight:700;color:#047857;margin-bottom:8px;">人民币结算明细（系统将同步记录币种为 CNY）</div>
@@ -1785,13 +1772,13 @@
   <script src="assets/receipt-template.js?v=20261213_10"></script>
   <script src="assets/feie-wifi-guide.js?v=20261213_07"></script>
   <script src="assets/admin-audio.js?v=20261211_03"></script>
-  <script src="assets/admin-orders.js?v=20261215_02"></script>
-  <script src="assets/admin-menu-lottery.js?v=20261215_01"></script>
-  <script src="assets/admin-members.js?v=20261215_01"></script>
+  <script src="assets/admin-orders.js?v=20261215_03"></script>
+  <script src="assets/admin-menu-lottery.js?v=20261215_02"></script>
+  <script src="assets/admin-members.js?v=20261215_02"></script>
   <script src="assets/admin-xlsx.js?v=20261212_04"></script>
-  <script src="assets/admin-accounting.js?v=20261215_05"></script>
-  <script src="assets/admin-operators.js?v=20261212_25"></script>
-  <script src="assets/admin-ai.js?v=20261211_04"></script>
-  <script src="assets/admin-app.js?v=20261215_01"></script>
+  <script src="assets/admin-accounting.js?v=20261215_06"></script>
+  <script src="assets/admin-operators.js?v=20261215_01"></script>
+  <script src="assets/admin-ai.js?v=20261215_01"></script>
+  <script src="assets/admin-app.js?v=20261215_02"></script>
 </body>
 </html>
