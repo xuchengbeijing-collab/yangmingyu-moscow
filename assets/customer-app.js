@@ -271,8 +271,17 @@ function setLang(newLang) {
   if (activeSuccessOrder) {
     refreshSuccessLotteryBox();
     if (document.getElementById("orderSuccessBox").style.display !== "none") {
-      renderPaymentMethodBox(activeSuccessOrder.total_price || 0);
-      renderSuccessProofSlot();
+      syncOrderDetailPayStepUi();
+      if (activeSuccessOrder.is_courier && typeof renderSuccessCourierSlot === "function") {
+        renderSuccessCourierSlot();
+      }
+      const modePillEl = document.getElementById("successOrderModePill");
+      if (modePillEl) {
+        const tCur = I18N[lang];
+        modePillEl.textContent = activeSuccessOrder.is_courier
+          ? tCur.orderModeTagCourier
+          : (activeSuccessOrder.is_takeaway ? tCur.orderModeTagTakeaway : tCur.orderModeTagDinein);
+      }
     }
   }
 }
@@ -717,8 +726,10 @@ async function loadRate() {
         renderCheckoutSummary();
       }
       if (activeSuccessOrder && document.getElementById("orderSuccessBox").style.display !== "none") {
-        renderPaymentMethodBox(activeSuccessOrder.total_price || 0);
-        renderSuccessProofSlot();
+        syncOrderDetailPayStepUi();
+        if (activeSuccessOrder.is_courier && typeof renderSuccessCourierSlot === "function") {
+          renderSuccessCourierSlot();
+        }
       }
     }
   } catch (e) {}
@@ -2039,6 +2050,7 @@ function openOrderDetailModal(orderView) {
     pay_promo_fx_rate: orderView.pay_promo_fx_rate !== undefined && orderView.pay_promo_fx_rate !== null ? Number(orderView.pay_promo_fx_rate) : null,
     pay_match_status: orderView.pay_match_status || "",
     is_courier: isCourier,
+    is_takeaway: isTakeaway,
     is_paid: isPaid,
     is_reopen: isReopen,
     payUiMode: initialPayMode,
@@ -2048,30 +2060,26 @@ function openOrderDetailModal(orderView) {
     lotteryStep: isCourier ? 3 : 2
   };
   activePayTab = lang === "ru" ? "bank" : "wechat";
+  const modeTagLabel = isCourier
+    ? t.orderModeTagCourier
+    : (isTakeaway ? t.orderModeTagTakeaway : t.orderModeTagDinein);
+  const modeTagCls = isCourier ? "courier" : (isTakeaway ? "takeaway" : "dinein");
   document.getElementById("checkoutFormBox").style.display = "none";
   const succBox = document.getElementById("orderSuccessBox");
   succBox.style.display = "block";
   succBox.innerHTML = `
-    <div class="success-sheet-top">
-      <button type="button" class="checkout-close-x" onclick="closeSuccessModal()">✕</button>
-    </div>
-    <div class="success-box" style="padding-top:4px;">
+    <div class="success-box compact-pay ${isCourier ? 'is-courier' : ''}">
       ${orderView.is_test ? `<div class="debug-order-pill">${t.debugOrderPill}</div>` : ""}
-      <div class="success-head-card">
-        <div class="success-head-row1">
-          <h2>${t.okTitle(escHtml(orderNo))}</h2>
-          <div class="success-head-amt">${t.okSum(totalPrice, toRmb(totalPrice))}</div>
+      <div class="pay-compact-top">
+        <div class="pay-compact-top-left">
+          <span id="successOrderModePill" class="pay-mode-pill ${modeTagCls}">${escHtml(modeTagLabel)}</span>
+          <span class="pay-order-no-head">${escHtml(orderNo)}</span>
+          ${lotteryEnabled && claimPin ? `<span class="pin-inline-chip pay-pin-mini">${UI_ICO.key}<span class="pin-mini-code">${escHtml(claimPin)}</span></span>` : ""}
         </div>
-        <div class="success-head-row2">
-          <span class="success-head-meta">${escHtml(orderView.nickname || "")}${orderView.customer_phone ? ` · ${UI_ICO.phone} ${escHtml(orderView.customer_phone)}` : ""}${tableNum ? ` · ${escHtml(tableNum)}` : ""}${spiceSummary ? ` · ${escHtml(spiceSummary)}` : ""}</span>
-          ${lotteryEnabled && claimPin ? `<span class="pin-inline-chip">${t.pinCompactLine(escHtml(claimPin))}</span>` : ""}
-        </div>
+        <button type="button" class="checkout-close-x pay-compact-close" onclick="closeSuccessModal()" aria-label="${escHtml(t.closeBtn)}">✕</button>
       </div>
 
       <div id="orderPayStepCard" class="step-card ${isPaid ? 'paid-done' : (isStrictOnlinePay ? 'highlight-pay' : '')}">
-        <div class="step-head">
-          <span id="orderPayStepTitle">${isPaid ? t.paidConfirmedBadge : (isStrictOnlinePay ? t.stepPayStrictTitle : t.stepPayNormalTitle)}</span>
-        </div>
         <div id="orderPaidBanner" class="paid-confirm-banner" style="display:none;"></div>
         <div id="reopenPayAskBox" class="reopen-pay-ask" style="display:none;">
           <div class="reopen-pay-ask-title">${t.reopenPayAskTitle}</div>
@@ -2081,28 +2089,16 @@ function openOrderDetailModal(orderView) {
           </div>
         </div>
         <div id="payMethodSection">
-          <div id="payMethodTabs" class="pay-method-tabs"></div>
+          <div id="payMethodTabs" class="pay-method-tabs compact-4"></div>
           <div id="payMethodBody" class="pay-panel"></div>
         </div>
         <div id="successProofSlot"></div>
         <div id="orderPayToggleRow" style="text-align:center;"></div>
       </div>
 
-      ${isCourier ? `
-        <div class="step-card highlight-courier">
-          <div class="step-head">
-            <span>${t.stepCourierTitle}</span>
-          </div>
-          <a href="${getYandexGoDeliveryUrl()}" ${/android/i.test(navigator.userAgent || "") ? "" : 'target="_blank" rel="noopener"'} class="btn-primary" style="display:block;text-align:center;text-decoration:none;background:#FFC300;color:#111827;font-weight:800;width:100%;padding:10px;font-size:13.5px;border-radius:10px;" onclick="copyShopPickupAddress(this, '${escHtml(orderNo)}', true)">${t.courierGoBtn}</a>
-          <div id="successCourierTrackSlot"></div>
-        </div>
-      ` : ""}
+      ${isCourier ? `<div id="successCourierTrackSlot" class="step-card highlight-courier courier-compact-card"></div>` : ""}
 
       <div class="step-card highlight-lottery" id="successLotteryBox" style="display:none;"></div>
-
-      <div class="modal-actions" style="margin-top:10px;">
-        <button class="btn-confirm-return" id="btnSuccessReturnMenu" onclick="closeSuccessModal()">${lotteryEnabled ? t.closeSuccessKeepOrder : (t.closeSuccessNoLottery || t.closeSuccessKeepOrder)}</button>
-      </div>
     </div>
   `;
   document.getElementById("cartModal").classList.add("open");
@@ -2120,9 +2116,7 @@ function syncOrderDetailPayStepUi() {
   if (!activeSuccessOrder) return;
   const t = I18N[lang];
   const stepCard = document.getElementById("orderPayStepCard");
-  const stepTitle = document.getElementById("orderPayStepTitle");
   const paidBanner = document.getElementById("orderPaidBanner");
-  const subTip = document.getElementById("orderPaySubTip");
   const askBox = document.getElementById("reopenPayAskBox");
   const paySec = document.getElementById("payMethodSection");
   const proofSlot = document.getElementById("successProofSlot");
@@ -2132,18 +2126,14 @@ function syncOrderDetailPayStepUi() {
     if (stepCard) {
       stepCard.classList.remove("highlight-pay");
       stepCard.classList.add("paid-done");
-      const numEl = stepCard.querySelector(".step-num");
-      if (numEl) numEl.textContent = "✓";
     }
-    if (stepTitle) stepTitle.innerHTML = t.paidConfirmedBadge;
     if (paidBanner) {
       paidBanner.style.display = "block";
       paidBanner.innerHTML = t.paidConfirmedDetail;
     }
-    if (subTip) subTip.style.display = "none";
     if (askBox) askBox.style.display = "none";
     if (paySec) paySec.style.display = "none";
-    if (proofSlot) proofSlot.innerHTML = "";
+    if (proofSlot) { proofSlot.innerHTML = ""; proofSlot.style.display = "none"; }
     if (toggleRow) toggleRow.innerHTML = "";
     return;
   }
@@ -2155,15 +2145,14 @@ function syncOrderDetailPayStepUi() {
 
   const mode = activeSuccessOrder.payUiMode || "full";
   if (mode === "ask") {
-    if (subTip) subTip.style.display = "none";
     if (askBox) askBox.style.display = "block";
     if (paySec) paySec.style.display = "none";
-    if (proofSlot) proofSlot.innerHTML = "";
+    if (proofSlot) { proofSlot.innerHTML = ""; proofSlot.style.display = "none"; }
     if (toggleRow) toggleRow.innerHTML = "";
   } else if (mode === "proof") {
-    if (subTip) subTip.style.display = "none";
     if (askBox) askBox.style.display = "none";
     if (paySec) paySec.style.display = "none";
+    if (proofSlot) proofSlot.style.display = "";
     renderSuccessProofSlot();
     if (toggleRow) {
       toggleRow.innerHTML = activeSuccessOrder.payment_proof_url
@@ -2171,9 +2160,9 @@ function syncOrderDetailPayStepUi() {
         : `<button type="button" class="btn-pay-toggle-link" onclick="chooseOrderPayAction('full')">${t.reopenPaySwitchToMethod}</button>`;
     }
   } else {
-    if (subTip) subTip.style.display = "block";
     if (askBox) askBox.style.display = "none";
     if (paySec) paySec.style.display = "block";
+    if (proofSlot) proofSlot.style.display = activePayTab === "member" ? "none" : "";
     renderPaymentMethodBox(activeSuccessOrder.total_price || 0);
     renderSuccessProofSlot();
     if (toggleRow) {

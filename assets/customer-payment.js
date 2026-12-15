@@ -120,20 +120,20 @@ function getMemberPayTabState(totalPrice) {
   const total = Math.max(0, Number(totalPrice || 0));
   const hasMember = (typeof memberToken !== "undefined" && !!memberToken && typeof memberState !== "undefined" && !!memberState && !!memberState.member);
   if (!hasMember) {
-    return { eligible: false, reason: "guest", balance: 0, member: null, subLabel: t.payMemberGuestTag };
+    return { eligible: false, reason: "guest", balance: 0, member: null, subLabel: t.payMemberGuestTag, shortSubLabel: t.payMemberGuestShort };
   }
   const m = memberState.member;
   const bal = Number(m.balance || 0);
   if (memberState.must_change_password) {
-    return { eligible: false, reason: "pwd", balance: bal, member: m, subLabel: t.payMemberNeedPwdTag };
+    return { eligible: false, reason: "pwd", balance: bal, member: m, subLabel: t.payMemberNeedPwdTag, shortSubLabel: t.payMemberNeedPwdShort };
   }
   if (!m.online_pay_enabled) {
-    return { eligible: false, reason: "off", balance: bal, member: m, subLabel: t.payMemberOffTag };
+    return { eligible: false, reason: "off", balance: bal, member: m, subLabel: t.payMemberOffTag, shortSubLabel: t.payMemberOffShort };
   }
   if (bal < total) {
-    return { eligible: false, reason: "low", balance: bal, member: m, subLabel: t.payMemberLowTag(bal) };
+    return { eligible: false, reason: "low", balance: bal, member: m, subLabel: t.payMemberLowTag(bal), shortSubLabel: t.payMemberLowShort(bal) };
   }
-  return { eligible: true, reason: "ok", balance: bal, member: m, subLabel: `${bal} ₽` };
+  return { eligible: true, reason: "ok", balance: bal, member: m, subLabel: `${bal} ₽`, shortSubLabel: `${bal}₽` };
 }
 
 function setPaymentMethodTab(tab) {
@@ -195,43 +195,31 @@ function renderPaymentMethodBox(totalPrice) {
     activePayTab = lang === "ru" ? "bank" : "wechat";
   }
 
-  const curOrderNo = activeSuccessOrder && activeSuccessOrder.order_no ? String(activeSuccessOrder.order_no) : "";
-  const buildPayOrderNoteHtml = (sideMode) => {
-    if (!curOrderNo) return "";
-    return `
-      <div class="pay-order-note-box ${sideMode ? "side" : ""}">
-        <div class="pay-order-note-title">${t.payOrderNoteTip}</div>
-        <div class="pay-order-note-actions">
-          <span class="pay-order-no-code">${escHtml(curOrderNo)}</span>
-          <button type="button" class="pay-copy-order-btn" onclick="copyPayText(this, '${escHtml(curOrderNo)}', '${escHtml(t.payCopyOrderNo)}')">${t.payCopyOrderNo}</button>
-        </div>
-      </div>
-    `;
-  };
-  const cnyPromoTabSub = promo.promoCny > 0 ? t.payPromoTabTagCny(promo.promoCnyStr) : "";
-  const rubPromoTabSub = promo.promoRub > 0 ? t.payPromoTabTagRub(promo.promoRubStr) : "";
+  const cnyPromoTabSub = promo.promoCny > 0 ? t.payPromoTabShortCny(promo.promoCnyStr) : "";
+  const rubPromoTabSub = promo.promoRub > 0 ? t.payPromoTabShortRub(promo.promoRubStr) : "";
   const tabs = [
-    { id: "wechat", icon: UI_ICO.wechat, cls: "wechat", label: t.payTabWechat, disabled: false, sub: cnyPromoTabSub, promoSub: !!cnyPromoTabSub },
-    { id: "alipay", icon: "支", cls: "alipay", label: t.payTabAlipay, disabled: false, sub: cnyPromoTabSub, promoSub: !!cnyPromoTabSub },
-    { id: "bank", icon: UI_ICO.bank, cls: "bank", label: t.payTabBank, disabled: false, sub: rubPromoTabSub, promoSub: !!rubPromoTabSub },
+    { id: "wechat", icon: UI_ICO.wechat, cls: "wechat", label: t.payTabWechatShort, fullLabel: t.payTabWechat, disabled: false, sub: cnyPromoTabSub, promoSub: !!cnyPromoTabSub },
+    { id: "alipay", icon: "支", cls: "alipay", label: t.payTabAlipayShort, fullLabel: t.payTabAlipay, disabled: false, sub: cnyPromoTabSub, promoSub: !!cnyPromoTabSub },
+    { id: "bank", icon: UI_ICO.bank, cls: "bank", label: t.payTabBankShort, fullLabel: t.payTabBank, disabled: false, sub: rubPromoTabSub, promoSub: !!rubPromoTabSub },
     {
       id: "member",
       icon: UI_ICO.wallet,
       cls: memState.eligible ? "member" : "member disabled",
-      label: t.payTabMember,
+      label: t.payTabMemberShort,
+      fullLabel: t.payTabMember,
       disabled: !memState.eligible,
-      sub: memState.subLabel,
+      sub: memState.shortSubLabel,
       promoSub: false
     }
   ];
-  tabsEl.className = "pay-method-tabs";
+  tabsEl.className = "pay-method-tabs compact-4";
   tabsEl.innerHTML = tabs.map(tb => `
-    <button type="button" class="pay-method-tab ${activePayTab === tb.id ? 'active' : ''} ${tb.disabled ? 'disabled' : ''}" ${tb.disabled ? 'disabled aria-disabled="true"' : `onclick="setPaymentMethodTab('${tb.id}')"`} title="${escHtml(tb.sub ? `${tb.label} · ${tb.sub}` : tb.label)}">
-      <span class="pay-method-icon ${tb.cls}">${tb.icon}</span>
-      <span class="pay-method-tab-text">
+    <button type="button" class="pay-method-tab ${activePayTab === tb.id ? 'active' : ''} ${tb.disabled ? 'disabled' : ''}" ${tb.disabled ? 'disabled aria-disabled="true"' : `onclick="setPaymentMethodTab('${tb.id}')"`} title="${escHtml(tb.sub ? `${tb.fullLabel} · ${tb.sub}` : tb.fullLabel)}">
+      <span class="pay-tab-top">
+        <span class="pay-method-icon ${tb.cls}">${tb.icon}</span>
         <span class="pay-method-name">${tb.label}</span>
-        ${tb.sub ? `<span class="pay-method-tab-sub ${tb.disabled ? 'muted' : (tb.promoSub ? 'promo' : 'ok')}">${escHtml(tb.sub)}</span>` : ""}
       </span>
+      ${tb.sub ? `<span class="pay-method-tab-sub ${tb.disabled ? 'muted' : (tb.promoSub ? 'promo' : 'ok')}">${escHtml(tb.sub)}</span>` : ""}
     </button>
   `).join("");
 
@@ -244,62 +232,26 @@ function renderPaymentMethodBox(totalPrice) {
     ? `<div class="pay-listener-matched-banner">${t.payListenerMatchedHint}</div>`
     : "";
 
-  const buildPromoLedgerHtml = (currencyKind) => {
+  const buildCompactHeroBarHtml = (currencyKind) => {
     const isCny = currencyKind === "CNY";
     const hasPromo = isCny ? promo.promoCny > 0 : promo.promoRub > 0;
-    if (!hasPromo) return "";
     const origDisplay = isCny ? `¥${promo.origCnyStr}` : `${promo.origRub} ₽`;
-    const discDisplay = isCny ? `-¥${promo.promoCnyStr}` : `-${promo.promoRubStr} ₽`;
     const finalDisplay = isCny ? `¥${promo.payableCnyStr}` : `${promo.payableRubStr} ₽`;
     const copyVal = isCny ? promo.payableCnyStr : promo.payableRubStr;
-    const savedPill = isCny ? t.payPromoSavedPillCny(promo.promoCnyStr) : t.payPromoSavedPillRub(promo.promoRubStr);
-    const exactHint = isCny ? t.payPromoExactHintCny(promo.payableCnyStr) : t.payPromoExactHintRub(promo.payableRubStr);
+    const promoPill = hasPromo
+      ? (isCny ? t.payPromoShortCny(promo.promoCnyStr) : t.payPromoShortRub(promo.promoRubStr))
+      : "";
     return `
-      <div class="pay-promo-ledger">
-        <div class="pay-promo-ledger-head">
-          <span class="pay-promo-ledger-title">${t.payPromoHeader}</span>
-          <span class="pay-promo-saved-pill">${escHtml(savedPill)}</span>
+      <div class="pay-hero-bar">
+        <div class="pay-hero-left">
+          <span class="pay-hero-lbl">${escHtml(t.payHeroLabel)}</span>
+          <span class="pay-hero-val">${escHtml(finalDisplay)}</span>
+          ${hasPromo ? `<del class="pay-hero-orig">${escHtml(origDisplay)}</del><span class="pay-hero-promo-pill">${escHtml(promoPill)}</span>` : ""}
         </div>
-        <div class="pay-promo-ledger-rows">
-          <div class="pay-promo-row orig">
-            <span>${t.payPromoOrigLabel}</span>
-            <span class="pay-promo-orig-val">${escHtml(origDisplay)}</span>
-          </div>
-          <div class="pay-promo-row disc">
-            <span>${t.payPromoDiscLabel}</span>
-            <span class="pay-promo-disc-val">${escHtml(discDisplay)}</span>
-          </div>
-          <div class="pay-promo-row final">
-            <span>${t.payPromoFinalLabel}</span>
-            <span class="pay-promo-final-right">
-              <b class="pay-promo-final-val">${escHtml(finalDisplay)}</b>
-              <button type="button" class="pay-copy-btn pay-copy-btn-accent" onclick="copyPayText(this, '${escHtml(String(copyVal))}', '${escHtml(t.payCopyPayableAmt)}')">${t.payCopyPayableAmt}</button>
-            </span>
-          </div>
-        </div>
-        <div class="pay-promo-exact-hint">${escHtml(exactHint)}</div>
+        <button type="button" class="pay-hero-copy-btn" onclick="copyPayText(this, '${escHtml(String(copyVal))}', '${escHtml(t.payCopyAmtShort)}')">${t.payCopyAmtShort}</button>
       </div>
     `;
   };
-
-  const buildAmtBarHtml = (displayAmt, copyVal, sideMode, origStrikeAmt = "") => `
-    <div class="pay-amt-bar ${sideMode ? "side" : ""}">
-      <span class="pay-amt-val-group">
-        <span>${displayAmt}</span>
-        ${origStrikeAmt ? `<del class="pay-amt-orig">${escHtml(origStrikeAmt)}</del>` : ""}
-      </span>
-      <button type="button" class="pay-copy-btn" onclick="copyPayText(this, '${escHtml(String(copyVal))}', '${escHtml(t.payCopyAmt)}')">${t.payCopyAmt}</button>
-    </div>
-  `;
-  const buildQrWithSideHtml = (qrInnerHtml, displayAmt, copyVal, origStrikeAmt = "") => `
-    <div class="pay-qr-row">
-      <div class="pay-qr">${qrInnerHtml}</div>
-      <div class="pay-qr-side">
-        ${buildAmtBarHtml(displayAmt, copyVal, true, origStrikeAmt)}
-        ${buildPayOrderNoteHtml(true)}
-      </div>
-    </div>
-  `;
 
   if (activePayTab === "member" && memState.eligible) {
     const afterBal = Math.max(0, Number((memState.balance - total).toFixed(2)));
@@ -322,7 +274,6 @@ function renderPaymentMethodBox(totalPrice) {
         <button type="button" class="pay-member-confirm-btn" id="btnPayOrderMemberBalance" onclick="payActiveOrderWithMemberBalance(this)">
           ${UI_ICO.wallet} <span>${t.payMemberConfirmBtn} (${total} ₽)</span>
         </button>
-        <div class="pay-hint-line" style="margin-top:8px;">${t.payMemberHint}</div>
       </div>
     `;
   } else if (activePayTab === "wechat") {
@@ -331,14 +282,12 @@ function renderPaymentMethodBox(totalPrice) {
     const qrSrc = escHtml(safeWQr);
     bodyEl.innerHTML = `
       ${listenerMatchedBannerHtml}
-      ${buildPromoLedgerHtml("CNY")}
-      ${buildQrWithSideHtml(
-        `<img src="${qrSrc}" alt="微信收款码" onerror="this.style.display='none'; this.parentNode.innerHTML='<span style=font-size:11.5px;color:#92400e;padding:8px;>${escHtml(t.payQrPlaceholder)}</span>';" />`,
-        `¥${promo.payableCnyStr}`,
-        promo.payableCnyStr,
-        promo.promoCny > 0 ? `¥${promo.origCnyStr}` : ""
-      )}
-      <div class="pay-hint-line">${t.payWechatHint}</div>
+      ${buildCompactHeroBarHtml("CNY")}
+      <div class="pay-qr-hero-wrap">
+        <div class="pay-qr pay-qr-2x">
+          <img src="${qrSrc}" alt="微信收款码" onerror="this.style.display='none'; this.parentNode.innerHTML='<span style=font-size:11.5px;color:#92400e;padding:8px;>${escHtml(t.payQrPlaceholder)}</span>';" />
+        </div>
+      </div>
     `;
   } else if (activePayTab === "alipay") {
     const safeAlipayQr = safeHttpUrl(alipayQrUrl);
@@ -347,56 +296,42 @@ function renderPaymentMethodBox(totalPrice) {
     const hasJump = !!safeAlipayJump;
     bodyEl.innerHTML = `
       ${listenerMatchedBannerHtml}
-      ${buildPromoLedgerHtml("CNY")}
-      ${hasJump ? `<a href="${escHtml(safeAlipayJump)}" target="_blank" rel="noopener" class="pay-alipay-jump">${t.payAlipayJumpBtn}</a>` : ""}
-      ${hasQr ? buildQrWithSideHtml(
-        `<img src="${escHtml(safeAlipayQr)}" alt="支付宝收款码" onerror="this.style.display='none';" />`,
-        `¥${promo.payableCnyStr}`,
-        promo.payableCnyStr,
-        promo.promoCny > 0 ? `¥${promo.origCnyStr}` : ""
-      ) : (hasJump ? `
-        ${buildAmtBarHtml(`¥${promo.payableCnyStr}`, promo.payableCnyStr, false, promo.promoCny > 0 ? `¥${promo.origCnyStr}` : "")}
-        ${buildPayOrderNoteHtml(false)}
-      ` : `<div style="font-size:12.5px;color:#64748b;padding:12px 8px;">${t.payAlipayMissing}</div>`)}
-      ${(hasQr || hasJump) ? `<div class="pay-hint-line">${t.payAlipayHint}</div>` : ""}
+      ${buildCompactHeroBarHtml("CNY")}
+      ${hasJump ? `<a href="${escHtml(safeAlipayJump)}" target="_blank" rel="noopener" class="pay-alipay-jump pay-alipay-jump-compact">${t.payAlipayJumpBtn}</a>` : ""}
+      ${hasQr ? `
+        <div class="pay-qr-hero-wrap ${hasJump ? 'has-jump' : ''}">
+          <div class="pay-qr pay-qr-2x">
+            <img src="${escHtml(safeAlipayQr)}" alt="支付宝收款码" onerror="this.style.display='none';" />
+          </div>
+        </div>
+      ` : (!hasJump ? `<div style="font-size:12.5px;color:#64748b;padding:12px 8px;">${t.payAlipayMissing}</div>` : "")}
     `;
   } else {
     const safeBankQr = safeHttpUrl(bankQrUrl);
     const phoneStr = bankPhone || shopPhone;
     const infoStr = bankTransferInfo || "";
-    const bankLeftHtml = `
-      <div class="pay-bank-side-card">
-        <div class="pay-bank-side-title">${t.payBankTitle}</div>
-        <div class="pay-bank-phone">${escHtml(phoneStr)}</div>
-        <button type="button" class="pay-copy-btn" onclick="copyPayText(this, '${escHtml(phoneStr)}', '${escHtml(t.payCopyPhone)}')">${t.payCopyPhone}</button>
-        ${infoStr ? `<div class="pay-bank-side-info">${escHtml(infoStr)}</div>` : ""}
-      </div>
-    `;
     bodyEl.innerHTML = `
       ${listenerMatchedBannerHtml}
-      ${buildPromoLedgerHtml("RUB")}
+      ${buildCompactHeroBarHtml("RUB")}
       ${safeBankQr ? `
-        ${buildQrWithSideHtml(
-          `<img src="${escHtml(safeBankQr)}" alt="银行转账二维码" onerror="this.style.display='none';" />`,
-          `${promo.payableRubStr} ₽`,
-          promo.payableRubStr,
-          promo.promoRub > 0 ? `${promo.origRub} ₽` : ""
-        )}
-        <div class="pay-bank-inline-strip">
+        <div class="pay-qr-hero-wrap has-bank-strip">
+          <div class="pay-qr pay-qr-2x">
+            <img src="${escHtml(safeBankQr)}" alt="银行转账二维码" onerror="this.style.display='none';" />
+          </div>
+        </div>
+        <div class="pay-bank-inline-strip compact">
           <span>${UI_ICO.phone} <b>${escHtml(phoneStr)}</b></span>
           <button type="button" class="pay-copy-btn" onclick="copyPayText(this, '${escHtml(phoneStr)}', '${escHtml(t.payCopyPhone)}')">${t.payCopyPhone}</button>
           ${infoStr ? `<span style="color:#475569;">· ${escHtml(infoStr)}</span>` : ""}
         </div>
       ` : `
-        <div class="pay-qr-row">
-          ${bankLeftHtml}
-          <div class="pay-qr-side">
-            ${buildAmtBarHtml(`${promo.payableRubStr} ₽`, promo.payableRubStr, true, promo.promoRub > 0 ? `${promo.origRub} ₽` : "")}
-            ${buildPayOrderNoteHtml(true)}
-          </div>
+        <div class="pay-bank-compact-card">
+          <div class="pay-bank-side-title">${t.payBankTitle}</div>
+          <div class="pay-bank-phone pay-bank-phone-lg">${escHtml(phoneStr)}</div>
+          ${infoStr ? `<div class="pay-bank-side-info">${escHtml(infoStr)}</div>` : ""}
+          <button type="button" class="pay-copy-btn pay-bank-copy-btn" onclick="copyPayText(this, '${escHtml(phoneStr)}', '${escHtml(t.payCopyPhone)}')">${t.payCopyPhone}</button>
         </div>
       `}
-      <div class="pay-hint-line">${t.payBankHint}</div>
     `;
   }
 }
@@ -543,14 +478,50 @@ function buildProofUploadHtml(orderNo, pin, proofUrl, prefix) {
   `;
 }
 
+function buildCompactSuccessProofHtml(orderNo, pin, proofUrl, showCopyOrderBtn) {
+  const t = I18N[lang];
+  const safeDomSuffix = String(orderNo || "").replace(/[^A-Za-z0-9_-]/g, "_");
+  const statusId = `proofStatus_succ_${safeDomSuffix}`;
+  const safeProofUrl = safeHttpUrl(proofUrl);
+
+  if (safeProofUrl) {
+    return `
+      <div class="proof-box proof-box-compact">
+        <div class="proof-uploaded-compact-row">
+          <a href="${escHtml(safeProofUrl)}" target="_blank" rel="noopener"><img src="${escHtml(safeProofUrl)}" class="proof-thumb" alt="proof" /></a>
+          <div class="proof-uploaded-compact-right">
+            <label class="btn-proof-upload pay-act-upload compact-reupload">
+              <span>${t.proofReuploadShort}</span>
+              <input type="file" accept="image/*" style="display:none;" data-order-no="${escHtml(orderNo)}" data-pin="${escHtml(pin)}" data-status-id="${escHtml(statusId)}" onchange="handlePaymentProofUpload(this, this.dataset.orderNo, this.dataset.pin, this.dataset.statusId)" />
+            </label>
+            <div id="${escHtml(statusId)}" class="pay-proof-status ok">${t.proofUploadedOk}</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="pay-action-row">
+      <label class="btn-proof-upload pay-act-upload">
+        <span>${t.proofUploadShort}</span>
+        <input type="file" accept="image/*" style="display:none;" data-order-no="${escHtml(orderNo)}" data-pin="${escHtml(pin)}" data-status-id="${escHtml(statusId)}" onchange="handlePaymentProofUpload(this, this.dataset.orderNo, this.dataset.pin, this.dataset.statusId)" />
+      </label>
+      ${showCopyOrderBtn && orderNo ? `<button type="button" class="pay-act-copy-no" onclick="copyPayText(this, '${escHtml(orderNo)}', '${escHtml(t.payCopyOrderNoteShort)}')">${t.payCopyOrderNoteShort}</button>` : ""}
+    </div>
+    <div id="${escHtml(statusId)}" class="pay-proof-status"></div>
+  `;
+}
+
 function renderSuccessProofSlot() {
   const el = document.getElementById("successProofSlot");
   if (!el || !activeSuccessOrder) return;
-  el.innerHTML = buildProofUploadHtml(
+  const showCopyOrderBtn = (activeSuccessOrder.payUiMode || "full") === "full";
+  el.innerHTML = buildCompactSuccessProofHtml(
     activeSuccessOrder.order_no,
     activeSuccessOrder.claim_pin,
     activeSuccessOrder.payment_proof_url || "",
-    "succ"
+    showCopyOrderBtn
   );
 }
 
@@ -638,13 +609,27 @@ function buildCourierTrackHtml(orderNo, pin, trackUrl, arrivingAt, prefix) {
 function renderSuccessCourierSlot() {
   const el = document.getElementById("successCourierTrackSlot");
   if (!el || !activeSuccessOrder) return;
-  el.innerHTML = buildCourierTrackHtml(
-    activeSuccessOrder.order_no,
-    activeSuccessOrder.claim_pin,
-    activeSuccessOrder.courier_track_url || "",
-    activeSuccessOrder.courier_arriving_at || null,
-    "succ"
-  );
+  const t = I18N[lang];
+  const orderNo = activeSuccessOrder.order_no;
+  const pin = activeSuccessOrder.claim_pin;
+  const trackUrl = activeSuccessOrder.courier_track_url || "";
+  const arrivingAt = activeSuccessOrder.courier_arriving_at || null;
+  const safeDomSuffix = String(orderNo || "").replace(/[^A-Za-z0-9_-]/g, "_");
+  const inputId = `trackInput_succ_${safeDomSuffix}`;
+  const msgId = `trackMsg_succ_${safeDomSuffix}`;
+  const safeTrack = safeHttpUrl(trackUrl);
+  const isAndroid = /android/i.test(navigator.userAgent || "");
+  el.innerHTML = `
+    <div class="courier-act-row">
+      <a href="${getYandexGoDeliveryUrl()}" ${isAndroid ? "" : 'target="_blank" rel="noopener"'} class="btn-courier-go" onclick="copyShopPickupAddress(this, '${escHtml(orderNo)}', true)">${t.courierGoShort}</a>
+      <button type="button" class="btn-arriving btn-arriving-compact ${arrivingAt ? 'sent' : ''}" data-compact="1" data-order-no="${escHtml(orderNo)}" data-pin="${escHtml(pin)}" onclick="handleNotifyCourierArriving(this.dataset.orderNo, this.dataset.pin, this)">${arrivingAt ? t.arrivingSentShort : t.arrivingShort}</button>
+    </div>
+    <div class="courier-track-row compact">
+      <input id="${escHtml(inputId)}" value="${escHtml(safeTrack)}" placeholder="${escHtml(t.trackInputPhShort)}" />
+      <button type="button" class="btn-track-save-compact" data-order-no="${escHtml(orderNo)}" data-pin="${escHtml(pin)}" data-input-id="${escHtml(inputId)}" data-msg-id="${escHtml(msgId)}" onclick="handleSaveCourierTrack(this.dataset.orderNo, this.dataset.pin, this.dataset.inputId, this.dataset.msgId)">${t.trackSaveShort}</button>
+    </div>
+    <div id="${escHtml(msgId)}" class="courier-track-msg">${safeTrack ? `${t.trackSavedTag} · <a href="${escHtml(safeTrack)}" target="_blank" rel="noopener" style="color:#A6530A;">↗</a>` : ""}</div>
+  `;
 }
 
 async function handleSaveCourierTrack(orderNo, pin, inputId, msgId) {
@@ -700,7 +685,7 @@ async function handleNotifyCourierArriving(orderNo, pin, btnEl) {
       }
       if (btnEl) {
         btnEl.classList.add("sent");
-        btnEl.innerHTML = t.arrivingSentBtn;
+        btnEl.innerHTML = btnEl.dataset.compact === "1" ? t.arrivingSentShort : t.arrivingSentBtn;
       }
       syncMyOrders();
     } else {
